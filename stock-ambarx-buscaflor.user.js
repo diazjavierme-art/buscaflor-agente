@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.29
+// @version      0.9.30
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 7:00 a 15:00 y cada 45 minutos de 15:00 a 21:00. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -961,6 +961,51 @@
     await fb('PUT', 'buscaflor/resumenCajas', { actualizado: ahoraISO(), dias });
   }
 
+  // ---------------- Exploración (solo lectura) para las altas y pedidos de la web (30-11-2026) ----------------
+  // Mira la ficha de cliente nuevo, la importación de documentos y las pantallas de pedidos de venta y deja lo que ve
+  // en buscaflor/exploraciones/ventasWeb. No pulsa Guardar ni graba nada. Se repite solo si se pide (estado 'pedido').
+  const RUTA_EXP = 'buscaflor/exploraciones/ventasWeb';
+  let ultExp = 0;
+  function camposDe(doc) {
+    const sel = 'vaadin-text-field,vaadin-text-area,vaadin-email-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field,vaadin-combo-box,vaadin-select,vaadin-checkbox,vaadin-date-picker,vaadin-radio-group';
+    return hondo(doc, sel).filter(e => e.getBoundingClientRect().width > 0).slice(0, 150).map(e => {
+      const o = { tag: e.localName.replace('vaadin-', ''), label: limpio(e.label || e.getAttribute('aria-label') || e.textContent || '').slice(0, 80) };
+      if (e.required) o.obligatorio = true;
+      if (e.value !== undefined && e.value !== null && e.value !== '' && typeof e.value !== 'object') o.valor = String(e.value).slice(0, 60);
+      if (e.checked !== undefined && e.localName === 'vaadin-checkbox') o.valor = e.checked ? 'sí' : 'no';
+      const its = e.filteredItems || e.items;
+      if (Array.isArray(its) && its.length) o.opciones = its.slice(0, 40).map(i => limpio(typeof i === 'object' ? (i.label || i.text || i.nombre || JSON.stringify(i)) : i).slice(0, 60));
+      return o;
+    });
+  }
+  async function pantalla(doc, conPestanas) {
+    await espera(3000);
+    const r = { campos: camposDe(doc), botones: hondo(doc, 'vaadin-button').filter(b => b.getBoundingClientRect().width > 0).map(b => limpio(b.textContent) || ((b.querySelector('vaadin-icon') || {}).icon || '')).filter(Boolean).slice(0, 60), texto: limpio((doc.body.innerText || '').slice(0, 2500)) };
+    if (conPestanas) {
+      const tabs = hondo(doc, 'vaadin-tab').filter(t => t.getBoundingClientRect().width > 0);
+      r.pestanas = [];
+      for (const t of tabs.slice(0, 12)) { t.click(); await espera(1500); r.pestanas.push({ nombre: limpio(t.textContent), campos: camposDe(doc) }); }
+    }
+    return r;
+  }
+  async function explorarVentasWeb(pedido) {
+    if (ocupado || !cogerCerrojo()) return;
+    if (!(await cerrojoComun())) { soltarCerrojo(); return; }
+    ocupado = true; ultExp = Date.now(); fase = 'Mirando pantallas de AmbarX…'; pintar();
+    const out = { estado: 'hecho', hecho: ahoraISO(), version: '0.9.30', pedido: pedido || null, error: null };
+    try {
+      out.rutas = [...new Set(hondo(document, 'a[href], vaadin-side-nav-item[path]').map(a => a.getAttribute('path') || a.getAttribute('href')).filter(h => h && !/^(https?:|#|mailto|tel|javascript)/.test(h)))].slice(0, 300);
+      out.menu = hondo(document, 'vaadin-side-nav-item, vaadin-menu-bar-button, vaadin-menu-bar-item').map(e => limpio(e.textContent).slice(0, 60) + ' > ' + (e.getAttribute('path') || e.getAttribute('href') || '')).slice(0, 200);
+      try { out.altaCliente = await conMarco(d => pantalla(d, true), 'clientes/nuevo'); } catch (e) { out.altaCliente = { error: String(e.message || e) }; }
+      try { out.importacion = await conMarco(d => pantalla(d, false), 'utilidades/importacion-documentos'); } catch (e) { out.importacion = { error: String(e.message || e) }; }
+      const cand = out.rutas.filter(r => /pedid|presupuest/i.test(r)).slice(0, 4);
+      out.pedidos = [];
+      for (const r of cand) { try { out.pedidos.push(Object.assign({ ruta: r }, await conMarco(d => pantalla(d, false), r.replace(/^\/?(AmbarX\/)?/, '')))); } catch (e) { out.pedidos.push({ ruta: r, error: String(e.message || e) }); } }
+    } catch (e) { out.estado = 'error'; out.error = String(e.message || e); }
+    try { await fb('PUT', RUTA_EXP, JSON.parse(JSON.stringify(out).replace(/"([^"]*)":/g, (m, k) => '"' + k.replace(/[.#$\/\[\]]/g, '-') + '":'))); } catch (e) { console.error('[bf-explorar]', e); }
+    finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
+  }
+
   async function vigilar() {
     if ((!sesion && !window.__bfClave) || ocupado) return;
     try {
@@ -972,6 +1017,7 @@
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
       await pasarEntregas(); if (ocupado) return;
+      { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'); if ((ex === null || ex === 'pedido') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }
       { const hh = new Date(), mm = hh.getHours() * 60 + hh.getMinutes(); if (hh.getDay() === 1 && mm >= 390 && mm < 600 && Date.now() - ultResumenCajas > 20 * 60000) { try { await resumenCajas(); } catch (e) { console.warn('[bf] resumenCajas', e); } } }
       { const d = new Date(), manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), mF = d.getHours() * 60 + d.getMinutes();
         if (manana.getDate() === 1 && mF >= 20 * 60 && mF <= 23 * 60 + 50) {
