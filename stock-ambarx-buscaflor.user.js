@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.30
+// @version      0.9.31
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 7:00 a 15:00 y cada 45 minutos de 15:00 a 21:00. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -982,9 +982,15 @@
     await espera(3000);
     const r = { campos: camposDe(doc), botones: hondo(doc, 'vaadin-button').filter(b => b.getBoundingClientRect().width > 0).map(b => limpio(b.textContent) || ((b.querySelector('vaadin-icon') || {}).icon || '')).filter(Boolean).slice(0, 60), texto: limpio((doc.body.innerText || '').slice(0, 2500)) };
     if (conPestanas) {
-      const tabs = hondo(doc, 'vaadin-tab').filter(t => t.getBoundingClientRect().width > 0);
+      // Secciones de la ficha (Información general, Datos comerciales, Datos fiscales…): se pulsa cada una y se leen sus campos
+      const SECC = ['Información general', 'Datos comerciales', 'Datos bancarios', 'Datos fiscales', 'Reparto', 'Precios', 'Configuración', 'Riesgo'];
       r.pestanas = [];
-      for (const t of tabs.slice(0, 12)) { t.click(); await espera(1500); r.pestanas.push({ nombre: limpio(t.textContent), campos: camposDe(doc) }); }
+      for (const nom of SECC) {
+        const el = hondo(doc, '*').filter(e => e.getBoundingClientRect().width > 0 && limpio(e.textContent) === nom && ![...e.children].some(c => limpio(c.textContent) === nom)).pop();
+        if (!el) { r.pestanas.push({ nombre: nom, error: 'no la encuentro' }); continue; }
+        (el.closest('vaadin-tab, vaadin-button, vaadin-details-summary, vaadin-side-nav-item, a, [role=tab], [role=button]') || el).click(); await espera(1800);
+        r.pestanas.push({ nombre: nom, campos: camposDe(doc) });
+      }
     }
     return r;
   }
@@ -992,13 +998,14 @@
     if (ocupado || !cogerCerrojo()) return;
     if (!(await cerrojoComun())) { soltarCerrojo(); return; }
     ocupado = true; ultExp = Date.now(); fase = 'Mirando pantallas de AmbarX…'; pintar();
-    const out = { estado: 'hecho', hecho: ahoraISO(), version: '0.9.30', pedido: pedido || null, error: null };
+    const out = { estado: 'hecho', hecho: ahoraISO(), version: '0.9.31', pedido: pedido || null, error: null };
     try {
       out.rutas = [...new Set(hondo(document, 'a[href], vaadin-side-nav-item[path]').map(a => a.getAttribute('path') || a.getAttribute('href')).filter(h => h && !/^(https?:|#|mailto|tel|javascript)/.test(h)))].slice(0, 300);
       out.menu = hondo(document, 'vaadin-side-nav-item, vaadin-menu-bar-button, vaadin-menu-bar-item').map(e => limpio(e.textContent).slice(0, 60) + ' > ' + (e.getAttribute('path') || e.getAttribute('href') || '')).slice(0, 200);
       try { out.altaCliente = await conMarco(d => pantalla(d, true), 'clientes/nuevo'); } catch (e) { out.altaCliente = { error: String(e.message || e) }; }
       try { out.importacion = await conMarco(d => pantalla(d, false), 'utilidades/importacion-documentos'); } catch (e) { out.importacion = { error: String(e.message || e) }; }
-      const cand = out.rutas.filter(r => /pedid|presupuest/i.test(r)).slice(0, 4);
+      try { out.clienteWeb1080 = await conMarco(d => pantalla(d, true), 'clientes/editar/1080'); } catch (e) { out.clienteWeb1080 = { error: String(e.message || e) }; }
+      const cand = ['ventas/pedidos', 'ventas/pedidos/nuevo'];
       out.pedidos = [];
       for (const r of cand) { try { out.pedidos.push(Object.assign({ ruta: r }, await conMarco(d => pantalla(d, false), r.replace(/^\/?(AmbarX\/)?/, '')))); } catch (e) { out.pedidos.push({ ruta: r, error: String(e.message || e) }); } }
     } catch (e) { out.estado = 'error'; out.error = String(e.message || e); }
@@ -1017,7 +1024,7 @@
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
       await pasarEntregas(); if (ocupado) return;
-      { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'); if ((ex === null || ex === 'pedido') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }
+      { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'), exv = await fb('GET', RUTA_EXP + '/version').catch(() => '0.9.31'); if ((ex === null || ex === 'pedido' || exv !== '0.9.31') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }
       { const hh = new Date(), mm = hh.getHours() * 60 + hh.getMinutes(); if (hh.getDay() === 1 && mm >= 390 && mm < 600 && Date.now() - ultResumenCajas > 20 * 60000) { try { await resumenCajas(); } catch (e) { console.warn('[bf] resumenCajas', e); } } }
       { const d = new Date(), manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), mF = d.getHours() * 60 + d.getMinutes();
         if (manana.getDate() === 1 && mF >= 20 * 60 && mF <= 23 * 60 + 50) {
