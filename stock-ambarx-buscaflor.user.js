@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.24
+// @version      0.9.25
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 7:00 a 15:00 y cada 45 minutos de 15:00 a 21:00. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -942,6 +942,25 @@
   setInterval(mantenerAmbarx, 4 * 60000);
   setTimeout(mantenerAmbarx, 20000);
 
+  // ---------------- Resumen de cajas del día (lo lee Claude sin clave) ----------------
+  // Lee buscaflor/etiquetas/documentos (cajas impresas por el almacén) y deja en buscaflor/resumenCajas
+  // solo cliente y nº de cajas por día (últimos 4 días). Nada más: sin artículos ni precios.
+  let ultResumenCajas = 0;
+  async function resumenCajas() {
+    ultResumenCajas = Date.now();
+    const docs = await fb('GET', 'buscaflor/etiquetas/documentos'); if (!docs) return;
+    const lim = new Date(Date.now() - 4 * 86400000), limISO = lim.getFullYear() + '-' + String(lim.getMonth() + 1).padStart(2, '0') + '-' + String(lim.getDate()).padStart(2, '0');
+    const dias = {};
+    Object.keys(docs).forEach(id => {
+      const d = docs[id] || {}; const dia = String(d.abierto || d.actualizado || '').slice(0, 10); if (!dia || dia < limISO) return;
+      const n = Object.keys(d.cajas || {}).length; if (!n) return;
+      const cli = String((d.cliente && (d.cliente.nombre || d.cliente)) || 'SIN CLIENTE').replace(/[.#$\[\]\/]/g, '-').trim();
+      const D = dias[dia] || (dias[dia] = { total: 0, clientes: {} }); const c = D.clientes[cli] || (D.clientes[cli] = { cajas: 0, cerrado: true, docs: 0 });
+      c.cajas += n; c.docs++; if (d.estado === 'abierto') c.cerrado = false; D.total += n;
+    });
+    await fb('PUT', 'buscaflor/resumenCajas', { actualizado: ahoraISO(), dias });
+  }
+
   async function vigilar() {
     if ((!sesion && !window.__bfClave) || ocupado) return;
     try {
@@ -953,6 +972,7 @@
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
       await pasarEntregas(); if (ocupado) return;
+      { const hh = new Date(), mm = hh.getHours() * 60 + hh.getMinutes(); if (mm >= 360 && mm < 1290 && Date.now() - ultResumenCajas > 5 * 60000) { try { await resumenCajas(); } catch (e) { console.warn('[bf] resumenCajas', e); } } }
       { const d = new Date(), manana = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1), mF = d.getHours() * 60 + d.getMinutes();
         if (manana.getDate() === 1 && mF >= 20 * 60 && mF <= 23 * 60 + 50) {
           const pf = await fb('GET', RUTA_FACT); const mes = ahoraISO().slice(0, 7);
