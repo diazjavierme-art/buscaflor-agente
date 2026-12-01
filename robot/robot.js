@@ -240,8 +240,21 @@ function buscarIgual(nombre, medida, cat) {
 }
 async function irAmbarx(page, ruta) {
   if (!/\/AmbarX\//.test(page.url())) { await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(5000); }
-  await page.evaluate(r => { const a = document.createElement('a'); a.href = r; a.setAttribute('router-link', ''); document.body.appendChild(a); a.click(); a.remove(); }, ruta);
-  await espera(4000);
+  // 01-12-2026: mientras AmbarX muestra «Cargando escritorio…» ignora la navegación (Verdnatura fallaba desde el 28-11).
+  // Se espera a que termine de cargar (hasta ~60 s) y se comprueba que de verdad ha cambiado de pantalla; hasta 3 intentos.
+  for (let i = 0; i < 40; i++) {
+    const cargando = await page.evaluate(() => /Cargando escritorio/i.test(document.body ? document.body.innerText : '')).catch(() => true);
+    if (!cargando) break;
+    await espera(1500);
+  }
+  const destino = String(ruta).replace(/^\/+/, '');
+  for (let intento = 0; intento < 3; intento++) {
+    await page.evaluate(r => { const a = document.createElement('a'); a.href = r; a.setAttribute('router-link', ''); document.body.appendChild(a); a.click(); a.remove(); }, ruta);
+    await espera(4000);
+    const ok = await page.evaluate(d => decodeURIComponent(location.pathname).indexOf('/AmbarX/' + d) >= 0, destino).catch(() => false);
+    if (ok) return;
+    log('AmbarX: no ha abierto ' + destino + ' (intento ' + (intento + 1) + '), reintento');
+  }
 }
 const HONDO = `const hondo=(r,s)=>{const o=[];const w=n=>{if(!n||!n.querySelectorAll)return;n.querySelectorAll(s).forEach(e=>o.push(e));n.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)w(e.shadowRoot)})};w(r);return o};const vis=e=>e.getBoundingClientRect().width>0;`;
 async function crearArticulo(page, codigo, descripcion) {
