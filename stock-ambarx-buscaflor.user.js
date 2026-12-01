@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.32
-// @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
+// @version      0.9.33
+// @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
 // @grant        none
@@ -216,6 +216,176 @@
       ultimoErr = 'Reparto: ' + String(e.message || e);
       if (porPeticion) { try { await fb('PATCH', RUTA_PET_REP, { estado: 'error', error: ultimoErr, atendido: pedidoISO, hecho: ahoraISO() }); } catch (e2) {} }
       console.error('[bf-reparto]', e);
+    } finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
+  }
+
+  // ---------------- Ventas diarias del cuadro de mando (Javier, 01-12-2026) ----------------
+  // Lunes a sábado a las 15:00 y a las 21:00 (y cuando se pida en buscaflor/peticiones/ventas) rehace el mes en curso
+  // con los informes de AmbarX y lo deja en buscaflor/ventasAmbarx/dias/<fecha>:
+  //  · «Informe de albaranes de venta», «Bases e IVA» → base de TODOS los albaranes por su fecha (facturados o no).
+  //  · «Informe de albaranes de venta», «Detallado (Líneas)» → artículos de esos albaranes.
+  //  · «Informe de facturas de venta», formato «Facturas de ventas» → base de cada factura (Base 1 + 2 + 3).
+  //  · «Informe de facturas de venta», «Detallado (Líneas)», día a día → qué facturas agrupan albaranes (traen
+  //    líneas «Albarán: …»; no se suman porque sus albaranes ya cuentan en su fecha) y los artículos de las directas.
+  //    Se guarda en buscaflor/ventasAmbarx/facturas/<nº> para no repetirlo.
+  // El primer día del mes rehace también el mes anterior, salvo que esté cerrado (buscaflor/ventasAmbarx/meses/<AAAA-MM>/cerrado).
+  const RUTA_VEN = 'buscaflor/ventasAmbarx';
+  const RUTA_PET_VEN = 'buscaflor/peticiones/ventas';   // {pedido, desde, hasta, estado, hecho, error}
+  const VENTAS_HORAS = [15 * 60, 21 * 60];
+  const claveFb = t => limpioV(t).replace(/[.#$\/\[\]]/g, '-') || '?';
+  const limpioV = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+  const numV = t => { const n = parseFloat(String(t).replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+  const r2 = v => Math.round(v * 100) / 100;
+  const esDocV = t => /^[A-Z]{1,2}[-\/]\d+$/.test(t || ''), esFechaV = t => /^\d\d\/\d\d\/\d{4}$/.test(t || '');
+  const isoV = f => f.slice(6) + '-' + f.slice(3, 5) + '-' + f.slice(0, 2);
+  const numDoc = t => String(t).replace('/', '-');
+  function familiaV(desc) { const d = String(desc || '').toUpperCase();
+    if (/CLAVEL/.test(d)) return 'Clavel'; if (/ALSTRO/.test(d)) return 'Alstroemeria'; if (/PANICUL/.test(d)) return 'Paniculata';
+    if (/\d+\s*CM\s*\/?\s*\d+\s*T|\d+\s*CM\b.*25/.test(d)) return 'Rosas'; if (/HORTENS/.test(d)) return 'Hortensia'; if (/NARDO/.test(d)) return 'Nardos';
+    if (/PORTE|TRANSPORTE|PALET|BOLSA|ALQUILER|COMUNIDAD|TIPSA|CAJA/.test(d)) return 'Otros'; return 'Otras flores'; }
+  function filasInforme(html) {
+    const d = new DOMParser().parseFromString(html, 'text/html');
+    return [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr'))
+      .map(tr => [...tr.children].map(td => limpioV(td.textContent)).filter(x => x !== '')).filter(r => r.length);
+  }
+  // Genera un informe de ventas (albaranes o facturas) en un marco oculto y devuelve su HTML
+  async function informeVentas(ruta, formato, desde, hasta, avisar) {
+    return conMarco(async doc => {
+      const W = doc.defaultView;
+      const sel = await hastaQue(() => hondo(doc, 'vaadin-select').find(s => s.label === 'Formato'), 30000);
+      if (!sel) throw new Error('No se abre ' + ruta + ' (¿sesión de AmbarX cerrada?)');
+      sel.value = formato; sel.dispatchEvent(new W.CustomEvent('value-changed', { detail: { value: formato } })); sel.dispatchEvent(new W.Event('change', { bubbles: true }));
+      await espera(700);
+      const dps = hondo(doc, 'vaadin-date-picker').filter(d => /^(Desde|Hasta)$/.test(d.label || ''));
+      if (dps.length < 2) throw new Error('No encuentro las fechas del informe ' + ruta);
+      for (const d of dps) { d.value = d.label === 'Desde' ? desde : hasta; d.dispatchEvent(new W.CustomEvent('change', { bubbles: true })); await espera(400); }
+      await espera(600);
+      if (sel.value !== formato || dps.some(d => d.value !== (d.label === 'Desde' ? desde : hasta))) throw new Error('No se han podido poner formato y fechas en ' + ruta);
+      const antes = new Set(hondo(doc, 'a[href*="dynamic/resource"]').map(a => a.href));
+      const gen = hondo(doc, 'vaadin-button').find(b => /Generar informe/i.test(b.textContent));
+      if (!gen) throw new Error('No encuentro «Generar informe» en ' + ruta);
+      gen.click(); if (avisar) avisar('Generando ' + ruta + ' (' + desde + ' a ' + hasta + ')…');
+      const pdf = await hastaQue(() => { if (hondo(doc, '*').some(e => e.childElementCount === 0 && /Ha ocurrido un error/i.test(e.textContent || ''))) return 'error'; return hondo(doc, 'a[href*="dynamic/resource"]').find(a => /\.pdf/i.test(a.href) && !antes.has(a.href)); }, 150000, 1000);
+      if (!pdf) throw new Error('AmbarX no ha generado ' + ruta + ' en 150 s');
+      if (pdf === 'error') throw new Error('AmbarX dice «Ha ocurrido un error» en ' + ruta);
+      const tt = hondo(doc, 'vaadin-tooltip').find(t => /Descargar como HTML/i.test(t.text || t.textContent || ''));
+      const bH = tt && (tt.target || (tt.getAttribute('for') && doc.getElementById(tt.getAttribute('for'))));
+      if (!bH) throw new Error('No encuentro «Descargar como HTML» en ' + ruta);
+      const antesH = new Set(hondo(doc, 'a[href*="dynamic/resource"]').map(a => a.href));
+      bH.click();
+      const h = await hastaQue(() => hondo(doc, 'a[href*="dynamic/resource"]').find(a => /\.html?/i.test(a.href) && !antesH.has(a.href)), 90000, 1000);
+      if (!h) throw new Error('AmbarX no ha dado ' + ruta + ' en HTML');
+      const txt = await fetch(h.href, { credentials: 'include' }).then(r => r.text());
+      const filtro = (txt.replace(/<[^>]+>/g, ' ').match(/Se muestran los registros[^.]*/) || [''])[0];
+      const fES = f => f.slice(8) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4);
+      if (!filtro.includes(fES(desde)) || !filtro.includes(fES(hasta))) throw new Error('El informe ' + ruta + ' no trae las fechas pedidas (' + filtro + ')');
+      return txt;
+    }, ruta);
+  }
+  // Cabeceras de documento: [nº, fecha, …]. En el detallado, a veces el nº, la fecha y el cliente salen en filas sueltas.
+  function leerDetallado(html) {
+    const docs = {}; let cur = null, falta = null;
+    for (const r of filasInforme(html)) {
+      if (esDocV(r[0]) && esFechaV(r[1])) { cur = docs[numDoc(r[0])] = { fecha: isoV(r[1]), lineas: [], albaranes: [] }; falta = null; continue; }
+      if (esDocV(r[0]) && r.length === 1) { cur = docs[numDoc(r[0])] = { fecha: '', lineas: [], albaranes: [] }; falta = 'fecha'; continue; }
+      if (!cur) continue;
+      if (falta === 'fecha' && esFechaV(r[0])) { cur.fecha = isoV(r[0]); falta = null; continue; }
+      if (/^Albar[aá]n(?: n[ºo°]|:)/i.test(r[0])) { cur.albaranes.push(r[0]); continue; }
+      if (/^\d+$/.test(r[0]) && r.length >= 6 && /\d,\d\d$/.test(r[5])) cur.lineas.push({ d: r[1], u: numV(r[2]), p: numV(r[4]), t: numV(r[5]) });
+    }
+    return docs;
+  }
+  function sumarLineas(dest, lineas) {
+    for (const l of lineas) {
+      const k = claveFb(l.d), fa = familiaV(l.d);
+      dest.art[k] = r2((dest.art[k] || 0) + l.t);
+      if (/60\s*CM/i.test(l.d) && fa === 'Rosas' && l.p > 0 && l.p < 18) { dest.rb = r2((dest.rb || 0) + (18 - l.p) * l.u); dest.rbn = (dest.rbn || 0) + 1; }
+      if (fa === 'Clavel' && l.p > 0 && l.p < 0.30) dest.cb = (dest.cb || 0) + l.u;
+      if (l.t === 0 && fa !== 'Otros' && l.u > 0) dest.z = (dest.z || 0) + 1;
+    }
+  }
+  async function hacerVentas(desde, hasta) {
+    const avisar = t => { fase = t; pintar(); };
+    // 1. Albaranes: base por documento y artículos
+    const albB = {};
+    for (const r of filasInforme(await informeVentas('informe/albaranesventa', '3', desde, hasta, avisar)))
+      if (esDocV(r[0]) && esFechaV(r[1]) && r.length >= 8) albB[numDoc(r[0])] = { f: isoV(r[1]), cli: r[3], base: numV(r[r.length - 3]) };
+    const albD = leerDetallado(await informeVentas('informe/albaranesventa', '2', desde, hasta, avisar));
+    // 2. Facturas: base por documento
+    const facB = {};
+    for (const r of filasInforme(await informeVentas('informe/facturasventa', '5', desde, hasta, avisar))) {
+      if (!(esDocV(r[0]) && esFechaV(r[1]) && r.length >= 12)) continue;
+      const L = r.length, conNif = /^\d+$/.test(r[3] || '') && !/^\d+$/.test(r[4] || '');
+      facB[numDoc(r[0])] = { f: isoV(r[1]), cli: conNif ? r[4] : r[3], base: r2(numV(r[L - 7]) + numV(r[L - 6]) + numV(r[L - 5])) };
+    }
+    // 3. ¿Qué facturas agrupan albaranes? (detallado de cada día que tenga facturas sin clasificar)
+    const cache = (await fb('GET', RUTA_VEN + '/facturas')) || {};
+    const dias = [...new Set(Object.entries(facB).filter(([k]) => !cache[claveFb(k)]).map(([, x]) => x.f))].sort();
+    for (const d of dias) {
+      const det = leerDetallado(await informeVentas('informe/facturasventa', '4', d, d, avisar));
+      const nuevas = {};
+      for (const [k, x] of Object.entries(facB)) {
+        if (x.f !== d || cache[claveFb(k)]) continue;
+        const dd = det[k];
+        if (!dd) continue;   // no ha salido en el detallado: se vuelve a intentar en la próxima pasada
+        const c = { f: d, a: dd.albaranes.length > 0, art: {} };
+        if (!c.a) sumarLineas(c, dd.lineas);
+        nuevas[claveFb(k)] = cache[claveFb(k)] = c;
+      }
+      if (Object.keys(nuevas).length) await fb('PATCH', RUTA_VEN + '/facturas', nuevas);
+    }
+    // 4. Suma por día
+    const out = {};
+    const dia = f => out[f] || (out[f] = { v: 0, docs: 0, cli: {}, art: {}, rb: 0, rbn: 0, cb: 0, z: 0, alb: 0, fac: 0, facAgrupan: 0 });
+    for (const [k, x] of Object.entries(albB)) {
+      const o = dia(x.f); o.v += x.base; o.docs++; o.alb++; o.cli[claveFb(x.cli)] = r2((o.cli[claveFb(x.cli)] || 0) + x.base);
+      if (albD[k]) sumarLineas(o, albD[k].lineas);
+    }
+    const sinClasificar = [];
+    for (const [k, x] of Object.entries(facB)) {
+      const c = cache[claveFb(k)];
+      if (!c) sinClasificar.push(k);
+      if (c && c.a) { dia(x.f).facAgrupan++; continue; }
+      const o = dia(x.f); o.v += x.base; o.docs++; o.fac++; o.cli[claveFb(x.cli)] = r2((o.cli[claveFb(x.cli)] || 0) + x.base);
+      if (c) { for (const [a, t] of Object.entries(c.art || {})) o.art[a] = r2((o.art[a] || 0) + t); o.rb = r2(o.rb + (c.rb || 0)); o.rbn += c.rbn || 0; o.cb += c.cb || 0; o.z += c.z || 0; }
+    }
+    const leido = ahoraISO();
+    for (const [f, o] of Object.entries(out)) {
+      o.v = r2(o.v); o.leido = leido;
+      o.fuente = 'robot · informes de AmbarX: albaranes (bases) + facturas directas (bases); las facturas que agrupan albaranes no suman';
+      await fb('PUT', RUTA_VEN + '/dias/' + f, o);
+    }
+    await fb('PATCH', RUTA_VEN, { hasta: hasta, actualizado: leido });
+    return { dias: Object.keys(out).length, v: r2(Object.values(out).reduce((s, o) => s + o.v, 0)), alb: Object.keys(albB).length, fac: Object.keys(facB).length, sinClasificar };
+  }
+  async function subirVentas(pedidoISO, desde, hasta) {
+    if (ocupado || !cogerCerrojo()) return false;
+    ocupado = true; ultimoErr = ''; fase = 'Ventas: empezando…'; pintar();
+    const hoy = ahoraISO().slice(0, 10);
+    try {
+      if (pedidoISO) await fb('PATCH', RUTA_PET_VEN, { estado: 'enCurso', empezado: ahoraISO() });
+      const tramos = [];
+      if (desde && hasta) tramos.push([desde, hasta]);
+      else {
+        tramos.push([hoy.slice(0, 8) + '01', hoy]);
+        if (hoy.slice(8) === '01') {   // el día 1 cierra también el mes anterior (si no está cerrado a mano)
+          const a = new Date(+hoy.slice(0, 4), +hoy.slice(5, 7) - 1, 0), mes = a.getFullYear() + '-' + pad(a.getMonth() + 1);
+          const m = await fb('GET', RUTA_VEN + '/meses/' + mes).catch(() => null);
+          if (!(m && m.cerrado)) tramos.unshift([mes + '-01', mes + '-' + pad(a.getDate())]);
+          tramos[tramos.length - 1] = [hoy, hoy];
+        }
+      }
+      let res = null;
+      for (const [d, h] of tramos) res = await hacerVentas(d, h);
+      const r = { estado: 'hecho', hecho: ahoraISO(), atendido: pedidoISO || ahoraISO(), dias: res.dias, venta: res.v, albaranes: res.alb, facturas: res.fac, sinClasificar: res.sinClasificar.slice(0, 20), error: null };
+      await fb('PATCH', RUTA_PET_VEN, r);
+      ultimo = { hora: ahoraISO(), n: res.dias, que: 'días de ventas' };
+      return true;
+    } catch (e) {
+      ultimoErr = 'Ventas: ' + String(e.message || e);
+      try { await fb('PATCH', RUTA_PET_VEN, { estado: 'error', error: ultimoErr, atendido: pedidoISO || ahoraISO(), hecho: ahoraISO() }); } catch (e2) {}
+      console.error('[bf-ventas]', e);
+      return false;
     } finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
   }
 
@@ -1042,6 +1212,17 @@
         localStorage.setItem('bf_rep_ayer', hoyR);
         const a = new Date(h.getFullYear(), h.getMonth(), h.getDate() - (h.getDay() === 1 ? 2 : 1), 12);
         await subirReparto(a.getFullYear() + '-' + String(a.getMonth() + 1).padStart(2, '0') + '-' + String(a.getDate()).padStart(2, '0'), null, false); return; }
+      // Ventas del día para el cuadro de mando: a las 15:00 y a las 21:00 (lunes a sábado), o cuando se pida
+      { const pv = await fb('GET', RUTA_PET_VEN).catch(() => null);
+        if (pv && pv.pedido && pv.estado === 'pedido' && (!pv.atendido || pv.pedido > pv.atendido)) { await subirVentas(pv.pedido, pv.desde, pv.hasta); return; }
+        if (h.getDay() !== 0) for (const hv of VENTAS_HORAS) {
+          const marca = 'bf_ventas_' + hoyR + '_' + hv;
+          if (min >= hv && min < hv + 120 && localStorage.getItem(marca) !== 'ok') {
+            const n = +(localStorage.getItem(marca + '_n') || 0); if (n >= 3) break;   // como mucho 3 intentos por pasada
+            localStorage.setItem(marca + '_n', String(n + 1));
+            if (await subirVentas(null)) localStorage.setItem(marca, 'ok');
+            return;
+          } } }
       // Stock automático (lunes a sábado): cada 5 min de 6:30 a 21:00 (desde las 6:30 para recoger lo grabado por la tarde y a las 6:00; Javier, 01-12)
       if (h.getDay() !== 0 && min >= 6 * 60 + 30 && min < 21 * 60) {
         const cada = (min < 15 * 60 ? STOCK_DIA_MIN : STOCK_TARDE_MIN) * 60000;
