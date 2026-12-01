@@ -11,6 +11,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="reglas.js"></script>
 <style>
 :root{
   --navy:#1F344C; --navy-dark:#152435; --navy-suave:#EEF1F4; --papel:#FFFFFF; --fondo:#F7F8F9;
@@ -383,86 +384,37 @@ function art(c){
   return it ? {descripcion:it.d} : null;
 }
 function nombreArt(c){ var a=art(c); return a ? a.descripcion : (c==null?'¿?':'#'+c); }
-function cultivoDe(c){
-  var d=String((art(c)||{}).descripcion||'').toUpperCase();
-  if(/CLAVEL/.test(d)) return 'CLAVEL'; if(/ALSTRO/.test(d)) return 'ALSTRO'; if(/NARDO/.test(d)) return 'NARDO';
-  var a=art(c); if(a && a.medida && a.tallosPaquete) return 'ROSA'; return 'OTRO';
-}
-// Unidad en la que AmbarX vende ese artículo (la misma que sale en la etiqueta de la caja)
-function unidadDe(c){ return cultivoDe(c)==='CLAVEL' ? 'tallos' : 'paq.'; }
-// Solo el cliente genérico "VENTA CONTADO" (muchos compradores distintos con el mismo código) o un cliente sin
-// código se vinculan a mano. Los contado con nombre (SAN JOSE, KIOSKO, CONCHI…) son un único cliente: se asignan solos.
-function esContado(cli){ return !cli || !cli.codigo || /^\s*VENTA\s+CONTADO\s*$/i.test(cli.nombre||''); }
-function lineasArray(x){ return Array.isArray(x) ? x.filter(Boolean) : (x ? Object.values(x).filter(Boolean) : []); }
+// Unidad en la que AmbarX vende ese artículo (la misma que sale en la etiqueta de la caja). Norma única en reglas.js
+function unidadDe(c){ var a=art(c); return Reglas.unidad(a&&a.descripcion, a); }
+// Contado genérico, reparto de cajas entre pedidos, servido/pendiente y reservas: norma única en reglas.js
+function esContado(cli){ return Reglas.esContado(cli); }
+function lineasArray(x){ return Reglas.lista(x); }
 
 /* ══ CÁLCULO: servido / pendiente a partir de las cajas impresas ══
    Un pedido abierto por cliente: todas las cajas que se imprimen para ese cliente desde que se
    crea el pedido (y hasta que se cierra) cuentan para él. Para clientes "contado" (sin ficha
    propia) las cajas se vinculan a mano. Se toma el estado FINAL de cada caja (modificada,
-   repetida…), igual que hace AmbarX. */
-// Si un cliente tiene varios pedidos (hoy y días siguientes), cada documento de cajas cuenta
-// solo para uno: el de fecha de entrega más próxima entre los que estaban vigentes al imprimir.
-function pedidoValeParaDoc(p, d){
-  if(!p || !p.cliente || p.estado==='cancelado') return false;
-  if(String(d.cliente.codigo)!==String(p.cliente.codigo)) return false;
-  if((d.abierto||'') < (p.creado||'')) return false;
-  if(p.estado!=='abierto' && p.cerrado && (d.abierto||'') > p.cerrado) return false;
-  return true;
+   repetida…), igual que hace AmbarX. Si un cliente tiene varios pedidos, cada documento de cajas
+   cuenta solo para el de fecha de entrega más próxima entre los vigentes al imprimir. */
+var _asig = {p:null, e:null, r:null};
+function asignacion(){
+  if(_asig.p!==_pedidos || _asig.e!==_etiq){ _asig = {p:_pedidos, e:_etiq, r:Reglas.asignarDocs(_pedidos, _etiq)}; }
+  return _asig.r;
 }
-function duenoDoc(docId){
-  var d=_etiq[docId]; if(!d || !d.cliente) return null;
-  var mejor=null;
-  Object.keys(_pedidos).forEach(function(id){
-    var p=_pedidos[id]; if(esContado(p&&p.cliente) || !pedidoValeParaDoc(p,d)) return;
-    if(!mejor){ mejor=id; return; }
-    var m=_pedidos[mejor], fa=p.fechaEntrega||'', fb=m.fechaEntrega||'';
-    if(fa<fb || (fa===fb && (p.creado||'')<(m.creado||''))) mejor=id;
-  });
-  return mejor;
+function idPedido(p){
+  if(p && p.id && _pedidos[p.id]===p) return p.id;
+  var ks=Object.keys(_pedidos); for(var i=0;i<ks.length;i++) if(_pedidos[ks[i]]===p) return ks[i];
+  return null;
 }
 function docsDelPedido(p){
-  var ids = {};
-  Object.keys(p.docsVinculados||{}).forEach(function(id){ if(_etiq[id]) ids[id]=true; });
-  if(!esContado(p.cliente)){
-    Object.keys(_etiq).forEach(function(id){
-      var d=_etiq[id]; if(!d || !d.cliente || !pedidoValeParaDoc(p,d)) return;
-      if(_pedidos[duenoDoc(id)]!==p) return;
-      ids[id]=true;
-    });
-  }
-  return Object.keys(ids);
+  var id=idPedido(p);
+  return id ? (asignacion()[id]||[]) : (Reglas.asignarDocs({x:p}, _etiq).x||[]);
 }
-function calcularPedido(p){
-  var docs = docsDelPedido(p), servido = {}, cajas = 0, cierres = [];
-  docs.forEach(function(id){
-    var d=_etiq[id];
-    lineasArray(d.cajas).forEach(function(caja){
-      cajas++;
-      lineasArray(caja.lineas).forEach(function(l){ servido[l.codigo]=(servido[l.codigo]||0)+(+l.cantidad||0); });
-    });
-    if(d.estado && d.estado!=='abierto') cierres.push(d.estado+(d.alerta?' ⚠':''));
-  });
-  // Lo servido se reparte por líneas: primero el artículo exacto, después sus alternativas
-  // ("SWEETNESS 60 / MANDALA 60" vale con cualquiera de las dos).
-  var resto = Object.assign({}, servido);
-  var base = lineasArray(p.lineas);
-  var lineas = base.map(function(l){ return { codigo:l.codigo, alternativas:lineasArray(l.alternativas).map(String), cantidad:+l.cantidad||0, servido:0, pedir:!!l.pedir, nota:l.nota||'' }; });
-  lineas.forEach(function(l){ var t=Math.min(resto[l.codigo]||0, l.cantidad); l.servido+=t; resto[l.codigo]=(resto[l.codigo]||0)-t; });
-  lineas.forEach(function(l){ l.alternativas.forEach(function(a){ var t=Math.min(resto[a]||0, l.cantidad-l.servido); if(t>0){ l.servido+=t; resto[a]-=t; } }); });
-  // lo que sobra de un artículo del pedido cuenta como servido de más en su línea
-  lineas.forEach(function(l){ if(resto[l.codigo]>0){ l.servido+=resto[l.codigo]; resto[l.codigo]=0; } l.pendiente=Math.max(0,l.cantidad-l.servido); });
-  var fuera = Object.keys(resto).filter(function(c){ return resto[c]>0; }).map(function(c){ return {codigo:c, servido:resto[c]}; });
-  var totP = lineas.reduce(function(s,l){return s+l.cantidad;},0), totS = lineas.reduce(function(s,l){return s+Math.min(l.servido,l.cantidad);},0);
-  return { docs:docs, lineas:lineas, fuera:fuera, cajas:cajas, cierres:cierres, avance: totP? totS/totP : 0, completo: lineas.length>0 && lineas.every(function(l){return l.pendiente===0;}) };
-}
-// Lo que queda por servir de todos los pedidos abiertos, por artículo (reserva sobre el stock)
-function pendientesAbiertos(excluirId){
-  var r={};
-  Object.keys(_pedidos).forEach(function(id){
-    var p=_pedidos[id]; if(!p || p.estado!=='abierto' || id===excluirId || !reservaStock(p)) return;
-    calcularPedido(p).lineas.forEach(function(l){ r[l.codigo]=(r[l.codigo]||0)+l.pendiente; });
-  });
-  return r;
+function calcularPedido(p){ return Reglas.estadoPedido(p, docsDelPedido(p), _etiq); }
+// Lo que reservan todos los pedidos abiertos, por artículo: lo pedido menos lo que ya salió en albaranes
+// cerrados (las cajas de un documento aún abierto siguen reservadas: AmbarX todavía no las ha descontado)
+function reservasAbiertas(excluirId){
+  return Reglas.reservas(_pedidos, _etiq, {excluirId:excluirId, asignacion:asignacion()});
 }
 // Stock físico: el del informe de AmbarX si ya está cargado; si no, el de la app de stock.
 function hayStockAmb(){ return !!(_stockAmb && _stockAmb.items); }
@@ -474,7 +426,7 @@ function codigosConStock(){
   return hayStockAmb() ? Object.keys(_stockAmb.items) : Object.keys(_stock);
 }
 function stockDisponible(codigo, excluirId){
-  return fisico(codigo) - (pendientesAbiertos(excluirId)[codigo]||0);
+  return fisico(codigo) - (reservasAbiertas(excluirId)[codigo]||0);
 }
 
 /* ══ LISTADOS ══ */
@@ -883,6 +835,7 @@ function promptFijo(){
   '- ROSAS (artículos tipo "FREEDOM 60CM/25T"): por PAQUETES. "FRE-60"=FREEDOM 60, "MOND 60"=MONDIAL 60.\n'+
   '- ALSTROEMERIA: por PAQUETES y se vende por GRADO, no por color: FANCY (367), SELECT (245), SUPER SELECT (454). El color pedido va en "nota".\n'+
   '- NARDOS: por PAQUETES de 10 tallos (el número del pedido son paquetes).\n'+
+  '- HORTENSIA: por TALLOS (una caja son 25 tallos).\n'+
   '- Resto: por la unidad habitual (paquetes/mazos).\n\n'+
   'NOTACIÓN DE LAS NOTAS: comillas (") o "id." repiten la palabra de la línea de arriba (ej. "2 \\" rojo" debajo de "6 clav. blanco" = 2 clavel rojo). "2+7" = 9 (suma). "N > (M)": N es lo PEDIDO y M (en círculo, a la derecha) es lo ya servido: usa N como cantidad y pon "servido M" en nota. Importes sueltos tipo "14€" van en nota. "A / B" en una línea (ej. "1 sweetness 60 / mandala 60") es UNA línea que vale con cualquiera: codigo = la primera, "alternativas" = [códigos de las otras]. La fecha (ej. "28/x") es la fecha del pedido/entrega; un número de 9 cifras es un teléfono.\n\n'+
   'GRADO O MEDIDA QUE FALTA: si el artículo exacto depende de un dato que no está (ej. clavel FANCY o SELECT, nardos grandes/medianos/pequeños/super, medida de una rosa), NO adivines: pon "codigo": null, "duda": "qué falta", y en "opciones" los códigos posibles, poniendo primero los que hay en stock. Si solo hay uno posible en stock, ponlo como codigo y menciónalo en duda.\n'+
@@ -985,7 +938,7 @@ function pintarRevision(){
   document.getElementById('revClienteInfo').innerHTML=info;
   var dudas = r.lineas.filter(function(l){return !l.codigo;}).length;
   document.getElementById('avisosRev').innerHTML = dudas ? '<div class="alerta oro"><b>'+dudas+' línea'+(dudas!==1?'s':'')+' con duda.</b> Elige el artículo en cada una (las opciones con stock salen primero).</div>' : '<div class="alerta ok">Todas las líneas tienen artículo de AmbarX. Revisa cantidades y guarda.</div>';
-  var pend = pendientesAbiertos(r.id);
+  var pend = reservasAbiertas(r.id);
   document.getElementById('revLineas').innerHTML = r.lineas.map(function(l,i){
     var disp = l.codigo ? (fisico(l.codigo) - (pend[l.codigo]||0)) : null;
     var sinStock = l.codigo && disp < l.cantidad;
@@ -1040,7 +993,7 @@ function guardarPedido(){
   if(!lineas.length){ toast('El pedido no tiene líneas'); return; }
   var sinArt=lineas.filter(function(l){return !l.codigo;});
   if(sinArt.length){ toast(sinArt.length+' línea(s) sin artículo — elígelo antes de guardar'); return; }
-  var pend=pendientesAbiertos(r.id);
+  var pend=reservasAbiertas(r.id);
   // Junta líneas repetidas del mismo artículo
   var porCod={};
   lineas.forEach(function(l){
@@ -1127,7 +1080,7 @@ function cargarLote(){
   var buenos=_lote.filter(function(p){return !p.errores.length;}); if(!buenos.length) return;
   var ahora=ahoraISO(), sello=ahora.replace(/[-:T]/g,''), promesas=[];
   buenos.forEach(function(r, i){
-    var pend=pendientesAbiertos(null), porCod={};
+    var pend=reservasAbiertas(null), porCod={};
     r.lineas.forEach(function(l){
       if(!porCod[l.codigo]) porCod[l.codigo]={codigo:l.codigo, descripcion:nombreArt(l.codigo), cantidad:0, unidad:unidadDe(l.codigo), nota:'', alternativas:[]};
       porCod[l.codigo].cantidad+=l.cantidad;
@@ -1179,7 +1132,7 @@ var ZONA_CH=['1','79','88','181','283','93','229','285'], ZONA_FU=['187','160','
 function zona(c){ c=String(c||''); if(ZONA_FU.indexOf(c)>=0) return 'Fuera'; if(ZONA_CH.indexOf(c)>=0 || (c.length===4 && c.indexOf('10')===0)) return 'Chipiona'; return 'Sevilla'; }
 
 /* ── San Valentín 2027: catálogo de campaña, previsión y asignación por orden de llegada ── */
-function esSV(p){ return !!(p && p.campana==='SV27'); }
+function esSV(p){ return Reglas.esSV(p); }
 function campana(){ return (_config && _config.campana) || {}; }
 function campItems(){ return lineasArray(campana().items); }
 function campItem(c){ return campItems().find(function(i){ return String(i.c)===String(c); }) || null; }
@@ -1209,11 +1162,6 @@ function chipSV(p, c){
   return ' <span class="chip bad">en espera</span>';
 }
 // Los pedidos de San Valentín solo reservan stock en su última semana
-function reservaStock(p){
-  if(!esSV(p)) return true;
-  var lim=new Date(); lim.setDate(lim.getDate()+7);
-  return (p.fechaEntrega||'') <= fechaISO(lim);
-}
 
 /* ── Contactos de clientes (email y teléfono por código AmbarX) ── */
 function contacto(c){ return (c!=null && _contactos[c]) || {}; }
@@ -1428,18 +1376,19 @@ function exportarAmbarx(todos){
 }
 
 /* ── STOCK (informe de AmbarX) ── */
-var FAMILIAS=[['Rosas','paquetes',/CM\/25T|CM\/25TALLOS|25 ?TALLOS|\/10T/],['Clavel','tallos',/CLAVEL/],['Alstroemeria','paquetes',/ALSTRO/],['Paniculata','paquetes',/PANICULATA/],
-  ['Eucalipto','mazos',/EUCALIPTO/],['Hortensia','tallos',/HORTENSIA/],['Verde','mazos',/HELECHO|LENTISCO|TUYA|ESPARRAGUERA|RUSCUS|PITTOSPORUM/],
-  ['Otras flores','uds',/^(?!.*(TARRINA|BOLSA|CUBO|PALET|CAJA|PAPEL|CINTA|PETALOS|CELOFAN|BLONDA|ESPONJA))/],['Material y otros','uds',/.*/]];
+// Familias de la pestaña Stock, en el orden en que se enseñan. Qué artículo va en cada una y en qué unidad: reglas.js
+var FAMILIAS=['Rosas','Clavel','Alstroemeria','Paniculata','Nardos','Eucalipto','Hortensia','Verde','Otras flores','Material y otros'].map(function(n){
+  var f=Reglas.FAMILIAS.filter(function(x){ return x.nombre===n; })[0]; return [n, f.unidad];
+});
 // Proveedores de un artículo: los de las compras de los últimos 30 días, el más reciente primero
 function proveedoresDe(c){
   var o=(_provArt||{})[c]||{}, lim=new Date(); lim.setDate(lim.getDate()-30); lim=fechaISO(lim);
   return Object.keys(o).filter(function(k){ return (o[k]||'')>=lim; }).sort(function(a,b){ return String(o[b]).localeCompare(String(o[a])) || a.localeCompare(b); });
 }
 function descStock(c){ var it=hayStockAmb() && _stockAmb.items[c]; return (it && it.d) || nombreArt(c); }
-function famDe(c){ var d=String(descStock(c)).toUpperCase(); for(var i=0;i<FAMILIAS.length;i++) if(FAMILIAS[i][2].test(d)) return i; return FAMILIAS.length-1; }
+function famDe(c){ var n=Reglas.familia(descStock(c), _articulos[c]).nombre; for(var i=0;i<FAMILIAS.length;i++) if(FAMILIAS[i][0]===n) return i; return FAMILIAS.length-1; }
 function datosStock(q){
-  var pend=pendientesAbiertos(null);
+  var pend=reservasAbiertas(null);
   var cs=codigosConStock().filter(function(c){ return Math.round(fisico(c))!==0; });
   if(q) cs=cs.filter(function(c){ return (c+' '+descStock(c)).toLowerCase().indexOf(q)>=0; });
   cs.sort(function(a,b){ return descStock(a).localeCompare(descStock(b)); });

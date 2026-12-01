@@ -11,6 +11,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="reglas.js"></script>
 <style>
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Coral system, blue signal (by request) · redesign: full
  * nav: sidebar of 9 destinations, a top tab strip under 60rem · signature: the period's lead figure on a navy card · states: loading, empty, full (error kept as the app writes it)
@@ -443,10 +444,8 @@ function rango(tipo, off){
   var m=new Date(d.getFullYear(), d.getMonth()+off, 1, 12), fin=new Date(m.getFullYear(), m.getMonth()+1, 0, 12);
   return {desde:hoyISO(m), hasta:hoyISO(fin), etq:m.toLocaleDateString('es-ES',{month:'long',year:'numeric'})};
 }
-function familiaDe(desc){ var d=String(desc||'').toUpperCase();
-  if(/CLAVEL/.test(d)) return 'Clavel'; if(/ALSTRO/.test(d)) return 'Alstroemeria'; if(/PANICUL/.test(d)) return 'Paniculata';
-  if(/\d+\s*CM\s*\/?\s*\d+\s*T|\d+\s*CM\b.*25/.test(d)) return 'Rosas'; if(/HORTENS/.test(d)) return 'Hortensia'; if(/NARDO/.test(d)) return 'Nardos';
-  if(/PORTE|TRANSPORTE|PALET|BOLSA|ALQUILER|COMUNIDAD|TIPSA|CAJA/.test(d)) return 'Otros'; return 'Otras flores'; }
+// Familia de un artículo por su descripción de AmbarX: norma única en reglas.js
+function familiaDe(desc){ return Reglas.familia(desc).nombre; }
 function datosPeriodo(r){
   var o={venta:0, docs:0, cli:{}, art:{}, fam:{}, dias:{}, entregas:0, firmadas:0, cobrado:{}, rosaBajo:0, rosaBajoN:0, clavelBajo:0, ceros:0, diasCon:0};
   var VA=D.ventasAmbarx||{}, VD=VA.dias||{}, vHasta=VA.hasta||'';
@@ -463,7 +462,7 @@ function datosPeriodo(r){
         var up=String(nm).toUpperCase();
         if(/60\s*CM/.test(up) && fa==='Rosas' && +l.p>0 && +l.p<18){ o.rosaBajo+=(18-l.p)*(+l.u||0); o.rosaBajoN++; }
         if(fa==='Clavel' && +l.p>0 && +l.p<0.30) o.clavelBajo+=(+l.u||0);
-        if(imp===0 && fa!=='Otros' && (+l.u||0)>0) o.ceros++; });
+        if(imp===0 && fa!=='Material y otros' && (+l.u||0)>0) o.ceros++; });
       vd+=t; var k=doc.cliente||doc.cliCod||'?'; o.cli[k]=(o.cli[k]||0)+t; });
     Object.values(dia.entregas||{}).forEach(function(e){ o.entregas++; if(e.estado==='entregado') o.firmadas++; var c=e.cobro||{}; if(c.forma&&c.forma!=='pendiente'&&+c.importe) o.cobrado[c.forma]=(o.cobrado[c.forma]||0)+(+c.importe); });
     if(Object.keys(docs).length){ o.dias[f]=vd; o.diasCon++; } o.venta+=vd; });
