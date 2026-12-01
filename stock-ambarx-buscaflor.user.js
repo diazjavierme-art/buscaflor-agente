@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.34
+// @version      0.9.35
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,6 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
+  const VERSION_SCRIPT = '0.9.35';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -1237,7 +1238,7 @@
     if ((!sesion && !window.__bfClave) || ocupado) return;
     try {
       if (estaEnLogin()) estadoAmbarx = 'login';
-      await fb('PUT', RUTA_AGENTE, { visto: ahoraISO(), equipo: location.host, ambarx: estadoAmbarx, version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || '' });
+      await fb('PUT', RUTA_AGENTE, { visto: ahoraISO(), equipo: location.host, ambarx: estadoAmbarx, version: (typeof GM_info !== 'undefined' && GM_info.script && GM_info.script.version) || VERSION_SCRIPT });
       if (estadoAmbarx !== 'ok' && estadoAmbarx !== 'sinRespuesta') return; // sin sesión en AmbarX no se puede hacer nada
       const p = await fb('GET', RUTA_PET);
       if (p && p.pedido && p.estado === 'pedido' && (!p.atendido || p.pedido > p.atendido)) { await subirStock(p.pedido); return; }
