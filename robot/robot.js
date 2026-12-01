@@ -335,6 +335,71 @@ async function grabarVerdnatura(browser) {
   } finally { await page.close().catch(() => {}); }
 }
 
+// ---------------- Facturas de compra de los vuelos (AMBARX_<guía>.xlsx) → AmbarX ----------------
+// La tarea de Claude de las 18:00 prepara y comprueba el Excel y lo deja en buscaflor/importacionesPendientes/<guía>
+// {guia, archivo, driveId, sha256, b64, docs:[{doc, proveedor, referencia, total, lineas}], llegadaPrevista, estado:'listo'}.
+// El robot lo graba el día que llega la flor (Javier, 25-11-2026: nunca antes, porque AmbarX sube el stock al grabar):
+// hoy >= vuelos/<guía>/llegada.fecha (o llegada.confirmada) o, si no hay, >= llegadaPrevista. De lunes a sábado, de 6:00 a 21:00.
+let vuOcupado = false, vuUltimo = 0;
+async function grabarVuelos(browser) {
+  const h = new Date(), min = h.getHours() * 60 + h.getMinutes();
+  if (vuOcupado || h.getDay() === 0 || min < 6 * 60 || min > 21 * 60 || Date.now() - vuUltimo < 10 * 60000) return;
+  vuUltimo = Date.now();
+  const pend = (await fb('GET', 'buscaflor/importacionesPendientes').catch(() => null)) || {};
+  const lista = Object.values(pend).filter(p => p && p.b64 && (p.estado === 'listo' || (p.estado === 'error' && (p.intentos || 0) < 3)));
+  if (!lista.length) return;
+  vuOcupado = true;
+  const hoy = ahoraLocal().slice(0, 10);
+  let page = null;
+  try {
+    for (const p of lista) {
+      const g = String(p.guia).replace(/[.#$\/\[\]]/g, '-');
+      let subido = false;
+      try {
+        const vuelo = (await fb('GET', 'buscaflor/vuelos/' + g)) || {};
+        const lleg = vuelo.llegada || {};
+        const fechaLlegada = lleg.fecha || p.llegadaPrevista || '';
+        if (!(lleg.confirmada === true || (fechaLlegada && hoy >= fechaLlegada))) continue;   // aún no ha llegado la flor
+        // ¿Ya grabada? (por otra vía o en una pasada anterior)
+        const imps = (await fb('GET', 'buscaflor/importaciones').catch(() => null)) || {};
+        const ya = Object.entries(imps).find(([, x]) => x && String(x.guia) === String(p.guia) && /^importado|^parcial/.test(x.estado || ''));
+        if (ya) { await fb('PATCH', 'buscaflor/importacionesPendientes/' + g, { estado: 'yaGrabado', nota: 'importaciones/' + ya[0] + ' ya está ' + ya[1].estado, revisado: ahoraLocal() }); continue; }
+        const bytes = Buffer.from(p.b64, 'base64');
+        const sha = require('crypto').createHash('sha256').update(bytes).digest('hex');
+        if (p.sha256 && sha !== p.sha256) throw new Error('el Excel guardado en Firebase no coincide con el de Drive (sha256)');
+        const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
+        const nombre = 'AMBARX_' + g + '_' + ahoraLocal().replace(/[-:]/g, '').replace('T', '-').slice(0, 13) + '.xlsx';   // nombre nuevo cada vez: AmbarX descarta en silencio un nombre ya leído
+        const ruta = path.join(dirTmp, nombre); fs.writeFileSync(ruta, bytes);
+        await fb('PATCH', 'buscaflor/importacionesPendientes/' + g, { estado: 'grabando', empezado: ahoraLocal() });
+        if (!page) page = await browser.newPage();
+        log('Vuelos: grabando en AmbarX ' + nombre + ' (' + (p.docs || []).length + ' facturas)');
+        subido = true;
+        const res = await importarPlantilla(page, ruta);
+        const n = +(((/(\d+)\s+documento/i.exec(res)) || [])[1] || 0);
+        const fcs = (res.match(/FC\s+[A-Z]-\d+/g) || []).map(x => x.replace(/\s+/, ' '));
+        const docs = p.docs || [];
+        const facturas = docs.map((d, i) => ({ referencia: d.referencia, proveedor: d.proveedor, total: d.total, estado: fcs[i] || 'sin número en la respuesta de AmbarX' }));
+        const estado = n === docs.length && fcs.length === docs.length ? 'importado' : (n > 0 ? 'parcial' : 'error');
+        await fb('PATCH', 'buscaflor/importaciones/' + (p.driveId || ('robot-' + g)), { archivo: p.archivo || nombre, guia: p.guia, fecha: new Date().toISOString(), estado, facturas, por: 'robot', respuesta: res.slice(0, 500), nota: estado === 'importado' ? null : 'AmbarX grabó ' + n + ' de ' + docs.length + ' documentos' });
+        // Vuelo en la app: nº FC de cada factura y estado de AmbarX
+        const fv = Array.isArray(vuelo.facturas) ? vuelo.facturas : Object.values(vuelo.facturas || {});
+        const porRef = {}; facturas.forEach(f => { porRef[String(f.referencia).trim().toUpperCase()] = f.estado; });
+        const fv2 = fv.map(f => { const k = String(f.num || '').trim().toUpperCase(); return porRef[k] && /^FC /.test(porRef[k]) ? Object.assign({}, f, { ambarx: porRef[k] }) : f; });
+        const avisos = (Array.isArray(vuelo.avisos) ? vuelo.avisos : Object.values(vuelo.avisos || {})).filter(a => !/Excel.*(listo|pendiente)|pendiente de subir|se sube a AmbarX/i.test((a && a.texto) || ''));
+        await fb('PATCH', 'buscaflor/vuelos/' + g, { facturas: fv2.length ? fv2 : null, ambarx: estado === 'importado' ? 'completo' : 'incompleto', avisos: avisos.length ? avisos : null, actualizado: new Date().toISOString() });
+        await fb('PATCH', 'buscaflor/importacionesPendientes/' + g, { estado: estado === 'importado' ? 'grabado' : 'error', grabado: ahoraLocal(), ambarx: fcs, error: estado === 'importado' ? null : 'AmbarX grabó ' + n + ' de ' + docs.length, intentos: estado === 'importado' ? 0 : 3 });
+        await fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraLocal(), tipo: 'vuelo', guia: p.guia, estado, texto: 'Guía ' + p.guia + ': ' + n + ' facturas grabadas en AmbarX (' + fcs.join(', ') + ')', visto: false }).catch(() => {});
+        log('Vuelos: guía ' + p.guia + ' ' + estado + ' · ' + fcs.join(', '));
+      } catch (e) {
+        log('Vuelos: no se pudo grabar la guía ' + p.guia + ': ' + e.message);
+        // Si el error es antes de llegar a AmbarX se puede reintentar; si AmbarX pudo grabar algo, no se reintenta (evita duplicar)
+        const antesDeAmbarx = !subido;
+        await fb('PATCH', 'buscaflor/importacionesPendientes/' + g, { estado: 'error', error: e.message.slice(0, 300), intentos: antesDeAmbarx ? (p.intentos || 0) + 1 : 3 }).catch(() => {});
+      }
+    }
+  } finally { vuOcupado = false; if (page) await page.close().catch(() => {}); }
+}
+
 // ---------------- Cobros pendientes de clientes (informe de AmbarX, formato detallado por cliente) ----------------
 // Cada mañana (7:00, lunes a sábado) y cuando se pide desde la app: informe de todos los clientes -> buscaflor/cobros/resumen (+ PDF).
 // Por cliente: buscaflor/cobros/envios/<id> {cliente, para, estado:'pedido'} -> el robot genera el PDF de ese cliente (estado 'pdfListo')
@@ -608,6 +673,7 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
       if (!VISIBLE && !cobOcupado) await probarFormatoEmail(browser).catch(e => log('Prueba formato:', e.message));
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
+      if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
         if (await bajarScript()) { log('Hay versión nueva del script (' + version + '): reiniciando'); await browser.close().catch(() => {}); return; }
