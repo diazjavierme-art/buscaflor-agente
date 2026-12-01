@@ -262,9 +262,17 @@ async function crearArticulo(page, codigo, descripcion) {
 }
 async function importarPlantilla(page, ruta) {
   await irAmbarx(page, 'utilidades/importacion-documentos');
-  const input = await page.evaluateHandle(new Function(HONDO + "return hondo(document,'input[type=file]')[0];"));
-  if (!input || !input.asElement()) throw new Error('no encuentro el botón de subir ficheros');
-  await input.asElement().uploadFile(ruta);
+  let input = null;
+  for (let i = 0; i < 20 && !input; i++) {          // espera hasta ~30 s a que cargue la pantalla
+    await espera(1500);
+    const h = await page.evaluateHandle(new Function(HONDO + "return hondo(document,'input[type=file]')[0];"));
+    if (h && h.asElement()) input = h.asElement();
+  }
+  if (!input) {
+    const diag = await page.evaluate(() => location.href + ' | ' + document.body.innerText.slice(0, 150).replace(/\s+/g, ' ')).catch(() => '');
+    throw new Error('no encuentro el botón de subir ficheros. Pantalla: ' + diag);
+  }
+  await input.uploadFile(ruta);
   await espera(4000);
   await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&/^Leer \\d+ documento/.test((b.innerText||'').trim())); if(b) b.click();"));
   const nombre = path.basename(ruta);
