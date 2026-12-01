@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.33
+// @version      0.9.34
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -1059,6 +1059,54 @@
     const aviso = hondo(doc, 'vaadin-notification-card').map(c => limpio(c.innerText || c.textContent)).filter(Boolean).join(' | ');
     return { estado: 'facturado', mes: hoy.slice(0, 7), hecho: ahoraISO(), albaranes: filas.length, clientes, total, aviso: aviso.slice(0, 500) };
   }
+  // ---------------- Revisión de la facturación de fin de mes (antes la hacía una tarea de Claude el día 1) ----------------
+  // Sobre las facturas copiadas en buscaflor/revisionFacturas/<mes>: duplicados, precios raros, líneas sin cobrar e IVA raro.
+  // Deja el resultado en buscaflor/revisionFacturas/<mes>/revision y un aviso en buscaflor/robotAvisos (lo cuenta el resumen diario).
+  async function revisarFacturacion(mes, datos) {
+    const facts = Object.values((datos && datos.facturas) || {});
+    const arts = (await fb('GET', 'buscaflor/articulos/items').catch(() => null)) || {};
+    const fam = d => { const x = String(d || '').toUpperCase();
+      if (/PORTE|TRANSPORTE|PALET|BOLSA|ALQUILER|COMUNIDAD|TIPSA|CAJA|CUBO|MATERIAL|GASTOS/.test(x)) return 'Otros'; if (/CLAVEL/.test(x)) return 'Clavel'; return 'Flor'; };
+    const inc = [], r2x = v => Math.round(v * 100) / 100;
+    const add = (tipo, f, texto, importe, art) => inc.push({ tipo, factura: f.num, cliente: f.cliente || f.cliCod || '', articulo: art || '', texto, importe: r2x(Math.abs(importe || 0)) });
+    // precios habituales de cada cliente y artículo en esta facturación (mediana)
+    const precios = {};
+    facts.forEach(f => (f.lineas || []).forEach(l => { if (l.c && +l.p > 0) (precios[f.cliCod + '|' + l.c] = precios[f.cliCod + '|' + l.c] || []).push(+l.p); }));
+    const mediana = a => { const s = [...a].sort((x, y) => x - y), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+    const albVisto = {}, porCliente = {};
+    for (const f of facts) {
+      if (f.error) add('lectura', f, 'No se pudo leer la factura: ' + f.error, f.total);
+      if (+f.total <= 0) add('sin cobrar', f, 'Factura con total ' + f.total + ' €', f.total);
+      (porCliente[f.cliCod] = porCliente[f.cliCod] || []).push(f);
+      const ls = f.lineas || [];
+      ls.forEach((l, i) => {
+        if (!l.c) { const m = /Albar[aá]n n?º?\s*([A-Z]{1,2})\s*-?\s*(\d+)/i.exec(l.d || ''); if (m) { const k = m[1] + '-' + m[2]; if (albVisto[k] && albVisto[k] !== f.num) add('duplicado', f, 'El albarán ' + k + ' está también en la factura ' + albVisto[k], 0); else if (albVisto[k] === f.num) add('duplicado', f, 'El albarán ' + k + ' aparece dos veces en la factura', 0); albVisto[k] = f.num; } return; }
+        const fa = fam(l.d), p = +l.p, u = +l.u, t = +l.t;
+        const prev = ls[i - 1];
+        if (prev && prev.c === l.c && +prev.u === u && +prev.p === p) add('duplicado', f, 'Línea repetida seguida: ' + u + ' × ' + p + ' €', t, l.d);
+        if (fa !== 'Otros' && u > 0 && (p === 0 || t === 0 || +l.dto >= 100) && !/SIN CARGO|SIN CARG|REGALO|ABONO|MUESTRA/i.test(l.d || '')) { const ref = (arts[l.c] && +arts[l.c].pvp) || 0; add('sin cobrar', f, 'Línea a 0 € (' + u + ' uds.)', ref * u, l.d); }
+        if (u < 0 && !/ABONO/i.test(l.d || '')) add('negativa', f, 'Unidades negativas (' + u + ')', t, l.d);
+        if (fa !== 'Otros' && l.iva != null && +l.iva !== 10) add('IVA', f, 'IVA del ' + l.iva + ' % en flor', t * Math.abs(+l.iva - 10) / 100, l.d);
+        if (p > 0 && fa !== 'Otros') {
+          const hist = precios[f.cliCod + '|' + l.c] || [];
+          if (hist.length >= 3) { const md = mediana(hist); if (md > 0 && Math.abs(p - md) / md > 0.25) add('precio', f, 'Precio ' + p + ' € frente a ' + r2x(md) + ' € habitual de este cliente', (md - p) * u, l.d); }
+          else { const pvp = arts[l.c] && +arts[l.c].pvp; if (pvp > 0 && p < pvp * 0.65) add('precio', f, 'Precio ' + p + ' €, muy por debajo de la tarifa de AmbarX (' + pvp + ' €)', (pvp - p) * u, l.d); }   // la tarifa de AmbarX está baja: solo se avisa si se vende muy por debajo
+        }
+      });
+    }
+    for (const lista of Object.values(porCliente)) if (lista.length > 1) {
+      const nums = lista.map(x => x.num).join(', ');
+      add('duplicado', lista[0], 'El cliente tiene ' + lista.length + ' facturas en la facturación automática: ' + nums, 0);
+      const vistos = {}; lista.forEach(x => { const k = String(x.total); if (vistos[k]) add('duplicado', x, 'Mismo importe (' + x.total + ' €) que la factura ' + vistos[k], x.total); vistos[k] = x.num; });
+    }
+    const orden = { lectura: 0, duplicado: 1, 'sin cobrar': 2, negativa: 3, precio: 4, IVA: 5 };
+    inc.sort((a, b) => (orden[a.tipo] - orden[b.tipo]) || (b.importe - a.importe));
+    const resumen = inc.length ? inc.length + ' incidencias en ' + facts.length + ' facturas (' + Object.entries(inc.reduce((o, x) => (o[x.tipo] = (o[x.tipo] || 0) + 1, o), {})).map(([k, v]) => v + ' ' + k).join(', ') + ')' : 'Sin incidencias en ' + facts.length + ' facturas';
+    await fb('PUT', 'buscaflor/revisionFacturas/' + mes + '/revision', { hecho: ahoraISO(), facturas: facts.length, resumen, incidencias: inc.slice(0, 200) });
+    await fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraISO(), tipo: 'facturacion', mes, texto: 'Facturación de ' + mes + ': ' + resumen, nivel: inc.some(x => x.tipo !== 'precio') ? 'bad' : (inc.length ? 'warn' : 'ok'), visto: false }).catch(() => {});
+    return resumen;
+  }
+
   async function hacerFacturacionMes() {
     if (ocupado || !cogerCerrojo()) return;
     if (!(await cerrojoComun())) { soltarCerrojo(); return; }
@@ -1086,6 +1134,8 @@
           }
           await fb('PUT', 'buscaflor/revisionFacturas/' + hoy.slice(0, 7), { leido: ahoraISO(), fecha: hoy, n: lista.length, facturas });
           await fb('PATCH', RUTA_FACT, { facturasLeidas: lista.length });
+          try { fase = 'Revisando las facturas…'; pintar(); const rv = await revisarFacturacion(hoy.slice(0, 7), { facturas }); await fb('PATCH', RUTA_FACT, { revision: rv }); }
+          catch (e) { await fb('PATCH', RUTA_FACT, { revision: 'error: ' + (e.message || e) }).catch(() => {}); }
         } catch (e) { try { await fb('PATCH', RUTA_FACT, { facturasLeidas: 'error: ' + (e.message || e) }); } catch (e2) {} }
       }
     } catch (e) {
