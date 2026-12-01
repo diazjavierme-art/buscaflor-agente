@@ -654,7 +654,7 @@ function pintar(){
   var acu=dash.acumulado||{}, mens=dash.mensual||{}, obj=dash.objetivos||{}, objMB=obj.margenBrutoPct;
   // Margen del día (tarea de las 15:30 y 21:00): suma al acumulado oficial los días posteriores, con coste de los inventarios
   var ad=dash.acumuladoDiario, aprox='';
-  if(ad && ad.baseHasta===acu.hasta && ad.hasta>(acu.hasta||'')){
+  if(ad && ad.baseHasta===acu.hasta && ad.hasta>(acu.hasta||'') && ad.actualizado && (Date.now()-new Date(ad.actualizado))<36*3600e3){ // la tarea «Margen del día» se borró el 01-12-2026: si el dato tiene más de 36 h no se usa
     acu=Object.assign({}, acu, {ventaAmbarx:ad.ventaAmbarx, costeFlor:ad.costeFlor, margenAmbarx:ad.margenAmbarx, margenAmbarxPct:ad.margenAmbarxPct, ventaTotal:ad.ventaTotal, margenTotal:ad.margenTotal, margenTotalPct:ad.margenTotalPct, etiqueta:ad.etiqueta||acu.etiqueta});
     aprox=' Del '+String(acu.hasta||'').split('-').reverse().join('/')+' en adelante es aproximado (albaranes del día y coste de los inventarios), actualizado '+String(ad.actualizado||'').slice(11,16)+'.';
   }
