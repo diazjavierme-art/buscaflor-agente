@@ -417,8 +417,13 @@ async function informeCobros(page, cliente) {
     }
     await page.evaluate(() => window.__bfCf[1].inputElement.blur()); await espera(1000);
   }
-  const src0 = await page.evaluate(new Function(HONDO + "const s=hondo(document,'vaadin-select').find(x=>x.label==='Formato'); if(!s) return 'NOSEL'; s.value='3'; const v=hondo(document,'vcf-pdf-viewer')[0]; return v?v.src||'':'';"));
-  if (src0 === 'NOSEL') throw new Error('no encuentro el formato del informe');
+  let src0 = 'NOSEL';
+  for (let i = 0; i < 20 && src0 === 'NOSEL'; i++) {   // espera hasta ~30 s a que cargue la pantalla (desde el 28-11 tardaba más de 4 s y fallaba)
+    if (i) await espera(1500);
+    src0 = await page.evaluate(new Function(HONDO + "const s=hondo(document,'vaadin-select').find(x=>x.label==='Formato'); if(!s) return 'NOSEL'; s.value='3'; const v=hondo(document,'vcf-pdf-viewer')[0]; return v?v.src||'':'';")).catch(() => 'NOSEL');
+    if (src0 === 'NOSEL' && i === 10) await irAmbarx(page, 'informe/cobrospendientesclientes');
+  }
+  if (src0 === 'NOSEL') { const diag = await page.evaluate(() => location.href + ' | ' + document.body.innerText.slice(0, 120).replace(/\s+/g, ' ')).catch(() => ''); throw new Error('no encuentro el formato del informe. Pantalla: ' + diag); }
   await espera(800);
   // Javier, 26-11-2026: en cobros pendientes solo FACTURAS (sin albaranes, pedidos, etc.)
   const tipos = await page.evaluate(new Function(HONDO + `const out=[]; hondo(document,'vaadin-checkbox').filter(vis).forEach(c=>{ const t=(c.label||c.innerText||'').trim(); if(!t) return;
