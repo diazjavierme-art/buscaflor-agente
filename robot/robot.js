@@ -647,6 +647,8 @@ async function sesion() {
   const page = (await browser.pages())[0] || await browser.newPage();
   // Teclado real para el script (p. ej. la CCO de «Enviar email», que no admite texto puesto por código)
   await page.exposeFunction('bfTeclear', async (texto, teclas) => { await page.keyboard.type(String(texto), { delay: 40 }); for (const t of (teclas || [])) { await espera(600); await page.keyboard.press(t); } await espera(600); return true; }).catch(e => log('bfTeclear:', e.message));
+  // La clave de Firebase del robot se la pasa al script de su propio Chrome (solo en la página principal), para que no dependa de un inicio de sesión que caduca
+  { const kf = claveFb(); if (kf) await page.evaluateOnNewDocument(k => { if (window.top === window.self) window.__bfClave = k; }, kf); }
   await page.evaluateOnNewDocument(c => { if (window.top === window.self) { try { (0, eval)(c); } catch (e) { console.error('[bf-robot] script', e); } } }, codigo);
   page.on('console', m => { const t = m.text(); if (/\[bf-|Error/i.test(t)) log('página:', t.slice(0, 300)); });
   page.on('dialog', d => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return; } log('Diálogo (' + d.type() + '):', d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
@@ -668,6 +670,7 @@ async function sesion() {
       const vivo = await page.evaluate(() => !!window.__bfRobot && !/sesión ha caducado|session expired/i.test(document.body ? document.body.innerText.slice(0, 3000) : '')).catch(() => false);
       if (!vivo) { if (++fallos >= 3) { log('La página no responde: recargando'); fallos = 0; await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); } }
       else fallos = 0;
+      await vigilarLatido(page, browser).catch(e => log('Latido:', e.message));
       if (!VISIBLE) await vigilarVerdnatura(browser).catch(e => log('Verdnatura:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
@@ -679,6 +682,23 @@ async function sesion() {
         if (await bajarScript()) { log('Hay versión nueva del script (' + version + '): reiniciando'); await browser.close().catch(() => {}); return; }
       }
   }
+}
+
+
+// Vigilante del latido (26-11-2026): el script de la página escribe cada poco buscaflor/peticiones/agenteStock/visto.
+// Si lleva más de 4 min sin hacerlo aunque la página «viva», se recarga; si tras recargar sigue mudo 4 min más, se reinicia Chrome.
+// El robot escribe además su propio latido en buscaflor/peticiones/robot para que la app distinga «robot caído» de «página colgada».
+let latidoRecargado = 0, latidoEscrito = 0;
+async function vigilarLatido(page, browser) {
+  const ahora = Date.now();
+  if (ahora - latidoEscrito > 55000) { latidoEscrito = ahora; fb('PUT', 'buscaflor/peticiones/robot', { visto: ahoraLocal(), version, equipo: require('os').hostname() }).catch(() => {}); }
+  const a = await fb('GET', 'buscaflor/peticiones/agenteStock');
+  if (!a || !a.visto) return;
+  const visto = new Date(a.visto + 'Z').getTime() + new Date().getTimezoneOffset() * 60000;
+  const edad = ahora - visto;
+  if (edad < 4 * 60000) { latidoRecargado = 0; return; }
+  if (!latidoRecargado) { latidoRecargado = ahora; log('El script lleva ' + Math.round(edad / 60000) + ' min sin latido: recargo la página'); await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); return; }
+  if (ahora - latidoRecargado > 4 * 60000) { latidoRecargado = 0; log('Sigue sin latido tras recargar: reinicio Chrome'); await browser.close().catch(() => {}); }
 }
 
 let reiniciarYa = false, NAVEGADOR = null, ultimaVuelta = Date.now();
