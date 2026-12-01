@@ -107,7 +107,7 @@ async function elegirEmpresaSiHaceFalta(page, esperar) {
 }
 
 // ---------------- Verdnatura: albaranes confirmados a la app (buscaflor/verdnatura) ----------------
-// A las 15:00 (y cuando se pida desde la app en buscaflor/peticiones/verdnatura) lee en shop.verdnatura.es
+// A las 15:00 y a las 21:00 (y cuando se pida desde la app en buscaflor/peticiones/verdnatura) lee en shop.verdnatura.es
 // la lista de «Pedidos confirmados» y guarda en Firebase cada ticket nuevo con sus líneas. La sesión de
 // Verdnatura la inicia Javier una vez en el Chrome del robot (configurar.cmd); el robot nunca escribe contraseñas.
 const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
@@ -628,7 +628,7 @@ async function probarFormatoEmail(browser) {
 
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
-  if (h.getDay() !== 0 && h.getHours() === 15 && vnUltimoDia !== hoy) { vnUltimoDia = hoy; await leerVerdnatura(browser, '15:00'); await grabarVerdnatura(browser); return; }
+  for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
   const p = await fb('GET', 'buscaflor/peticiones/verdnatura', undefined).catch(() => null);
   if (p && p.estado === 'pedida') { log('Verdnatura: petición desde la app'); await fb('PATCH', 'buscaflor/peticiones/verdnatura', { estado: 'enCurso' }).catch(() => {}); await leerVerdnatura(browser, 'pedido desde la app'); await grabarVerdnatura(browser); await fb('PATCH', 'buscaflor/peticiones/verdnatura', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {}); }
 }
