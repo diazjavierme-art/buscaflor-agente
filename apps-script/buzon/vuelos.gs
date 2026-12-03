@@ -1576,7 +1576,7 @@ function nombreProveedor_(finca) {
      ['ANDEAN FIELDS', 'Andean Fields'], ['SURANDINA', 'Surandina'], ['INVOS', 'Invos Flowers'],
      // la comercializadora factura con un nombre y el transitario/bodega usa el del cultivo
      ['SINGHA', 'The Farm Direct'], ['FARM DIRECT', 'The Farm Direct'], ['CULTIVOS DEL NORTE', 'Andean Fields'],
-     ['OSSIMO', 'Invos Flowers'], ['AGUATA', 'Invos Flowers'], ['SUCCESS FLOWERS', 'Invos Flowers'], ['MILONGA', 'Invos Flowers'], ['EXPORTCALAS', 'Much Flowers'],
+     ['OSSIMO', 'Invos Flowers'], ['MONTEROSAS', 'Monterosas'], ['AGUATA', 'Invos Flowers'], ['SUCCESS FLOWERS', 'Invos Flowers'], ['MILONGA', 'Invos Flowers'], ['EXPORTCALAS', 'Much Flowers'],
      ['BENCHMARK', 'Benchmark Growers']]
       .forEach(a => { if (!_alias.some(x => x[0] === a[0])) _alias.push(a); });
     _alias.sort((a, b) => b[0].length - a[0].length);
