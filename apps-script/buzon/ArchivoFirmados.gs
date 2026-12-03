@@ -4,14 +4,14 @@
  * Cada entrega firmada en la app de reparto se guarda en Drive para poder demostrar,
  * meses después, que se entregó y quién la firmó:
  *   Buscaflor (carpeta raíz del buzón) / Albaranes firmados / AAAA-MM /
- *     AAAA-MM-DD_Cliente_A-12345.pdf               → el PDF oficial de AmbarX con la firma (el que deja el robot)
- *     AAAA-MM-DD_Cliente_A-12345_justificante.pdf  → justificante propio: líneas, total, hora, quién recibe, cobro y firma
+ *     AAAA-MM-DD_Cliente_A-12345.pdf               → el albarán/factura firmado: PDF oficial de AmbarX (el que deja el robot)
  * La descripción de cada fichero lleva cliente, número, hora, quién entrega y recibe, y el cobro,
  * así que se encuentra con el buscador de Drive por cliente, número o fecha.
  *
  * Deja la marca reparto/<fecha>/entregas/<nº>/archivo en Firebase y no repite lo ya guardado.
  * Espera a que el robot deje el PDF oficial (hasta 90 min desde la entrega); pasado ese tiempo
- * guarda solo el justificante, que sale de los datos de la entrega.
+ * guarda en su lugar el justificante propio (AAAA-MM-DD_Cliente_A-12345_justificante.pdf), para no perder la entrega.
+ * El justificante («recibí») NO se guarda junto al oficial (decisión de Javier, 03-12-2026).
  * Necesita Envioentregas.gs (ee_fb, ee_pdf), FirebaseClave.gs y CONFIG.ROOT_FOLDER_ID de Código.gs.
  *
  * Instalar: pegar este archivo en el proyecto del buzón y ejecutar una vez instalarArchivoFirmados()
@@ -70,8 +70,10 @@ function archivarEntregasFirmadas(dias) {
             var blob = Utilities.newBlob(Utilities.base64Decode(String(pdf).split(',').pop()), 'application/pdf', nombre + '.pdf');
             var fo = carpeta.createFile(blob); fo.setDescription(desc); ids.oficial = fo.getId();
           }
-          var just = ee_pdf(d, e, k).setName(nombre + '_justificante.pdf');
-          var fj = carpeta.createFile(just); fj.setDescription(desc); ids.justificante = fj.getId();
+          if (!pdf) {   // solo si el robot no llegó a dejar el PDF oficial: se guarda el justificante propio para no perder la entrega
+            var just = ee_pdf(d, e, k).setName(nombre + '_justificante.pdf');
+            var fj = carpeta.createFile(just); fj.setDescription(desc); ids.justificante = fj.getId();
+          }
           ee_fb('PATCH', f + '/entregas/' + k, { archivo: Object.assign({ hora: ee_ahora(), carpeta: carpeta.getId() }, ids) });
         } catch (err) {
           Logger.log('Archivo ' + k + ': ' + err);
