@@ -3,7 +3,7 @@
  *
  * Cada entrega firmada en la app de reparto se guarda en Drive para poder demostrar,
  * meses después, que se entregó y quién la firmó:
- *   Buscaflor (carpeta raíz del buzón) / Albaranes firmados / AAAA-MM /
+ *   Buscaflor (carpeta raíz del buzón) / 05 Ventas y clientes / Albaranes firmados / AAAA-MM /
  *     AAAA-MM-DD_Cliente_A-12345.pdf               → el albarán/factura firmado: PDF oficial de AmbarX (el que deja el robot)
  * La descripción de cada fichero lleva cliente, número, hora, quién entrega y recibe, y el cobro,
  * así que se encuentra con el buscador de Drive por cliente, número o fecha.
@@ -29,6 +29,11 @@ function instalarArchivoFirmados() {
   archivarEntregasFirmadas(7);
 }
 
+/** «05 Ventas y clientes / Albaranes firmados» (antes colgaba de la raíz). */
+function af_base() {
+  return af_sub(af_sub(DriveApp.getFolderById(CONFIG.ROOT_FOLDER_ID), FOLDERS.VENTAS), AF_CARPETA);
+}
+
 function af_sub(padre, nombre) {
   var it = padre.getFoldersByName(nombre);
   return it.hasNext() ? it.next() : padre.createFolder(nombre);
@@ -43,7 +48,7 @@ function archivarEntregasFirmadas(dias) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(2000)) return;
   try {
-    var base = af_sub(DriveApp.getFolderById(CONFIG.ROOT_FOLDER_ID), AF_CARPETA);
+    var base = af_base();
     for (var atras = 0; atras < dias; atras++) {
       var f = Utilities.formatDate(new Date(Date.now() - atras * 864e5), EE_ZONA, 'yyyy-MM-dd');
       var ent = ee_fb('GET', f + '/entregas') || {}, docs = null;
@@ -85,7 +90,7 @@ function archivarEntregasFirmadas(dias) {
 
 /** Ejecutar a mano para buscar: buscarAlbaranFirmado('A-12345') o buscarAlbaranFirmado('Ludiflora') → escribe los enlaces en el registro. */
 function buscarAlbaranFirmado(texto) {
-  var q = "fullText contains '" + String(texto).replace(/'/g, "\\'") + "' and trashed = false and '" + af_sub(DriveApp.getFolderById(CONFIG.ROOT_FOLDER_ID), AF_CARPETA).getId() + "' in parents";
+  var q = "fullText contains '" + String(texto).replace(/'/g, "\\'") + "' and trashed = false and '" + af_base().getId() + "' in parents";
   var it = DriveApp.searchFiles("title contains '" + String(texto).replace(/'/g, "\\'") + "'");
   var n = 0;
   while (it.hasNext() && n < 50) { var f = it.next(); Logger.log(f.getName() + ' · ' + f.getUrl()); n++; }
