@@ -1571,7 +1571,7 @@ function nombreProveedor_(finca) {
       .forEach(r => { if (r[0] && r[1]) _alias.push([String(r[0]).toUpperCase(), String(r[1])]); });
     // Alias fijos (además de los de la hoja)
     [['LUZ OF ROSES', 'Luz of Roses'], ['YANEZ', 'Luz of Roses'], ['ILUSIONES', 'Quimbiamba'], ['QUIMBIAMBA', 'Quimbiamba'],
-     ['AMN', 'Much Flowers'], ['ALMANTI', 'Much Flowers'], ['MUCH FLOWERS', 'Much Flowers'],
+     ['AMN', 'Much Flowers'], ['ALMANTI', 'Much Flowers'], ['MUCHI', 'Much Flowers'], ['MUCH FLOWERS', 'Much Flowers'],
      ['ZIPP', 'Plazoleta Bazzani'], ['PLAZOLETA', 'Plazoleta Bazzani'], ['CANTIZA', 'Grupo Cantiza'], ['VALTHOMIG', 'Grupo Cantiza'], ['NATUFLOR', 'Agrinag'], ['AGRINAG', 'Agrinag'], ['ROSALINDA', 'Rosalinda'], ['ERMESPLUTARCO', 'Rosalinda'], ['SOLPACIFIC', 'Valleverde'], ['INTERNATIONAL FLOWER HOLDING', 'Much Flowers'], ['VALLEVERDE', 'Valleverde'], ['MILAGRO', 'Milagro'],
      ['ANDEAN FIELDS', 'Andean Fields'], ['SURANDINA', 'Surandina'], ['INVOS', 'Invos Flowers'],
      // la comercializadora factura con un nombre y el transitario/bodega usa el del cultivo

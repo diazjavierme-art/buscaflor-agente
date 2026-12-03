@@ -54,6 +54,7 @@ const ALIAS_INICIALES = [
   ['Zipp Growers', 'Plazoleta Bazzani'],
   ['Comercializadora AMN Almanti', 'Much Flowers'],
   ['Almanti', 'Much Flowers'],
+  ['Muchi', 'Much Flowers'],                          // nombre corto con el que aparece Much Flowers en la Master/factura
   ['Cantiza Flores', 'Grupo Cantiza'],
   ['Valthomig', 'Grupo Cantiza'],
   ['Natuflor', 'Agrinag'],
