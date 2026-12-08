@@ -644,6 +644,46 @@ async function probarFormatoEmail(browser) {
   finally { if (page) await page.close().catch(() => {}); }
 }
 
+// UNA VEZ (02-12-2026): alta de cliente M PILAR RODRIGUEZ TOAJAS, fase 1 SOLO LECTURA. Busca el NIF en la lista de clientes
+// y mira la ficha de cliente nuevo (campos de cada sección + capturas). No pulsa Guardar. Marca: alta-cliente.txt
+async function altaClienteMirar(browser) {
+  const marca = path.join(DIR, 'alta-cliente.txt');
+  if (fs.existsSync(marca)) return;
+  fs.writeFileSync(marca, 'en curso ' + ahoraLocal() + '\r\n');
+  const NIF = '28741578L';
+  const volcar = new Function(HONDO + `const sel='vaadin-text-field,vaadin-text-area,vaadin-email-field,vaadin-integer-field,vaadin-number-field,vaadin-combo-box,vaadin-select,vaadin-checkbox,vaadin-date-picker';
+    return hondo(document,sel).filter(vis).map(c=>c.localName.replace('vaadin-','')+' | '+(c.label||c.getAttribute('aria-label')||c.getAttribute('placeholder')||'')+' | '+(typeof c.value==='object'?'':String(c.value==null?'':c.value).slice(0,60))+(c.required?' | OBLIGATORIO':''));`);
+  let page = null, out = [];
+  try {
+    page = await browser.newPage();
+    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    // 1) lista de clientes: buscar el NIF
+    await irAmbarx(page, 'clientes'); await espera(4000);
+    const hay = await page.evaluate(new Function(HONDO + "const f=hondo(document,'vaadin-text-field').filter(vis)[0]; if(!f) return false; f.inputElement.focus(); f.inputElement.select(); return true;"));
+    if (hay) { await page.keyboard.type(NIF); await page.keyboard.press('Enter'); await espera(5000); }
+    const lista = await page.evaluate(() => (document.body.innerText || '').slice(0, 3000)).catch(() => '');
+    const grid = await page.evaluate(new Function(HONDO + "return hondo(document,'vaadin-grid-cell-content').map(c=>(c.textContent||'').trim()).filter(Boolean).slice(0,200).join(' · ');")).catch(() => '');
+    await page.screenshot({ path: path.join(DIR, 'alta-cliente-lista.png') }).catch(() => {});
+    out.push('BUSQUEDA (campo encontrado: ' + hay + ')', 'GRID: ' + grid, 'TEXTO: ' + lista.replace(/\s+/g, ' ').slice(0, 1500));
+    // 2) ficha de cliente nuevo (sin guardar)
+    await irAmbarx(page, 'clientes/nuevo'); await espera(5000);
+    out.push('', 'NUEVO - inicial:', ...(await page.evaluate(volcar)));
+    await page.screenshot({ path: path.join(DIR, 'alta-cliente-nuevo-0.png') }).catch(() => {});
+    const SECC = ['Información general', 'Datos comerciales', 'Datos fiscales', 'Configuración'];
+    for (let i = 0; i < SECC.length; i++) {
+      const ok = await page.evaluate(new Function('nom', HONDO + "const el=hondo(document,'*').filter(e=>vis(e)&&(e.textContent||'').trim()===nom&&![...e.children].some(c=>(c.textContent||'').trim()===nom)).pop(); if(!el) return false; (el.closest('vaadin-tab, vaadin-button, vaadin-details-summary, vaadin-side-nav-item, a, [role=tab], [role=button]')||el).click(); return true;"), SECC[i]);
+      await espera(2000);
+      out.push('', 'NUEVO - ' + SECC[i] + (ok ? '' : ' (no la encuentro)') + ':', ...(await page.evaluate(volcar)));
+      await page.screenshot({ path: path.join(DIR, 'alta-cliente-nuevo-' + (i + 1) + '.png') }).catch(() => {});
+    }
+    const botones = await page.evaluate(new Function(HONDO + "return hondo(document,'vaadin-button').filter(vis).map(b=>(b.textContent||'').trim()||((b.querySelector('vaadin-icon')||{}).icon||'')).filter(Boolean).join(' · ');"));
+    out.push('', 'BOTONES: ' + botones);
+    fs.writeFileSync(marca, 'hecho ' + ahoraLocal() + '\r\n' + out.join('\r\n') + '\r\n');
+    log('Alta cliente (mirar): hecho, sin guardar');
+  } catch (e) { log('Alta cliente (mirar): error', e.message); fs.appendFileSync(marca, out.join('\r\n') + '\r\nerror ' + e.message + '\r\n'); }
+  finally { if (page) await page.close().catch(() => {}); }
+}
+
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -651,16 +691,43 @@ async function vigilarVerdnatura(browser) {
   if (p && p.estado === 'pedida') { log('Verdnatura: petición desde la app'); await fb('PATCH', 'buscaflor/peticiones/verdnatura', { estado: 'enCurso' }).catch(() => {}); await leerVerdnatura(browser, 'pedido desde la app'); await grabarVerdnatura(browser); await fb('PATCH', 'buscaflor/peticiones/verdnatura', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {}); }
 }
 
+// Limpieza de Chrome huérfano (08-12-2026): si un Chrome anterior del robot se queda vivo, tiene bloqueado el perfil
+// y el nuevo no arranca («Failed to launch the browser process»), en bucle hasta que alguien abre reiniciar.cmd.
+// Antes de cada arranque se cierran los Chrome que usan el perfil del robot (lo mismo que hace reiniciar.cmd).
+function limpiarChromeHuerfano() {
+  try {
+    const { execFileSync } = require('child_process');
+    const perfil = PERFIL.replace(/'/g, "''");
+    const ps = "$n=0; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains('" + perfil.toLowerCase() + "') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n";
+    const n = parseInt(String(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 30000 })).trim(), 10) || 0;
+    if (n) {
+      log('Cerrados ' + n + ' procesos de Chrome huérfano que bloqueaban el perfil del robot');
+      fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraLocal(), tipo: 'reinicio', texto: 'El robot cerró un Chrome colgado y volvió a arrancar solo', visto: false }).catch(() => {});
+    }
+    for (const f of ['lockfile', 'SingletonLock']) { try { fs.unlinkSync(path.join(PERFIL, f)); } catch (e) {} }
+  } catch (e) { log('Limpieza de Chrome huérfano: error', e.message); }
+}
+
+let fallosArranque = 0;
 async function sesion() {
   await bajarScript();
+  if (!VISIBLE) limpiarChromeHuerfano(); // antes de arrancar, ningún Chrome con este perfil es nuestro
   log('Arrancando Chrome' + (VISIBLE ? ' visible' : ' invisible') + ' con el script ' + version);
-  const browser = await puppeteer.launch({
+  let browser;
+  try {
+    browser = await puppeteer.launch({
     executablePath: CFG.chrome || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
     headless: VISIBLE ? false : 'new',
     userDataDir: PERFIL,
     defaultViewport: VISIBLE ? null : { width: 1400, height: 900 },
     args: ['--no-sandbox', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--no-first-run', '--no-default-browser-check', '--window-size=1400,900'],
-  });
+    });
+  } catch (e) {
+    fallosArranque++;
+    if (fallosArranque === 1 || fallosArranque % 20 === 0) log('No arranca Chrome (' + fallosArranque + ' intentos): ' + e.message.split('\n')[0] + '; limpio y reintento');
+    throw e;
+  }
+  fallosArranque = 0;
   NAVEGADOR = browser; ultimaVuelta = Date.now();
   const page = (await browser.pages())[0] || await browser.newPage();
   // Teclado real para el script (p. ej. la CCO de «Enviar email», que no admite texto puesto por código)
@@ -690,6 +757,7 @@ async function sesion() {
       else fallos = 0;
       await vigilarLatido(page, browser).catch(e => log('Latido:', e.message));
       if (!VISIBLE) await vigilarVerdnatura(browser).catch(e => log('Verdnatura:', e.message));
+      if (!VISIBLE && !cobOcupado) await altaClienteMirar(browser).catch(e => log('Alta cliente:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
       if (!VISIBLE && !cobOcupado) await probarFormatoEmail(browser).catch(e => log('Prueba formato:', e.message));
