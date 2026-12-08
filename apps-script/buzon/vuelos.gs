@@ -17,14 +17,16 @@
  *       (K+N se paga por la guía: con la guía basta).
  *     Se regenera solo si llega o cambia algún documento. Te avisa por email.
  *
- * Reglas (desde S41, campaña Santos 2026): EUR/USD 1,1200 · Vallinoto = 135 € + 1,90 €/caja; palet Brivio = palets × 100 € (Ecuador HB ÷ 22, Colombia piezas ÷ 32, redondeo arriba),
+ * Reglas (desde S41, campaña Santos 2026): EUR/USD del BCE del día del vuelo (desde el 08-12-2026; antes 1,12 fijo) · Vallinoto = 135 € + 1,90 €/caja; palet Brivio = palets × 100 € (Ecuador HB ÷ 22, Colombia piezas ÷ 32, redondeo arriba),
  * reparto plano por tallo · Flete: por kg de cada finca (Ecuador: kg de la Master Invoice; Colombia: recibo de bodega).
  * Stock: agrupado por variedad + medida, proveedores juntos, media ponderada por tallos; importes €/tallo,
  * coste total por paquete (por tallo en clavel). Avisa de precios ±15 % respecto al último vuelo de esa finca.
  */
 
 const VUELOS = {
-  FX: 1.12,                  // EUR/USD (cámbialo aquí; los textos del inventario se actualizan solos)
+  // EUR/USD (Javier, 08-12-2026): cambio de MERCADO = referencia del BCE del día del vuelo (fxVuelo_). 1,12 solo si el BCE
+  // no responde, y entonces el inventario lo avisa.
+  FX: 1.12,
   PALET_EUR: 100,            // € por palet Madrid → Sevilla (Brivio: 76,23 de tarifa + combustible, seguro y recargos; media real oct-2026 ≈ 101,5)
   GASTOS_VALLINOTO: 135,      // € fijos por vuelo (comisión despacho 60 + entrega 49 + fito…)
   VALLINOTO_CAJA: 1.90,       // € por caja (THC y paletización por kg + palets de madera ~0,30/caja). Ajustado a las facturas de 2026 (media real 236 €/vuelo + palets)
@@ -1120,10 +1122,14 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
   const vlT = vall / tallosRef;                                   // Vallinoto + palet (lo que suma al coste)
   const vaT = vallEur / tallosRef;                                // solo Vallinoto (despacho, entrega, THC, paletización)
   const paT = palets * VUELOS.PALET_EUR / tallosRef;              // solo palet Madrid → Sevilla (Brivio)
-  const fleteEur = fleteUsd / VUELOS.FX;
+  const fechaVuelo = [guia && guia.fecha, m.fecha].concat(fincas.map(f => f.fecha)).find(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''))) ||
+    Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  const fxv = fxVuelo_(fechaVuelo), FX = fxv.fx;
+  const fleteEur = fleteUsd / FX;
   const avisos = avisosPrevios.slice();
   if (parcial && parcial.nota) avisos.unshift(parcial.nota);
   revisarGuia_(pais, guia, fleteUsd).forEach(a => avisos.push(a));
+  if (fxv.aviso) avisos.push(fxv.aviso);
 
   // Flete por tallo de cada finca, repartido por kg: Colombia con el recibo de bodega; Ecuador con los kg de cada finca
   // en la Commercial Master Invoice (Javier, 01-11 y 11-11-2026). Si falta el peso de alguna finca, plano por tallo y aviso.
@@ -1223,7 +1229,7 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
     const tp = VUELOS.POR_TALLO.indexOf(tipo) >= 0 ? 1 : (VUELOS.UNIDAD[tipo] || Number(l.tallos_paquete || 1));
     const k = tipo + '|' + variedad + '|' + medida;
     const g = grupos[k] || (grupos[k] = { tipo, variedad, medida, tp, paq: 0, st: 0, fob: 0, fl: 0, prov: [] });
-    g.paq += st / tp; g.st += st; g.fob += st * usd / VUELOS.FX; g.fl += st * fleteTallo(f);
+    g.paq += st / tp; g.st += st; g.fob += st * usd / FX; g.fl += st * fleteTallo(f);
     const pv = provFactura_(f); if (g.prov.indexOf(pv) < 0) g.prov.push(pv);
     // aviso de precio respecto al último vuelo de esa finca
     const kp = claveNombre_(f.finca) + '|' + variedad + '|' + medida, ant = precios[kp];
@@ -1267,7 +1273,7 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
   const r4 = x => Math.round(x * 10000) / 10000;
   const es = (x, d) => x.toFixed(d).replace('.', ',');
   sh.getRange('A1:L1').merge().setValue((estado === 'PROVISIONAL' ? 'PROVISIONAL · ' : '') + 'INVENTARIO STOCK · AWB ' + awb + ' · ' +
-      (pais === 'COL' ? 'COLOMBIA' : 'ECUADOR') + ' (' + String(m.transitario || '').toUpperCase() + ') · ' + piezas + ' CAJAS · ' + semana + ' · EUR/USD ' + VUELOS.FX.toFixed(4).replace('.', ','))
+      (pais === 'COL' ? 'COLOMBIA' : 'ECUADOR') + ' (' + String(m.transitario || '').toUpperCase() + ') · ' + piezas + ' CAJAS · ' + semana + ' · EUR/USD ' + FX.toFixed(4).replace('.', ','))
     .setFontWeight('bold').setFontSize(11).setFontFamily('Arial');
   // Los inventarios de vuelo (Ecuador y Colombia) llevan los colores de la plantilla: título y secciones en verde, cabeceras en gris
   const color = true;
@@ -1342,14 +1348,14 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
   const notas = [
     'Importes por tallo; FOB medio ponderado por tallos cuando hay varios proveedores.',
     'FOB, flete, Vallinoto y palet en €/tallo. Venta X% = precio para ganar ese margen sobre la venta: ' + VUELOS.MARGENES.map(x => Math.round(x * 100) + '% = coste ÷ ' + String(Math.round((1 - x) * 100) / 100).replace('.', ',')).join('; ') + ' (sin IVA).',
-    'Flete aéreo ' + es(fleteUsd, 2) + ' USD (' + origenFlete + ') / ' + String(VUELOS.FX).replace('.', ',') + ' = ' + es(fleteEur, 2) + ' EUR' +
+    'Flete aéreo ' + es(fleteUsd, 2) + ' USD (' + origenFlete + ') / ' + String(FX).replace('.', ',') + ' = ' + es(fleteEur, 2) + ' EUR' +
       (porPeso && kgTot ? (porCajas ? ', repartido por cajas (full) de cada finca según el Consolidation Report.' : ', repartido por kg de cada finca' + (pais === 'ECU' ? ' (Master Invoice, ' + es(kgTot, 0) + ' kg).' : '.')) : ' ÷ ' + tallosTot + ' tallos = ' + es(fleteEur / tallosTot, 4) + ' €/tallo.'),
   ].concat(notaBenchmark_(bm)).concat(kgGuia ? ['Flete todo incluido: ' + es(fleteUsd / kgGuia, 2) + ' USD/kg (' + es(kgGuia, 0) + ' kg tasables).'] : []).concat([
     'Vallinoto (estimado): ' + VUELOS.GASTOS_VALLINOTO + ' € + ' + es(VUELOS.VALLINOTO_CAJA, 2) + ' € × ' + piezas + ' cajas = ' + es(vallEur, 2) + ' EUR ÷ ' + Math.round(tallosRef) +
       ' tallos = ' + es(vaT, 4) + ' €/tallo. Cuando llegue la factura de Vallinoto, puedes poner el importe real en F2 (sin el IVA de aduana).',
     'Palet Brivio (Madrid → Sevilla): ' + piezas + ' cajas ÷ ' + VUELOS.CAJAS_PALET[pais] + ' = ' + palets + ' palet(es) × ' + es(VUELOS.PALET_EUR, 2) + ' € = ' +
       es(palets * VUELOS.PALET_EUR, 2) + ' EUR ÷ ' + tallosTot + ' tallos = ' + es(paT, 4) + ' €/tallo.',
-    'FOB facturas ' + es(fobUsd, 2) + ' USD (' + es(fobUsd / VUELOS.FX, 2) + ' EUR) · Master ' + es(fobMaster, 2) + ' USD. Fincas: ' +
+    'FOB facturas ' + es(fobUsd, 2) + ' USD (' + es(fobUsd / FX, 2) + ' EUR) · Master ' + es(fobMaster, 2) + ' USD. Fincas: ' +
       fincas.map(f => corto_(f.finca) + ' ' + (f.numero || '')).join(', ') + '.'
   ]).concat(notaTope ? [notaTope] : []).concat(m.sin_master ? ['Sin Master Invoice: las facturas de fincas suman las ' + piezas + ' cajas de la guía; cuando llegue la Master se rehace.'] : [])
     .concat(avisos.map(a => 'REVISAR: ' + a));
@@ -2026,3 +2032,43 @@ function firebaseVuelo_(awb, datos) {
     if (r.getResponseCode() !== 200) Logger.log('Firebase vuelo ' + awb + ': ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
   } catch (e) { Logger.log('Firebase vuelo ' + awb + ': ' + e); }
 }
+
+/**
+ * EUR/USD de mercado para un inventario (Javier, 08-12-2026): referencia del BCE del día del vuelo (o el último día
+ * hábil anterior). Se guarda por fecha en las propiedades del script, así un inventario rehecho otro día da el mismo coste.
+ * Fuente: BCE (data-api.ecb.europa.eu); si no responde, Frankfurter (también datos del BCE); si ninguno, 1,12 y aviso.
+ */
+function fxVuelo_(fecha) {
+  const props = PropertiesService.getScriptProperties(), k = 'FX_BCE_' + fecha;
+  const guardado = Number(props.getProperty(k));
+  if (guardado > 0.5 && guardado < 2) return { fx: guardado, fecha: fecha, fuente: 'BCE' };
+  const d = new Date(fecha + 'T12:00:00Z'), desde = new Date(d.getTime() - 10 * 864e5);
+  const ymd = x => Utilities.formatDate(x, 'UTC', 'yyyy-MM-dd');
+  let fx = 0;
+  try {
+    const r = UrlFetchApp.fetch('https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?startPeriod=' + ymd(desde) +
+      '&endPeriod=' + fecha + '&format=csvdata', { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() === 200) {
+      const filas = Utilities.parseCsv(r.getContentText());
+      const cab = filas[0] || [], iT = cab.indexOf('TIME_PERIOD'), iV = cab.indexOf('OBS_VALUE');
+      const datos = filas.slice(1).filter(f => f[iT] && f[iT] <= fecha && Number(f[iV]) > 0).sort((a, b) => a[iT] < b[iT] ? -1 : 1);
+      if (iT >= 0 && iV >= 0 && datos.length) fx = Number(datos[datos.length - 1][iV]);
+    }
+  } catch (e) { Logger.log('BCE: ' + e); }
+  if (!(fx > 0.5 && fx < 2)) {
+    try {
+      const r = UrlFetchApp.fetch('https://api.frankfurter.dev/v1/' + fecha + '?base=EUR&symbols=USD', { muteHttpExceptions: true, followRedirects: true });
+      if (r.getResponseCode() === 200) fx = Number((JSON.parse(r.getContentText()).rates || {}).USD) || 0;
+    } catch (e) { Logger.log('Frankfurter: ' + e); }
+  }
+  if (fx > 0.5 && fx < 2) {
+    fx = Math.round(fx * 10000) / 10000;
+    if (fecha < Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd')) props.setProperty(k, String(fx));
+    return { fx: fx, fecha: fecha, fuente: 'BCE' };
+  }
+  return { fx: VUELOS.FX, fecha: fecha, fuente: 'fijo',
+    aviso: 'No se ha podido leer el EUR/USD del BCE del ' + fecha + ': se usa ' + String(VUELOS.FX).replace('.', ',') + ' provisional. Regenera el inventario más tarde.' };
+}
+
+/** Prueba manual desde el editor: muestra el EUR/USD del BCE de una fecha. */
+function probarFxVuelo() { Logger.log(JSON.stringify(fxVuelo_('2026-12-04'))); }
