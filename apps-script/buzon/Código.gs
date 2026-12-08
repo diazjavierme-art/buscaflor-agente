@@ -740,6 +740,7 @@ function procesarBuzon() {
     try { procesarPagosExterior_(t0, 90 * 1000); } catch (e) { Logger.log('Pagos exterior: ' + e); }
     try { procesarPagosEspana_(t0, 60 * 1000); } catch (e) { Logger.log('Pagos España: ' + e); }
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
+    try { aplicarPagosPorImporte_(false); } catch (e) { Logger.log('Pagos por importe: ' + e); }
     reprocesarPendientes_(ctx, t0);
     recolocarSinVuelo_(ctx, t0);
     ctx.promos = {};
@@ -1279,7 +1280,7 @@ function recruzarPagos_(forzar) {
   v.forEach((row, i) => {
     if (Date.now() - t0 > 60 * 1000) return;                            // como mucho un minuto por pasada
     const estado = String(row[COL_CRUCE + 3] || '');
-    if (!row[COL_CRUCE] || !estado || /^(CUADRA|SIN REFERENCIA|NO APLICA)/.test(estado)) return;
+    if (!row[COL_CRUCE] || !estado || /^(CUADRA|SIN REFERENCIA|NO APLICA|APLICADO)/.test(estado)) return;
     if (row[0] instanceof Date && row[0].getTime() < desde) return;
     let ref; try { ref = JSON.parse(row[COL_CRUCE]); } catch (e) { return; }
     try {
@@ -1288,6 +1289,99 @@ function recruzarPagos_(forzar) {
         sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues([[r.pagadas, r.suma, r.estado]]);
     } catch (e) { Logger.log('Recruce fila ' + (i + 2) + ': ' + e); }
   });
+}
+
+/**
+ * Pagos cuyo concepto no dice qué facturas paga (o solo una parte): se aplican por IMPORTE.
+ *  1) Si en "Pendientes de pago" del proveedor hay UNA sola combinación de facturas (anteriores al pago) que suma
+ *     lo que queda del pago (±1), se pagan esas → "CUADRA POR IMPORTE".
+ *  2) Si no, se pagan de la más antigua a la más reciente mientras quepan en el importe → "APLICADO POR ANTIGÜEDAD".
+ * No toca facturas de más de PAGO_IMPORTE_MAX_DIAS antes del pago (las viejas suelen estar en disputa) ni de después
+ * del pago. Las copias del mismo acceso (mismo nº e importe) se mueven juntas. Lo llama el buzón una vez por hora;
+ * a mano: aplicarPagosPorImporte() o, para ver qué haría sin mover nada, previsualizarPagosPorImporte().
+ */
+const PAGO_IMPORTE_MAX_DIAS = 180;
+function aplicarPagosPorImporte() { aplicarPagosPorImporte_(true); }
+function previsualizarPagosPorImporte() { aplicarPagosPorImporte_(true, true); }
+function aplicarPagosPorImporte_(forzar, soloVer) {
+  const props = PropertiesService.getScriptProperties();
+  if (!forzar && Date.now() - Number(props.getProperty('PAGOS_IMPORTE_TS') || 0) < 55 * 60 * 1000) return;
+  if (!soloVer) props.setProperty('PAGOS_IMPORTE_TS', String(Date.now()));
+  const ss = getRegistro_();
+  const sh = ss.getSheetByName('Pagos exterior');
+  if (!sh || sh.getLastRow() < 2) return;
+  const tz = ss.getSpreadsheetTimeZone();
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, COL_CRUCE - 1 + PAGOS_COLS.length).getValues();
+  const sub = (c, n) => { const it = c.getFoldersByName(n); return it.hasNext() ? it.next() : null; };
+  const t0 = Date.now(), informe = [];
+  v.forEach((row, i) => {
+    if (Date.now() - t0 > 4 * 60 * 1000) return;
+    if (row[1] !== 'PAGO') return;
+    const estado = String(row[COL_CRUCE + 3] || '');
+    if (/^(CUADRA|NO APLICA|APLICADO)/.test(estado)) return;
+    const moneda = String(row[5] || 'USD').toUpperCase();
+    const importe = Number(row[4]) || 0;
+    const ya = Number(row[COL_CRUCE + 2]) || 0;                       // lo que el cruce por concepto ya pagó
+    const queda = Math.round((importe - ya) * 100);
+    if (queda <= 100) return;
+    const fecha = row[0] instanceof Date ? Utilities.formatDate(row[0], tz, 'yyyy-MM-dd') : String(row[0]).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return;
+    const carpeta = carpetaProveedorPago_(row[2], row[3]);
+    if (!carpeta) return;
+    const bases = [carpeta];
+    if (typeof GRUPOS_EMPRESAS !== 'undefined' && GRUPOS_EMPRESAS[carpeta.getName()])
+      GRUPOS_EMPRESAS[carpeta.getName()].forEach(e => { const c = sub(carpeta, e.nombre); if (c) bases.push(c); });
+    const tPago = new Date(fecha + 'T12:00:00').getTime();
+    let items = [];
+    bases.forEach(b => { const p = sub(b, 'Pendientes de pago'); if (p) items = items.concat(facturasDeCarpeta_(p, false).map(x => Object.assign(x, { base: b }))); });
+    items = items.filter(it => {
+      const t = new Date(it.fecha + 'T12:00:00').getTime();
+      return it.moneda === moneda && it.importe > 0 && t <= tPago + 86400000 && t >= tPago - PAGO_IMPORTE_MAX_DIAS * 86400000;
+    });
+    // copias del mismo acceso: cuentan una vez y se mueven juntas
+    const grupos = {};
+    items.forEach(it => { const k = (it.num || 'G' + it.awb) + '|' + it.importe.toFixed(2); (grupos[k] = grupos[k] || []).push(it); });
+    const unicos = Object.keys(grupos).map(k => ({ it: grupos[k][0], copias: grupos[k], c: Math.round(grupos[k][0].importe * 100) }))
+      .sort((a, b) => a.it.fecha < b.it.fecha ? -1 : a.it.fecha > b.it.fecha ? 1 : 0);
+    if (!unicos.length) return;
+    // 1) combinación exacta y única
+    let elegidos = null, modo = '';
+    const xs = unicos.slice().sort((a, b) => b.c - a.c), resto = []; let acc = 0;
+    for (let j = xs.length - 1; j >= 0; j--) { acc += xs[j].c; resto[j] = acc; }
+    const sols = []; let pasos = 0;
+    (function buscar(j, suma, el) {
+      if (sols.length >= 2 || ++pasos > 300000) return;
+      if (Math.abs(suma - queda) <= 100 && el.length) { sols.push(el.slice()); return; }
+      if (j >= xs.length || suma > queda + 100 || suma + resto[j] < queda - 100) return;
+      el.push(xs[j]); buscar(j + 1, suma + xs[j].c, el); el.pop();
+      buscar(j + 1, suma, el);
+    })(0, 0, []);
+    if (sols.length === 1 && pasos <= 300000) { elegidos = sols[0]; modo = 'CUADRA POR IMPORTE'; }
+    else {                                                              // 2) de la más antigua a la más reciente
+      elegidos = []; let s = 0;
+      for (const u of unicos) { if (s + u.c > queda + 100) break; elegidos.push(u); s += u.c; }
+      if (!elegidos.length) return;
+      modo = 'APLICADO POR ANTIGÜEDAD';
+    }
+    const suma = elegidos.reduce((a, u) => a + u.c, 0) / 100;
+    const sobra = Math.round((importe - ya - suma) * 100) / 100;
+    const lista = elegidos.map(u => u.it.num || ('Guía ' + u.it.awb));
+    informe.push(row[2] + ' ' + fecha + ' ' + importe + ' ' + moneda + ' → ' + modo + ': ' + lista.join(', ') + ' (' + suma.toFixed(2) + (Math.abs(sobra) > 1 ? ', sin aplicar ' + sobra.toFixed(2) : '') + ')');
+    if (soloVer) return;
+    let fallos = 0;
+    elegidos.forEach(u => u.copias.forEach(it => {
+      try { it.file.moveTo(sub(it.base, 'Pagadas') || it.base.createFolder('Pagadas')); }
+      catch (e) { fallos++; Logger.log('No se pudo mover ' + it.file.getName() + ': ' + e); }
+    }));
+    const antes = String(row[COL_CRUCE + 1] || '');
+    sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues([[
+      (antes ? antes + ', ' : '') + lista.join(', '),
+      Math.round((ya + suma) * 100) / 100,
+      modo + (Math.abs(sobra) > 1 ? ' · sin aplicar ' + sobra.toFixed(2) + ' ' + moneda : '') + (fallos ? ' · ' + fallos + ' sin mover' : '')
+    ]]);
+  });
+  Logger.log((soloVer ? 'PREVISUALIZACIÓN (no se mueve nada)\n' : '') + (informe.join('\n') || 'Ningún pago por aplicar.'));
+  return informe;
 }
 
 /**
