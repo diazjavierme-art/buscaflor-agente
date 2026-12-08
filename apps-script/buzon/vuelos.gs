@@ -520,6 +520,47 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     return;
   }
 
+  // TALLOS DE LA GUÍA (Javier, 08-12-2026; caso Natuflor 94012 en la 075-69149216): una línea de la Master puede darse por
+  // «cubierta» por el HAWB aunque falte otra factura de esa finca. Si, por proveedor, las facturas no llegan a los TALLOS
+  // de la Master y TAMPOCO al importe, falta una factura o hay un error de tallos: NO hay inventario y se avisa con una
+  // propuesta de email y WhatsApp para la finca. Si solo difiere el importe, se sigue (sale como aviso en el inventario).
+  // Javier puede darlo por bueno poniendo buscaflor/vuelos/<guía>/aceptarTallos = true en Firebase.
+  if (!notaMaster && !sinMaster && !aceptaTallos_(awb)) {
+    const cortas = gruposMaster_(m, fincas).map(gm => {
+      const t = gm.suyas.reduce((a, f) => a + (Number(f.tallos) || 0), 0);
+      const u = gm.suyas.reduce((a, f) => a + (Number(f.total_usd) || 0), 0);
+      const dT = gm.T - t, dU = gm.U - u;
+      if (!gm.T || !gm.U || !t) return null;
+      if (Math.abs(dT) <= Math.max(50, 0.05 * gm.T) || Math.abs(dU) <= Math.max(5, 0.05 * gm.U)) return null;
+      return { prov: gm.prov, T: gm.T, U: gm.U, t: t, u: u, dT: dT, dU: dU,
+        hawb: gm.lineas.map(l => l.hawb).filter(Boolean).join(', '), nums: gm.suyas.map(f => f.numero).filter(Boolean).join(', ') };
+    }).filter(Boolean);
+    if (cortas.length) {
+      const r2 = x => Math.round(x * 100) / 100;
+      const lineas = [];
+      cortas.forEach(c => {
+        const falta = c.dT > 0;
+        lineas.push('· ' + c.prov + (c.hawb ? ' (HAWB ' + c.hawb + ')' : '') + ': la guía dice ' + c.T + ' tallos y ' + r2(c.U) +
+          ' USD; las facturas (' + (c.nums || '?') + ') suman ' + c.t + ' tallos y ' + r2(c.u) + ' USD. ' +
+          (falta ? 'Faltan ' + c.dT + ' tallos (' + r2(c.dU) + ' USD): probablemente falta una factura.' :
+                   'Sobran ' + (-c.dT) + ' tallos (' + r2(-c.dU) + ' USD): revisar las facturas.'));
+        lineas.push('  Propuesta de email a ' + c.prov + ':\n  Asunto: Factura guía ' + awb + '\n  Buenos días: en la guía ' + awb +
+          (c.hawb ? ' (HAWB ' + c.hawb + ')' : '') + ' figuran ' + c.T + ' tallos por ' + r2(c.U) + ' USD, pero solo tenemos ' +
+          (c.nums ? 'la(s) factura(s) ' + c.nums + ' por ' : 'facturas por ') + c.t + ' tallos (' + r2(c.u) + ' USD). ' +
+          (falta ? '¿Nos podéis enviar la factura que falta?' : '¿Nos podéis confirmar qué factura es la correcta?') +
+          ' Muchas gracias. Un saludo, Rosas de Buscaflor.');
+        lineas.push('  Propuesta de WhatsApp: Hola, en la guía ' + awb + ' nos faltan ' + Math.abs(c.dT) + ' tallos de ' + c.prov +
+          ' (' + r2(Math.abs(c.dU)) + ' USD) que no están en ninguna factura. ¿Nos mandáis la factura o nos lo aclaráis? Gracias.');
+      });
+      lineas.push('Si está bien así, dilo y se pone aceptarTallos en el vuelo para que salga el inventario.');
+      firebaseVuelo_(awb, { inventario: { estado: 'BLOQUEADO' }, avisos: cortas.map(c => ({ nivel: 'bad',
+        texto: c.prov + ': la guía dice ' + c.T + ' tallos y las facturas ' + c.t + ' (' + (c.dT > 0 ? 'falta factura' : 'revisar facturas') + ')' })) });
+      avisarFaltan_(hv, fila, awb, semana, 'NO CUADRAN LOS TALLOS: ' + cortas.map(c => corto_(c.prov) + ' ' + (c.dT > 0 ? '-' : '+') + Math.abs(c.dT)).join(', '),
+        lineas, guiaLlegada, 'TALLOS:');
+      return;
+    }
+  }
+
   // Flete: factura del transitario > total de la Master > cargos de la guía (provisional)
   // Si el transitario manda una factura corregida (Logike LC-17690 dos veces), vale la ÚLTIMA
   const docFlete = mios.filter(d => d.tipo === 'FLETE' && Number(d.data.flete_usd) > 0).pop();
@@ -1960,6 +2001,15 @@ function actualizarVuelo_(sh, fila, awb, estado, url, firma, avisoMaster) {
 }
 
 /** Marca en la app de pedidos (Firebase buscaflor/vuelos/<guía>) el inventario del vuelo. Solo añade/cambia esos campos. */
+/** Javier da por buenos los tallos de una guía: buscaflor/vuelos/<guía>/aceptarTallos = true en Firebase. */
+function aceptaTallos_(awb) {
+  try {
+    const r = UrlFetchApp.fetch('https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app/buscaflor/vuelos/' + awb +
+      '/aceptarTallos.json' + fbAuth_(), { muteHttpExceptions: true });
+    return r.getResponseCode() === 200 && r.getContentText().trim() === 'true';
+  } catch (e) { return false; }
+}
+
 function firebaseVuelo_(awb, datos) {
   try {
     const url = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app/buscaflor/vuelos/' + awb + '.json' + fbAuth_();
