@@ -521,19 +521,20 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   }
 
   // TALLOS DE LA GUÍA (Javier, 08-12-2026; caso Natuflor 94012 en la 075-69149216): una línea de la Master puede darse por
-  // «cubierta» por el HAWB aunque falte otra factura de esa finca. Si, por proveedor, las facturas no llegan a los TALLOS
-  // de la Master y TAMPOCO al importe, falta una factura o hay un error de tallos: NO hay inventario y se avisa con una
-  // propuesta de email y WhatsApp para la finca. Si solo difiere el importe, se sigue (sale como aviso en el inventario).
+  // «cubierta» por el HAWB aunque falte otra factura de esa finca. Regla de Javier: si a un proveedor le falta UN SOLO
+  // tallo de la guía en sus facturas (o no tiene factura), NO hay inventario y se avisa con una propuesta de email y
+  // WhatsApp. El importe no para nada: si difiere más de un 5 %, sale como aviso en el inventario.
   // Javier puede darlo por bueno poniendo buscaflor/vuelos/<guía>/aceptarTallos = true en Firebase.
   if (!notaMaster && !sinMaster && !aceptaTallos_(awb)) {
     const cortas = gruposMaster_(m, fincas).map(gm => {
       const t = gm.suyas.reduce((a, f) => a + (Number(f.tallos) || 0), 0);
       const u = gm.suyas.reduce((a, f) => a + (Number(f.total_usd) || 0), 0);
       const dT = gm.T - t, dU = gm.U - u;
-      if (!gm.T || !gm.U || !t) return null;
-      // Solo para si FALTAN tallos (Javier, 08-12-2026). Si sobran, o si el importe cuadra (diferencia de lectura de la
-      // Master, que prepararFincas_ ya corrige), el inventario sale y la diferencia va como aviso.
-      if (dT <= Math.max(50, 0.05 * gm.T) || Math.abs(dU) <= Math.max(5, 0.05 * gm.U)) return null;
+      if (!gm.T) return null;
+      // Una factura sin el total de tallos leído no se puede contar: no se bloquea por ella (sale como aviso).
+      if (gm.suyas.length && gm.suyas.some(f => !(Number(f.tallos) > 0))) return null;
+      // Para si FALTA aunque sea un tallo (Javier, 08-12-2026). Si sobran, el inventario sale y va como aviso.
+      if (dT <= 0) return null;
       return { prov: gm.prov, T: gm.T, U: gm.U, t: t, u: u, dT: dT, dU: dU,
         hawb: gm.lineas.map(l => l.hawb).filter(Boolean).join(', '), nums: gm.suyas.map(f => f.numero).filter(Boolean).join(', ') };
     }).filter(Boolean);
@@ -1328,10 +1329,15 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
     const t = gm.suyas.reduce((a, f) => a + tallosF(f), 0);
     if (gm.T && gm.suyas.length && Math.abs(t - gm.T) > 0.01 * gm.T) avisos.push(gm.prov + ': las facturas suman ' + t + ' tallos y la Master dice ' + gm.T);
     if (!gm.suyas.length) avisos.push(gm.prov + ': está en la Master y no se ha encontrado su factura');
+    // Importe por proveedor: solo se avisa si difiere más de un 5 % (Javier, 08-12-2026); no para el inventario.
+    const u = gm.suyas.reduce((a, f) => a + Number(f.total_usd || 0), 0);
+    if (gm.U && gm.suyas.length && Math.abs(u - gm.U) > 0.05 * gm.U)
+      avisos.push(gm.prov + ': las facturas suman ' + u.toFixed(2) + ' USD y la Master dice ' + Number(gm.U).toFixed(2) +
+        ' USD (' + (100 * (u - gm.U) / gm.U).toFixed(1) + ' %)');
   });
   const fobUsd = fincas.reduce((a, f) => a + Number(f.total_usd || 0), 0);
   const fobMaster = (m.fincas || []).reduce((a, x) => a + Number(x.usd || 0), 0);
-  if (Math.abs(fobUsd - fobMaster) > 0.5) avisos.push('FOB facturas ' + fobUsd.toFixed(2) + ' USD ≠ Master ' + fobMaster.toFixed(2) + ' USD (diferencia ' + (fobUsd - fobMaster).toFixed(2) + ')');
+  if (fobMaster && Math.abs(fobUsd - fobMaster) > 0.05 * fobMaster) avisos.push('FOB facturas ' + fobUsd.toFixed(2) + ' USD ≠ Master ' + fobMaster.toFixed(2) + ' USD (diferencia ' + (fobUsd - fobMaster).toFixed(2) + ')');
   if (Object.values(grupos).some(g => g.medida === '?')) avisos.push('Hay rosas sin medida en la factura (marcadas "?"): complétalas.');
   const notas = [
     'Importes por tallo; FOB medio ponderado por tallos cuando hay varios proveedores.',
