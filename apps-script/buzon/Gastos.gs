@@ -90,7 +90,8 @@ function gastosProcesar_() {
           if (motivo) { gMarcar_(c.file, motivo, d.numero || ''); r.noAnadidas.push(c.file.getName() + ' — ' + motivo); continue; }
 
           const clave = gClave_(d.numero, d.cif, d.proveedor), clave2 = gClave_(d.numero, '', d.proveedor);
-          if (ex[clave] || ex[clave2] || filas.some(f => gClave_(f[0], f[3], f[2]) === clave || gClave_(f[0], '', f[2]) === clave2)) {
+          const clave3 = gClaveNum_(d.numero, d.proveedor);   // «A/2026001» y «2026001» son la misma factura (Bondai, 08-12-2026)
+          if (ex[clave] || ex[clave2] || (clave3 && ex[clave3]) || filas.some(f => gClave_(f[0], f[3], f[2]) === clave || gClave_(f[0], '', f[2]) === clave2 || (clave3 && gClaveNum_(f[0], f[2]) === clave3))) {
             gMarcar_(c.file, 'YA ESTABA', d.numero); r.saltadas.push((d.numero || c.file.getName()) + ' (' + (d.proveedor || '') + '): ya estaba en el Excel'); continue;
           }
 
@@ -210,6 +211,13 @@ function gClave_(num, cif, prov) {
   return nn + '|' + id;
 }
 
+/** Clave con solo los dígitos del nº de factura + proveedor (para series como «A/2026001» frente a «2026001»). Vacía si hay menos de 5 dígitos. */
+function gClaveNum_(num, prov) {
+  const dg = String(num || '').replace(/\D/g, '');
+  if (dg.length < 5) return '';
+  return 'N' + dg + '|' + String(prov || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 8);
+}
+
 function gExistentes_(sh) {
   const out = {};
   const last = sh.getLastRow();
@@ -218,6 +226,7 @@ function gExistentes_(sh) {
     if (!r[0] || /TOTALES/i.test(String(r[0]))) return;
     out[gClave_(r[0], r[3], r[2])] = true;
     out[gClave_(r[0], '', r[2])] = true;              // por si en el Excel falta el CIF
+    const kn = gClaveNum_(r[0], r[2]); if (kn) out[kn] = true;   // solo los dígitos del número (serie «A/» o sin ella)
   });
   return out;
 }
