@@ -531,7 +531,9 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
       const u = gm.suyas.reduce((a, f) => a + (Number(f.total_usd) || 0), 0);
       const dT = gm.T - t, dU = gm.U - u;
       if (!gm.T || !gm.U || !t) return null;
-      if (Math.abs(dT) <= Math.max(50, 0.05 * gm.T) || Math.abs(dU) <= Math.max(5, 0.05 * gm.U)) return null;
+      // Solo para si FALTAN tallos (Javier, 08-12-2026). Si sobran, o si el importe cuadra (diferencia de lectura de la
+      // Master, que prepararFincas_ ya corrige), el inventario sale y la diferencia va como aviso.
+      if (dT <= Math.max(50, 0.05 * gm.T) || Math.abs(dU) <= Math.max(5, 0.05 * gm.U)) return null;
       return { prov: gm.prov, T: gm.T, U: gm.U, t: t, u: u, dT: dT, dU: dU,
         hawb: gm.lineas.map(l => l.hawb).filter(Boolean).join(', '), nums: gm.suyas.map(f => f.numero).filter(Boolean).join(', ') };
     }).filter(Boolean);
