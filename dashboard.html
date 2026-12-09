@@ -497,8 +497,8 @@ function pintarResumen(){
     ra={desde:yA+r.desde.slice(4), hasta:yA+hastaR.slice(4), etq:''};
     vsTxt=PER.tipo==='anio'?(hastaR<r.hasta?'vs '+yA+' hasta el '+(+hastaR.slice(8))+' '+MESES[+hastaR.slice(5,7)-1]:'vs '+yA):hastaR<r.hasta?'vs mismo periodo de '+yA+' (1–'+(+hastaR.slice(8))+')':'vs '+MESES[+r.desde.slice(5,7)-1]+' '+yA; }
   var o=datosPeriodo(r), oa=datosPeriodo(ra);
-  var hoyE=hoyISO(new Date()), diasT=0, diasL=0; for(var dE=new Date(r.desde+'T12:00:00'); hoyISO(dE)<=r.hasta; dE.setDate(dE.getDate()+1)){ if(dE.getDay()===0) continue; diasT++; if(hoyISO(dE)<=hoyE) diasL++; }
-  var estr=ESTRUCTURA_MES/26*diasL;
+  var hoyE=hoyISO(new Date()), diasT=0, diasL=0; for(var dE=new Date(r.desde+'T12:00:00'); hoyISO(dE)<=r.hasta; dE.setDate(dE.getDate()+1)){ if(dE.getDay()===0||dE.getDay()===6) continue; diasT++; if(hoyISO(dE)<=hoyE) diasL++; }
+  var estr=ESTRUCTURA_MES*12/261*diasL;   // estructura repartida de lunes a viernes (261 días laborables al año), Javier 09-12-2026
   document.getElementById('perEtq').textContent=r.etq.charAt(0).toUpperCase()+r.etq.slice(1);
   document.getElementById('perSig').disabled = PER.off>=0;
   var repDias=Object.keys(((D.ventasAmbarx||{}).dias)||{}).concat(Object.keys(D.reparto||{})).sort(), primero=repDias[0]||null, completo=!primero||primero<=r.desde, antCompleto=!primero||primero<=ra.desde;
