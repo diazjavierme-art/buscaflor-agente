@@ -328,7 +328,7 @@ function tarjeta(d){
     (!esOficina() && !e ? '<div class="acc">'+(q?'<a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination='+q+'" target="_blank">'+ico('pin')+' Cómo llegar</a>':'')+
       (tel?'<a class="btn peq" href="tel:'+esc(tel)+'">'+ico('tel')+' Llamar</a>':'')+
       '<button class="btn peq" onclick="mover(\''+d.k+'\',-1)" aria-label="Subir">'+ico('arr')+'</button><button class="btn peq" onclick="mover(\''+d.k+'\',1)" aria-label="Bajar">'+ico('aba')+'</button>'+
-      '<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : '')+
+      '<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' :  (esOficina() && !e ? '<div class="acc"><button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : ''))+
     '</div>';
 }
 function estadoAmbarx(e){
@@ -418,7 +418,7 @@ function abrir(k){
       '<div style="margin-top:6px">'+estadoAmbarx(e)+(e.reenviar?(e.reenviar.hecho?'<span class="tag ok">Reenviado '+esc(String(e.reenviar.hecho).slice(11,16))+'</span>':e.reenviar.error?'<span class="tag mal">Reenvío: '+esc(e.reenviar.error)+'</span>':'<span class="tag">Reenvío pedido…</span>'):'')+'</div>'+((e.ambarx||{}).para&&(e.ambarx.para.length)?'<div class="nota">Enviado a '+esc(e.ambarx.para.join(', '))+'</div>':'')+((e.ambarx||{}).error?'<div class="nota" style="color:var(--rojo)">'+esc(e.ambarx.error)+'</div>':'')+
       (esOficina() && e.ambarx && (e.ambarx.firma==='error'||e.ambarx.email==='error'||e.ambarx.cobro==='error'||e.ambarx.pdf==='error') ? '<div class="fila-btn"><button class="btn peq" onclick="reintentarAmbarx(\''+k+'\')">Reintentar en AmbarX</button></div>':'');
   }
-  h+='<div class="fila-btn">'+(!e && !esOficina()?'<button class="btn primario" onclick="entregar(\''+k+'\')">'+ico('firma')+' Entregar y firmar</button>':'')+
+  h+='<div class="fila-btn">'+(!e?'<button class="btn primario" onclick="entregar(\''+k+'\')">'+ico('firma')+' Entregar y firmar</button>':'')+
     (e && e.estado!=='incidencia'?'<button class="btn" onclick="pdfOficial(\''+k+'\')">'+ico('doc')+' '+(d.tipo==='factura'?'Factura':'Albarán')+' firmado (AmbarX)</button>':'')+
     (e?'<button class="btn peligro" onclick="deshacer(\''+k+'\')">Deshacer entrega</button>':'')+
     (esOficina() && e && e.estado==='entregado' && e.firma?'<button class="btn" onclick="reenviarEmail(\''+k+'\')">Reenviar email</button>':'')+
