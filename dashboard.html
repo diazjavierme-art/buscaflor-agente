@@ -675,9 +675,8 @@ function pintar(){
   document.getElementById('tAcu').innerHTML =
     tile('Venta AmbarX', eur(vA), acu.etiqueta||'') +
     tile('Margen bruto (venta AmbarX)', pct(pA), eur(mA)+' · coste flor '+eur(acu.costeFlor), objMB==null?'':(pA>=objMB?chip('ok','sobre objetivo '+pct(objMB,0)):chip('warn','bajo objetivo '+pct(objMB,0)))) +
-    tile('Con venta sin IVA (+10 %)', pct(pT), 'Venta '+eur(vT)+' · margen '+eur(mT), chip('warn','estimado')) +
-    tile('Estructura (estimada)', eur(ESTRUCTURA_MES*mesesAcu), num(mesesAcu)+' meses × '+eur(ESTRUCTURA_MES)+' de personal y gastos') +
-    tile('Resultado (EBITDA prudente)', eur(vA*EBITDA_EST/100), 'Beneficio antes de impuestos, intereses y amortizaciones: '+pct(EBITDA_EST,0)+' de la venta', chip('warn','estimado'));
+    tile('Estructura (% de la venta)', vA?pct(ESTRUCTURA_MES*mesesAcu/vA*100):'—', eur(ESTRUCTURA_MES*mesesAcu)+' en el año ('+eur(ESTRUCTURA_MES)+' al mes)', chip('warn','estimado')) +
+    tile('EBITDA del año (prudente)', eur(vA*EBITDA_EST/100), 'Beneficio antes de impuestos, intereses y amortizaciones ('+pct(EBITDA_EST,0)+' de la venta)', chip('warn','estimado'));
   var mk=Object.keys(mens).sort();
   var yV=new Date().getFullYear(), hoyV=hoyISO(new Date()), dV=[];
   for(var mV=0;mV<12;mV++){ var mmV=('0'+(mV+1)).slice(-2), d1V=yV+'-'+mmV+'-01'; if(d1V>hoyV) break; var finV=yV+'-'+mmV+'-'+('0'+new Date(yV,mV+1,0,12).getDate()).slice(-2);
