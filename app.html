@@ -52,16 +52,27 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
 <script>
 (function(){
   var marcos=document.getElementById('marcos'), botones=[].slice.call(document.querySelectorAll('nav button')), abiertos={};
+  // 09-12-2026: cada pestaña se carga siempre en su última versión publicada (sin la copia guardada del móvil)
+  function fresca(src){ return /^https?:/.test(src) ? src : src+(src.indexOf('?')<0?'?':'&')+'v='+Date.now(); }
+  var etiquetas={};
+  function etiqueta(url){ return fetch(url,{method:'HEAD',cache:'no-store'}).then(function(r){ return r.headers.get('etag')||r.headers.get('last-modified')||''; }).catch(function(){ return ''; }); }
+  function mirarNovedades(){
+    etiqueta(location.pathname).then(function(e){ if(e && etiquetas._app && etiquetas._app!==e){ location.reload(); return; } if(e) etiquetas._app=e; });
+    Object.keys(abiertos).forEach(function(t){ var b=botones.filter(function(x){return x.dataset.t===t;})[0]; if(!b || /^https?:/.test(b.dataset.src)) return;
+      etiqueta(b.dataset.src).then(function(e){ if(!e) return; if(etiquetas[t] && etiquetas[t]!==e) abiertos[t].src=fresca(b.dataset.src); etiquetas[t]=e; }); });
+  }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) mirarNovedades(); });
+  setInterval(mirarNovedades, 5*60000); setTimeout(mirarNovedades, 3000);
   function ir(t){
     var b=botones.filter(function(x){return x.dataset.t===t;})[0]||botones[0]; t=b.dataset.t;
     botones.forEach(function(x){x.classList.toggle('on',x===b);});
-    if(!abiertos[t]){ var f=document.createElement('iframe'); f.src=b.dataset.src; f.title=b.textContent.trim(); f.setAttribute('allow','clipboard-write; camera; microphone; geolocation'); marcos.appendChild(f); abiertos[t]=f; }
+    if(!abiertos[t]){ var f=document.createElement('iframe'); f.src=fresca(b.dataset.src); f.title=b.textContent.trim(); f.setAttribute('allow','clipboard-write; camera; microphone; geolocation'); marcos.appendChild(f); abiertos[t]=f; }
     Object.keys(abiertos).forEach(function(k){abiertos[k].classList.toggle('on',k===t);});
     try{ localStorage.setItem('bf_app_tab',t); }catch(e){}
     if(location.hash!=='#'+t) history.replaceState(null,'','#'+t);
     document.title='Buscaflor · '+b.textContent.trim();
   }
-  botones.forEach(function(b){ b.onclick=function(){ if(b.classList.contains('on') && abiertos[b.dataset.t]){ try{ abiertos[b.dataset.t].contentWindow.location.reload(); }catch(e){} } else ir(b.dataset.t); }; });
+  botones.forEach(function(b){ b.onclick=function(){ if(b.classList.contains('on') && abiertos[b.dataset.t]){ abiertos[b.dataset.t].src=fresca(b.dataset.src); } else ir(b.dataset.t); }; });
   // Usuarios sin resumen (cuenta compartida de los repartidores): se oculta la pestaña Resumen
   var bRes=botones.filter(function(x){return x.dataset.t==='dashboard';})[0];
   function sinResumen(si){ bRes.style.display=si?'none':''; if(si){ botones=botones.filter(function(x){return x!==bRes;}); if(abiertos.dashboard){ abiertos.dashboard.remove(); delete abiertos.dashboard; ir('pedidos'); } } }
