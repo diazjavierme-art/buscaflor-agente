@@ -238,23 +238,55 @@ function buscarIgual(nombre, medida, cat) {
   for (const [re, cod] of GENERICOS) if (re.test(n) && cat[cod]) return { codigo: cod, factor: 1, desc: cat[cod].descripcion };
   return null;
 }
+// 09-12-2026 (Javier): AmbarX va muy lento y cada pantalla tarda ~2 min. Al conectarse, el robot espera hasta 2 min
+// a que termine «Cargando escritorio…» antes de hacer nada (sigue antes si ya ha cargado).
+async function esperarCarga(page, motivo) {
+  const t0 = Date.now();
+  await espera(5000);
+  while (Date.now() - t0 < 120000) {
+    const cargando = await page.evaluate(() => /Cargando escritorio/i.test(document.body ? document.body.innerText : '') || !document.body || document.body.innerText.trim().length < 20).catch(() => true);
+    if (!cargando) { log('AmbarX cargado' + (motivo ? ' (' + motivo + ')' : '') + ' en ' + Math.round((Date.now() - t0) / 1000) + ' s'); return true; }
+    await espera(3000);
+  }
+  log('AmbarX sigue cargando tras 2 min' + (motivo ? ' (' + motivo + ')' : '') + '; sigo igualmente');
+  return false;
+}
+async function abrirAmbarx(page, motivo) {
+  await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 240000 }).catch(e => log('goto AmbarX:', e.message));
+  await esperarCarga(page, motivo);
+}
 async function irAmbarx(page, ruta) {
-  if (!/\/AmbarX\//.test(page.url())) { await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(5000); }
+  if (!/\/AmbarX\//.test(page.url())) await abrirAmbarx(page, ruta);
   // 01-12-2026: mientras AmbarX muestra «Cargando escritorio…» ignora la navegación (Verdnatura fallaba desde el 28-11).
   // Se espera a que termine de cargar (hasta ~60 s) y se comprueba que de verdad ha cambiado de pantalla; hasta 3 intentos.
-  for (let i = 0; i < 40; i++) {
-    const cargando = await page.evaluate(() => /Cargando escritorio/i.test(document.body ? document.body.innerText : '')).catch(() => true);
-    if (!cargando) break;
-    await espera(1500);
+  // 08-12-2026 (petición de Javier): AmbarX a veces tarda en cargar. Si está cargando, espera 30 s sin tocar nada
+  // y luego vuelve a mirar cada 3 s, hasta 90 s más.
+  const estaCargando = () => page.evaluate(() => /Cargando escritorio/i.test(document.body ? document.body.innerText : '')).catch(() => true);
+  if (await estaCargando()) {
+    log('AmbarX está cargando: espero 30 s antes de seguir');
+    await espera(30000);
+    for (let i = 0; i < 30 && await estaCargando(); i++) await espera(3000);
+    if (await estaCargando()) log('AmbarX sigue cargando después de 2 min; lo intento igualmente');
   }
   const destino = String(ruta).replace(/^\/+/, '');
   for (let intento = 0; intento < 3; intento++) {
     await page.evaluate(r => { const a = document.createElement('a'); a.href = r; a.setAttribute('router-link', ''); document.body.appendChild(a); a.click(); a.remove(); }, ruta);
-    await espera(4000);
-    const ok = await page.evaluate(d => decodeURIComponent(location.pathname).indexOf('/AmbarX/' + d) >= 0, destino).catch(() => false);
-    if (ok) return;
+    let ok = false;
+    for (let t = 0; t < (intento === 0 ? 40 : 3) && !ok; t++) { await espera(3000); ok = await page.evaluate(d => decodeURIComponent(location.pathname).indexOf('/AmbarX/' + d) >= 0, destino).catch(() => false); }
+    if (ok) { await esperarCarga(page, destino); return; }
     log('AmbarX: no ha abierto ' + destino + ' (intento ' + (intento + 1) + '), reintento');
   }
+  // 08-12-2026: si el escritorio se queda en «Cargando escritorio…» los enlaces internos no responden
+  // (Verdnatura falló así el 8-12). Último recurso: abrir la pantalla con su dirección completa.
+  log('AmbarX: abro ' + destino + ' con su dirección completa');
+  await page.goto(URL_AMBARX + destino, { waitUntil: 'domcontentloaded', timeout: 240000 }).catch(e => log('goto ' + destino + ':', e.message));
+  await espera(30000); // 30 s de margen para que AmbarX termine de cargar
+  for (let i = 0; i < 30; i++) {
+    const ok = await page.evaluate(d => decodeURIComponent(location.pathname).indexOf('/AmbarX/' + d) >= 0, destino).catch(() => false);
+    if (ok && !(await estaCargando())) { await espera(2000); return; }
+    await espera(3000);
+  }
+  log('AmbarX: tampoco se abre ' + destino + ' con la dirección completa');
 }
 const HONDO = `const hondo=(r,s)=>{const o=[];const w=n=>{if(!n||!n.querySelectorAll)return;n.querySelectorAll(s).forEach(e=>o.push(e));n.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)w(e.shadowRoot)})};w(r);return o};const vis=e=>e.getBoundingClientRect().width>0;`;
 async function crearArticulo(page, codigo, descripcion) {
@@ -488,19 +520,20 @@ async function vigilarCobros(browser) {
   try {
     const h = new Date(), hoy = ahoraLocal().slice(0, 10);
     const pet = await fb('GET', 'buscaflor/peticiones/cobros').catch(() => null);
-    const general = (h.getDay() !== 0 && h.getHours() === 7 && cobUltimoDia !== hoy) || (pet && pet.estado === 'pedida');
+    const general = (h.getDay() !== 0 && h.getHours() >= 7 && h.getHours() < 10 && cobUltimoDia !== hoy /* 09-12-2026: si a las 7 no pudo, lo intenta hasta las 10 */) || (pet && pet.estado === 'pedida');
     const envios = (await fb('GET', 'buscaflor/cobros/envios').catch(() => null)) || {};
     const pdfs = (await fb('GET', 'buscaflor/cobros/pdf').catch(() => null)) || {};
     const pendEnv = Object.entries(envios).filter(([, e]) => e && e.estado === 'pedido');
     const pendPdf = Object.entries(pdfs).filter(([, e]) => e && e.estado === 'pedido');
     if (!general && !pendEnv.length && !pendPdf.length) return;
     page = await browser.newPage();
-    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    await abrirAmbarx(page);
     if (general) {
       cobUltimoDia = hoy;
       if (pet && pet.estado === 'pedida') await fb('PATCH', 'buscaflor/peticiones/cobros', { estado: 'enCurso' }).catch(() => {});
       try {
-        const r = await informeCobros(page, null);
+        // 09-12-2026: AmbarX se quedó en «Cargando escritorio…» y el informe no terminaba nunca (bloqueaba los cobros todo el día).
+        const r = await Promise.race([informeCobros(page, null), new Promise((_, no) => setTimeout(() => no(new Error('el informe lleva más de 15 min sin terminar; lo dejo')), 900000))]);
         const res = leerCobros(r.texto);
         await fb('PUT', 'buscaflor/cobros/resumen', { ...res, leido: ahoraLocal() });
         await fb('PUT', 'buscaflor/cobros/pdfGeneral', { fecha: ahoraLocal(), pdf64: r.pdf64, bytes: r.bytes });
@@ -535,7 +568,7 @@ async function explorarVentanaEmail(browser) {
   let page = null;
   try {
     page = await browser.newPage();
-    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    await abrirAmbarx(page);
     await irAmbarx(page, 'ventas/albaranes'); await irAmbarx(page, 'ventas/albaranes/editar/A-12240'); await espera(4000);
     const sobre = await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>{const i=b.querySelector('vaadin-icon');return vis(b)&&i&&i.getAttribute('icon')==='vaadin:envelope'}); if(!b) return false; b.click(); return true;"));
     if (!sobre) throw new Error('no encuentro el botón de email en el A-12240');
@@ -569,7 +602,7 @@ async function probarCcoEmail(browser) {
   let page = null;
   try {
     page = await browser.newPage();
-    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    await abrirAmbarx(page);
     await irAmbarx(page, 'ventas/albaranes'); await irAmbarx(page, 'ventas/albaranes/editar/A-12240'); await espera(4000);
     const clic = re => page.evaluate(new Function('re', HONDO + "const r=new RegExp(re); const b=hondo(document,'vaadin-button').find(b=>vis(b)&&r.test((b.textContent||'').trim())); if(!b) return false; b.click(); return true;"), re);
     if (!await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>{const i=b.querySelector('vaadin-icon');return vis(b)&&i&&i.getAttribute('icon')==='vaadin:envelope'}); if(!b) return false; b.click(); return true;"))) throw new Error('no encuentro el sobre');
@@ -611,7 +644,7 @@ async function probarFormatoEmail(browser) {
       return 'CAMPOS:\\r\\n'+c.join('\\r\\n')+'\\r\\nTEXTOS: '+t.join(' · ');`));
   try {
     page = await browser.newPage();
-    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    await abrirAmbarx(page);
     await irAmbarx(page, 'ventas/albaranes'); await irAmbarx(page, 'ventas/albaranes/editar/A-12240'); await espera(4000);
     const clic = re => page.evaluate(new Function('re', HONDO + "const r=new RegExp(re); const b=hondo(document,'vaadin-button').find(b=>vis(b)&&r.test((b.textContent||'').trim())); if(!b) return false; b.click(); return true;"), re);
     if (!await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>{const i=b.querySelector('vaadin-icon');return vis(b)&&i&&i.getAttribute('icon')==='vaadin:envelope'}); if(!b) return false; b.click(); return true;"))) throw new Error('no encuentro el sobre');
@@ -656,7 +689,7 @@ async function altaClienteMirar(browser) {
   let page = null, out = [];
   try {
     page = await browser.newPage();
-    await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }); await espera(6000);
+    await abrirAmbarx(page);
     // 1) lista de clientes: buscar el NIF
     await irAmbarx(page, 'clientes'); await espera(4000);
     const hay = await page.evaluate(new Function(HONDO + "const f=hondo(document,'vaadin-text-field').filter(vis)[0]; if(!f) return false; f.inputElement.focus(); f.inputElement.select(); return true;"));
@@ -737,7 +770,7 @@ async function sesion() {
   await page.evaluateOnNewDocument(c => { if (window.top === window.self) { try { (0, eval)(c); } catch (e) { console.error('[bf-robot] script', e); } } }, codigo);
   page.on('console', m => { const t = m.text(); if (/\[bf-|Error/i.test(t)) log('página:', t.slice(0, 300)); });
   page.on('dialog', d => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return; } log('Diálogo (' + d.type() + '):', d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
-  await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(e => log('goto:', e.message));
+  await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 240000 }).catch(e => log('goto:', e.message));
   let ultimaRevisionScript = Date.now(), fallos = 0;
   let primera = true, vueltas = 0;
   while (browser.isConnected()) {
