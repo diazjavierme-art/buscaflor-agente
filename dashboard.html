@@ -396,7 +396,7 @@ function barras(el, datos, opt){
   });
 }
 var ESTRUCTURA_MES=10000;   // gastos fijos de la sociedad al mes (personal + gastos), estimación 09-12-2026 con ene–nov
-var MARGEN_BRUTO_EST=14;   // margen bruto medio prudente para el recuadro ganamos/perdemos (Javier, 09-12-2026)
+var MARGEN_BRUTO_EST=16.4;   // respaldo si no hay acumulado. El recuadro ganamos/perdemos usa el margen bruto real del año de AmbarX y suma entera la venta de campaña sin factura (su flor ya está en el coste): en el año da el 19,7 % que fijó Javier el 09-12-2026
 var EBITDA_EST=7;
 var CAMPANA_SIN_FACTURA={'02':10,'05':10,'10':10};   // San Valentín, Día de la Madre y Santos: venta extra sin factura (% sobre AmbarX), según Javier 09-12-2026
 function extraCampana(dias){ var x=0; Object.keys(dias||{}).forEach(function(f){ var p=CAMPANA_SIN_FACTURA[f.slice(5,7)]; if(p) x+=(+dias[f]||0)*p/100; }); return x; }   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
@@ -513,10 +513,10 @@ function pintarResumen(){
     tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
     tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
-    (function(){ var mgE=(o.venta+extraCampana(o.dias))*MARGEN_BRUTO_EST/100, res=mgE-estr, emp=Math.abs(res)<=estr*0.03;
+    (function(){ var ac=dash.acumulado||{}, pM=(ac.margenAmbarx!=null&&ac.ventaAmbarx)?ac.margenAmbarx/ac.ventaAmbarx*100:MARGEN_BRUTO_EST, exC=extraCampana(o.dias), mgE=o.venta*pM/100+exC, res=mgE-estr, emp=Math.abs(res)<=estr*0.03;
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
       return tile('¿Cubrimos la estructura?', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
-        'Margen '+pct(MARGEN_BRUTO_EST,0)+' de la venta ('+eur(mgE)+') menos estructura '+per+' ('+eur(estr)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
+        'Margen bruto '+pct(pM,1)+' de la venta'+(exC?' + '+eur(exC)+' de campaña sin factura':'')+' ('+eur(mgE)+') menos estructura '+per+' ('+eur(estr)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
         emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })() +
     tile('Beneficio estimado (EBITDA)', eur((o.venta+extraCampana(o.dias))*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes')+' (estimación prudente'+(extraCampana(o.dias)?', con +10 % de venta de campaña':'')+')');
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
