@@ -578,7 +578,17 @@ function pintarCobros(){
   var bus=((document.getElementById('cBus')||{}).value||'').toLowerCase();
   lista.sort(function(a,b){return (b.pendiente||0)-(a.pendiente||0);});
   var m60=0,m30=0; lista.forEach(function(c){ (c.docs||[]).forEach(function(d){ if(d.dias>60) m60+=d.pendiente||0; else if(d.dias>30) m30+=d.pendiente||0; }); });
-  document.getElementById('cTiles').innerHTML = tile('Pendiente de cobro', eur(R.pendiente||0), num(lista.length)+' clientes · '+num(R.documentos||0)+' documentos') + tile('Más de 60 días', eur(m60), 'Vencido hace más de 2 meses') + tile('De 31 a 60 días', eur(m30), '') + tile('Leído de AmbarX', R.leido? String(R.leido).slice(0,16).replace('T',' ').split(' ').map(function(x,i){return i?x:x.split('-').reverse().join('/');}).join(' '):'—', '');
+  // Periodo medio de cobro: (facturas pendientes + albaranes del mes aún sin facturar) ÷ venta diaria media de los últimos 365 días, con el 10 % de IVA. Periodo medio de pago: dashboard/pagoFincas (Javier, 09-12-2026)
+  var VDc=(D.ventasAmbarx||{}).dias||{}, h365=new Date(); h365.setDate(h365.getDate()-365); var d365=hoyISO(h365), v365=0, mesHoy=hoyISO(new Date()).slice(0,7), vMes=0;
+  // Hermanos Palacios se compensa con sus facturas de compra: fuera del periodo de cobro (Javier, 09-12-2026)
+  var EXCL_COBRO=/PALACIOS\s*FLOR/i, pendEx=0;
+  Object.keys(VDc).forEach(function(f){ var x=VDc[f]||{}, v=(+x.v||0); Object.keys(x.cli||{}).forEach(function(n){ if(EXCL_COBRO.test(n)) v-=(+x.cli[n]||0); }); if(f>d365) v365+=v; if(f.slice(0,7)===mesHoy) vMes+=v; });
+  lista.forEach(function(c){ if(EXCL_COBRO.test(c.nombre||'')) (c.docs||[]).forEach(function(d){ pendEx+=(+d.pendiente||0); }); });
+  var mmF=mesHoy.slice(5,7)+'/'+mesHoy.slice(0,4), fMes=0; lista.forEach(function(c){ if(EXCL_COBRO.test(c.nombre||'')) return; (c.docs||[]).forEach(function(d){ if(String(d.fecha||'').slice(3)===mmF) fMes+=(+d.pendiente||0); }); });
+  var sinFact=Math.max(0, vMes*1.1-fMes), pmc=v365? ((R.pendiente||0)-pendEx+sinFact)/(v365*1.1/365) : null, pf=(D.dash||{}).pagoFincas||{};
+  document.getElementById('cTiles').innerHTML = tile('Pendiente de cobro', eur(R.pendiente||0), num(lista.length)+' clientes · '+num(R.documentos||0)+' documentos') +
+    tile('Cobramos a', pmc!=null? num(Math.round(pmc))+' días':'—', 'Periodo medio de cobro: facturas pendientes y albaranes del mes sin facturar ('+eur(sinFact)+') frente a la venta media diaria del último año') +
+    tile('Pagamos a las fincas a', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios '+num(pf.transitarios)+' días · todo junto '+num(pf.dias)+' días (calculado el '+String(pf.fecha||'').split('-').reverse().join('/')+')':'Sin calcular', (pmc!=null&&pf.fincas!=null)? (pf.fincas>=pmc? chip('ok','cobramos antes de pagar'):chip('warn','pagamos antes de cobrar')):'') + tile('Más de 60 días', eur(m60), 'Vencido hace más de 2 meses') + tile('De 31 a 60 días', eur(m30), '') + tile('Leído de AmbarX', R.leido? String(R.leido).slice(0,16).replace('T',' ').split(' ').map(function(x,i){return i?x:x.split('-').reverse().join('/');}).join(' '):'—', '');
   var pet=(D.petCobros||{}); document.getElementById('cEst').textContent = pet.estado==='pedida'||pet.estado==='enCurso' ? 'El robot está leyendo el informe…' : pet.estado==='error' ? 'Error: '+(pet.error||'') : '';
   var ultEnv={}; Object.keys(env).forEach(function(id){ var e=env[id]||{}; if(!ultEnv[e.cliente]||String(e.pedido)>String(ultEnv[e.cliente].pedido)) ultEnv[e.cliente]=e; });
   var filas=lista.filter(function(c){ return !bus || (String(c.nombre||'').toLowerCase().indexOf(bus)>=0) || String(c.codigo)===bus; }).map(function(c){
