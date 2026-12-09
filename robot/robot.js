@@ -717,6 +717,30 @@ async function altaClienteMirar(browser) {
   finally { if (page) await page.close().catch(() => {}); }
 }
 
+// Alta de artículos pedida desde Claude (09-12-2026): buscaflor/peticiones/altaArticulos =
+// { estado: 'pedida', items: { <clave>: { codigo, descripcion } } }. Da de alta UN artículo por vuelta (AmbarX va lento)
+// y marca cada uno: estado 'creado' | 'yaExiste' | 'error'. Al acabar, estado 'hecha'.
+async function altaArticulosPedidos(browser) {
+  const ruta = 'buscaflor/peticiones/altaArticulos';
+  const p = await fb('GET', ruta).catch(() => null);
+  if (!p || p.estado !== 'pedida' || !p.items) return;
+  const k = Object.keys(p.items).find(x => !p.items[x].estado || p.items[x].estado === 'reintentar');
+  if (!k) { await fb('PATCH', ruta, { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {}); log('Alta de artículos: terminada'); return; }
+  const it = p.items[k];
+  let page;
+  try {
+    page = await browser.newPage();
+    await abrirAmbarx(page, 'alta de artículos');
+    await crearArticulo(page, it.codigo, it.descripcion);
+    await fb('PATCH', ruta + '/items/' + k, { estado: 'creado', hora: ahoraLocal(), error: null });
+    log('Alta de artículos: creado ' + it.codigo + ' ' + it.descripcion);
+  } catch (e) {
+    const ya = /existe/i.test(e.message), n = (it.intentos || 0) + 1;
+    await fb('PATCH', ruta + '/items/' + k, { estado: ya ? 'yaExiste' : (n >= 3 ? 'error' : 'reintentar'), intentos: n, error: e.message.slice(0, 200), hora: ahoraLocal() }).catch(() => {});
+    log('Alta de artículos: ' + it.codigo + ' → ' + e.message);
+  } finally { if (page) await page.close().catch(() => {}); }
+}
+
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -790,6 +814,7 @@ async function sesion() {
       else fallos = 0;
       await vigilarLatido(page, browser).catch(e => log('Latido:', e.message));
       if (!VISIBLE) await vigilarVerdnatura(browser).catch(e => log('Verdnatura:', e.message));
+      if (!VISIBLE && !cobOcupado) await altaArticulosPedidos(browser).catch(e => log('Alta de artículos:', e.message));
       if (!VISIBLE && !cobOcupado) await altaClienteMirar(browser).catch(e => log('Alta cliente:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
