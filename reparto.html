@@ -170,7 +170,7 @@ var REP_DEF = {
   '2': { nombre: 'Juan' },
   '3': { nombre: 'Javier' },
   '6': { nombre: 'Jorge' },
-  '7': { nombre: 'Javier Gómez' },
+  '7': { nombre: 'Javier Gómez', soloOficina: true },
   '8': { nombre: 'Ludiflora', externo: true },
   '9': { nombre: 'Cecotrans', externo: true },
   '13': { nombre: 'Cecotrans Sevilla', externo: true },
@@ -797,8 +797,9 @@ document.getElementById('bMenu').onclick=menu;
 function elegirQuien(){
   var r=reps();
   var h='<h3>¿Quién eres?</h3><div class="nota">Elige tu nombre para ver tus entregas. El móvil lo recordará.</div><div class="fila-btn" style="flex-direction:column">'+
-    Object.keys(r).sort(function(a,b){return a-b;}).map(function(c){
-      return '<button class="btn'+(quien()===c?' primario':'')+'" style="padding:15px;font-size:16px" onclick="ponerQuien(\''+c+'\')">'+''+esc(r[c].nombre)+(r[c].nave?' (almacén)':'')+'</button>'; }).join('')+
+    // Solo salen los repartidores que usan la app; externos, «Recogen en la nave» y Javier Gómez se llevan desde Oficina
+    Object.keys(r).filter(function(c){ return !r[c].externo && !r[c].nave && !r[c].soloOficina; }).sort(function(a,b){return a-b;}).map(function(c){
+      return '<button class="btn'+(quien()===c?' primario':'')+'" style="padding:15px;font-size:16px" onclick="ponerQuien(\''+c+'\')">'+esc(r[c].nombre)+'</button>'; }).join('')+
     '<button class="btn'+(quien()==='oficina'?' primario':'')+'" style="padding:15px;font-size:16px" onclick="ponerQuien(\'oficina\')">Oficina (ver todos)</button></div>';
   velo(h);
   var v=document.getElementById('velo'); if(v) v.onclick=null; // no se cierra tocando fuera
