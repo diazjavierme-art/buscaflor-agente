@@ -678,11 +678,13 @@ function pintar(){
   var vT=acu.ventaTotal!=null?acu.ventaTotal:acu.venta, mT=acu.margenTotal!=null?acu.margenTotal:acu.margenBruto, pT=acu.margenTotalPct!=null?acu.margenTotalPct:acu.margenPct;
   var estr=(acu.gastos||0)+(acu.nave||0)+(acu.personal||0), contr=acu.estructuraContrastada===true;
   var exA=(function(){ var y=hoyISO(new Date()).slice(0,4); return extraCampana(datosPeriodo({desde:y+'-01-01',hasta:String(acu.hasta||hoyISO(new Date()))}).dias); })();
+  // Margen bruto con la venta de campaña sin factura (+10 % feb, mayo y oct): su flor ya está en el coste, así que suma entera al margen (Javier 09-12-2026)
+  var mAx=mA!=null?mA+exA:null, pAx=(mAx!=null&&vA)?mAx/(vA+exA)*100:pA;
   var hAcu=String(acu.hasta||hoyISO(new Date())), mesesAcu=+hAcu.slice(5,7)-1+(+hAcu.slice(8,10))/new Date(+hAcu.slice(0,4),+hAcu.slice(5,7),0).getDate(); mesesAcu=Math.round(mesesAcu*10)/10;
   document.getElementById('acuEtq').textContent = (acu.etiqueta||'')+' · Margen bruto = venta − coste de la flor puesta en el cliente (incluye palet y transporte a Sevilla y Chipiona).'+aprox;
   document.getElementById('tAcu').innerHTML =
     tile('Venta AmbarX', eur(vA), acu.etiqueta||'') +
-    tile('Margen bruto (venta AmbarX)', pct(pA), eur(mA)+' · coste flor '+eur(acu.costeFlor), objMB==null?'':(pA>=objMB?chip('ok','sobre objetivo '+pct(objMB,0)):chip('warn','bajo objetivo '+pct(objMB,0)))) +
+    tile('Margen bruto', pct(pAx), eur(mAx)+' · coste flor '+eur(acu.costeFlor)+(exA?' · incluye '+eur(exA)+' de venta de campaña sin factura (su flor ya está en el coste)':''), objMB==null?'':(pAx>=objMB?chip('ok','sobre objetivo '+pct(objMB,0)):chip('warn','bajo objetivo '+pct(objMB,0)))) +
     tile('Estructura (% de la venta)', vA?pct(ESTRUCTURA_MES*mesesAcu/(vA+exA)*100):'—', eur(ESTRUCTURA_MES*mesesAcu)+' en el año ('+eur(ESTRUCTURA_MES)+' al mes)', chip('warn','estimado')) +
     tile('EBITDA del año (prudente)', pct(EBITDA_EST,0), eur((vA+exA)*EBITDA_EST/100)+' · beneficio antes de impuestos, intereses y amortizaciones (sobre la venta'+(exA?', con +10 % de venta de San Valentín, Madre y Santos ('+eur(exA)+')':'')+')', chip('warn','estimado'));
   var mk=Object.keys(mens).sort();
