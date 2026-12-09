@@ -392,7 +392,7 @@ function barras(el, datos, opt){
     r.addEventListener('mouseenter',function(){ el.querySelectorAll('.bar').forEach(function(p){p.style.opacity=p.dataset.i===r.dataset.i?'':'.35';}); });
   });
 }
-var EBITDA_EST=5;   // % de las ventas que deja el negocio (EBITDA). Lo fija Javier; cambiar aquí si cambia.
+var EBITDA_EST=7;   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
 function tile(k,v,d,chip){ return '<div class="tile"><div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'+(d?'<div class="d">'+d+'</div>':'')+(chip?'<div style="margin-top:6px">'+chip+'</div>':'')+'</div>'; }
 function chip(n,t){ return '<span class="chip '+n+'">'+(n==='ok'?'✓ ':n==='bad'?'✕ ':'! ')+esc(t)+'</span>'; }
 
@@ -503,7 +503,7 @@ function pintarResumen(){
     tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
     tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
-    tile('EBITDA estimado', eur(o.venta*EBITDA_EST/100), pct(EBITDA_EST,0)+' de las ventas (estimación de Javier, 09-12-2026)') +
+    tile('Beneficio estimado (EBITDA)', eur(o.venta*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+' (estimación prudente)') +
     tile('Rosa 60 bajo 18 €', o.rosaBajoN?eur(o.rosaBajo):'0 €', o.rosaBajoN?num(o.rosaBajoN)+' líneas por debajo':'', o.rosaBajoN?chip('warn','revisar'):chip('ok','en tarifa'));
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
