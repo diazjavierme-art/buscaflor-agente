@@ -515,10 +515,10 @@ function pintarResumen(){
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
     (function(){ var ac=dash.acumulado||{}, pM=(ac.margenAmbarx!=null&&ac.ventaAmbarx)?ac.margenAmbarx/ac.ventaAmbarx*100:MARGEN_BRUTO_EST, exC=extraCampana(o.dias), mgE=o.venta*pM/100+exC, res=mgE-estr, emp=Math.abs(res)<=estr*0.03;
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
-      return tile('¿Cubrimos la estructura?', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
+      // Javier 09-12-2026: un solo dato de beneficio del periodo = margen bruto real − estructura (sustituye al 7 % fijo)
+      return tile('Beneficio (EBITDA)', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
         'Margen bruto '+pct(pM,1)+' de la venta'+(exC?' + '+eur(exC)+' de campaña sin factura':'')+' ('+eur(mgE)+') menos estructura '+per+' ('+eur(estr)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
-        emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })() +
-    tile('Beneficio estimado (EBITDA)', eur((o.venta+extraCampana(o.dias))*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes')+' (estimación prudente'+(extraCampana(o.dias)?', con +10 % de venta de campaña':'')+')');
+        emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })();
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
   var fa=Object.keys(o.fam).sort(function(a,b){return o.fam[b]-o.fam[a];}), ar=Object.keys(o.art).sort(function(a,b){return o.art[b]-o.art[a];});
