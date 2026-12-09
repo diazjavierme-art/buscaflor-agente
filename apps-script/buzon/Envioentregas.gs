@@ -52,6 +52,19 @@ function enviarEntregasSinAmbarx() {
     for (var atras = 0; atras < EE_DIAS; atras++) {
       var f = Utilities.formatDate(new Date(Date.now() - atras * 864e5), EE_ZONA, 'yyyy-MM-dd');
       var ent = ee_fb('GET', f + '/entregas') || {}, docs = null;
+      // Envíos pedidos desde la oficina (documento sin firmar, cuando quiera la oficina)
+      var envs = ee_fb('GET', f + '/envios') || {};
+      Object.keys(envs).forEach(function (k) {
+        var v = envs[k] || {};
+        if (v.hecho || v.error) return;
+        docs = docs || (ee_fb('GET', f + '/docs') || {});
+        try {
+          var pr = (v.para || []).filter(function (x) { return x && /@/.test(x); });
+          if (!pr.length) throw new Error('sin destinatarios');
+          ee_enviarDoc(docs[k] || {}, k, pr);
+          ee_fb('PATCH', f + '/envios/' + k, { hecho: ee_ahora() });
+        } catch (err) { ee_fb('PATCH', f + '/envios/' + k, { error: String(err && err.message || err) }); }
+      });
       Object.keys(ent).forEach(function (k) {
         var e = ent[k] || {}, a = e.ambarx || {};
         // Reenvío pedido desde la oficina
@@ -122,6 +135,15 @@ function ee_enviarFirmado(d, e, k, f) {
   ee_fb('PATCH', f + '/entregas/' + k + '/ambarx', { email: 'enviado', emailHora: hora, emailVia: 'buzon', para: para });
 }
 
+// Documento sin firmar que manda la oficina (09-12-2026)
+function ee_enviarDoc(d, k, para) {
+  var tipo = d.tipo === 'factura' ? 'Factura' : 'Albarán', num = d.num || k;
+  var pdf = ee_pdf(d, { tipo: d.tipo, num: num, total: d.total, sinEntrega: true }, k);
+  GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + tipo + ' ' + num,
+    'Buenos días:\n\nLe adjuntamos el ' + tipo.toLowerCase() + ' ' + num + ' de Rosas de Buscaflor, por importe de ' + ee_eur(d.total) + '.\n\nUn saludo,\nRosas de Buscaflor',
+    { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+}
+
 // Justificante de entrega firmado (HTML → PDF)
 function ee_pdf(d, e, k) {
   var tipo = (e.tipo || d.tipo) === 'factura' ? 'Factura' : 'Albarán', num = e.num || d.num || k;
@@ -141,13 +163,13 @@ function ee_pdf(d, e, k) {
     '<p>' + [d.nombreFiscal || d.cliente, d.nif, d.direccion, d.poblacion].filter(Boolean).map(ee_esc).join('<br>') + '</p>' +
     '<table><tr><th>Artículo</th><th class="r">Uds</th><th class="r">Precio</th><th class="r">%Dto</th><th class="r">IVA %</th><th class="r">Importe</th></tr>' + filas + '</table>' +
     '<p class="r"><b>Total (IVA incluido): ' + ee_eur(d.total || e.total) + '</b></p>' +
-    '<p>Entregado el ' + h.slice(0, 10).split('-').reverse().join('/') + ' a las ' + h.slice(11, 16) + (e.por ? ' por ' + ee_esc(e.por) : '') + (e.recibe ? ' · Recibe: ' + ee_esc(e.recibe) : '') +
+    (e.sinEntrega ? '' : '<p>Entregado el ' + h.slice(0, 10).split('-').reverse().join('/') + ' a las ' + h.slice(11, 16) + (e.por ? ' por ' + ee_esc(e.por) : '') + (e.recibe ? ' · Recibe: ' + ee_esc(e.recibe) : '') +
     '<br>Cobro: ' + cobro + (e.nota ? '<br>Nota: ' + ee_esc(e.nota) : '') + '</p>' +
-    '<p>Firma del cliente:<br><img src="' + e.firma + '" style="width:260px;height:auto;border-bottom:1px solid #000"></p>' +
-    '<p class="peq">Justificante de entrega firmado. El ' + tipo.toLowerCase() + ' original está registrado en nuestro sistema de gestión.</p>' +
+    (e.firma ? '<p>Firma del cliente:<br><img src="' + e.firma + '" style="width:260px;height:auto;border-bottom:1px solid #000"></p>' : '') +
+    '<p class="peq">Justificante de entrega firmado. El ' + tipo.toLowerCase() + ' original está registrado en nuestro sistema de gestión.</p>') +
     '</body></html>';
   return Utilities.newBlob(html, 'text/html', 'x.html').getAs('application/pdf')
-    .setName((tipo === 'Factura' ? 'FV-' : 'AV-') + String(num).replace('-', '') + '_firmado.pdf');
+    .setName((tipo === 'Factura' ? 'FV-' : 'AV-') + String(num).replace('-', '') + (e.sinEntrega ? '' : '_firmado') + '.pdf');
 }
 
 /**
