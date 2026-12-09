@@ -740,6 +740,7 @@ function procesarBuzon() {
     try { procesarPagosExterior_(t0, 90 * 1000); } catch (e) { Logger.log('Pagos exterior: ' + e); }
     try { procesarPagosEspana_(t0, 60 * 1000); } catch (e) { Logger.log('Pagos España: ' + e); }
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
+    try { corregirPagosPorImporte0912_(false); } catch (e) { Logger.log('Corrección pagos 09-12: ' + e); }
     try { aplicarPagosPorImporte_(false); } catch (e) { Logger.log('Pagos por importe: ' + e); }
     reprocesarPendientes_(ctx, t0);
     recolocarSinVuelo_(ctx, t0);
@@ -1280,7 +1281,7 @@ function recruzarPagos_(forzar) {
   v.forEach((row, i) => {
     if (Date.now() - t0 > 60 * 1000) return;                            // como mucho un minuto por pasada
     const estado = String(row[COL_CRUCE + 3] || '');
-    if (!row[COL_CRUCE] || !estado || /^(CUADRA|SIN REFERENCIA|NO APLICA|APLICADO)/.test(estado)) return;
+    if (!row[COL_CRUCE] || !estado || /^(CUADRA|SIN REFERENCIA|NO APLICA|APLICADO|DESHECHO)/.test(estado)) return;
     if (row[0] instanceof Date && row[0].getTime() < desde) return;
     let ref; try { ref = JSON.parse(row[COL_CRUCE]); } catch (e) { return; }
     try {
@@ -1295,12 +1296,14 @@ function recruzarPagos_(forzar) {
  * Pagos cuyo concepto no dice qué facturas paga (o solo una parte): se aplican por IMPORTE.
  *  1) Si en "Pendientes de pago" del proveedor hay UNA sola combinación de facturas (anteriores al pago) que suma
  *     lo que queda del pago (±1), se pagan esas → "CUADRA POR IMPORTE".
- *  2) Si no, se pagan de la más antigua a la más reciente mientras quepan en el importe → "APLICADO POR ANTIGÜEDAD".
- * No toca facturas de más de PAGO_IMPORTE_MAX_DIAS antes del pago (las viejas suelen estar en disputa) ni de después
- * del pago. Las copias del mismo acceso (mismo nº e importe) se mueven juntas. Lo llama el buzón una vez por hora;
+ *  Si no hay una única combinación, no se toca nada (el reparto por antigüedad se quitó el 09-12-2026: movía facturas
+ *  que la finca seguía dando por pendientes).
+ * Solo pagos de los últimos PAGO_IMPORTE_DIAS_PAGO días y facturas de hasta PAGO_IMPORTE_MAX_DIAS antes del pago
+ * (nunca posteriores: hay accesos con día y mes cambiados, p. ej. «2026-07-12» por el 7 de diciembre). Las copias del mismo acceso (mismo nº e importe) se mueven juntas. Lo llama el buzón una vez por hora;
  * a mano: aplicarPagosPorImporte() o, para ver qué haría sin mover nada, previsualizarPagosPorImporte().
  */
-const PAGO_IMPORTE_MAX_DIAS = 180;
+const PAGO_IMPORTE_MAX_DIAS = 90;
+const PAGO_IMPORTE_DIAS_PAGO = 45;
 function aplicarPagosPorImporte() { aplicarPagosPorImporte_(true); }
 function previsualizarPagosPorImporte() { aplicarPagosPorImporte_(true, true); }
 function aplicarPagosPorImporte_(forzar, soloVer) {
@@ -1318,7 +1321,7 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
     if (Date.now() - t0 > 4 * 60 * 1000) return;
     if (row[1] !== 'PAGO') return;
     const estado = String(row[COL_CRUCE + 3] || '');
-    if (/^(CUADRA|NO APLICA|APLICADO)/.test(estado)) return;
+    if (/^(CUADRA|NO APLICA|APLICADO|DESHECHO)/.test(estado)) return;
     const moneda = String(row[5] || 'USD').toUpperCase();
     const importe = Number(row[4]) || 0;
     const ya = Number(row[COL_CRUCE + 2]) || 0;                       // lo que el cruce por concepto ya pagó
@@ -1326,6 +1329,7 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
     if (queda <= 100) return;
     const fecha = row[0] instanceof Date ? Utilities.formatDate(row[0], tz, 'yyyy-MM-dd') : String(row[0]).slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return;
+    if (new Date(fecha + 'T12:00:00').getTime() < Date.now() - PAGO_IMPORTE_DIAS_PAGO * 86400000) return;
     const carpeta = carpetaProveedorPago_(row[2], row[3]);
     if (!carpeta) return;
     const bases = [carpeta];
@@ -1336,11 +1340,11 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
     bases.forEach(b => { const p = sub(b, 'Pendientes de pago'); if (p) items = items.concat(facturasDeCarpeta_(p, false).map(x => Object.assign(x, { base: b }))); });
     items = items.filter(it => {
       const t = new Date(it.fecha + 'T12:00:00').getTime();
-      return it.moneda === moneda && it.importe > 0 && t <= tPago + 86400000 && t >= tPago - PAGO_IMPORTE_MAX_DIAS * 86400000;
+      return it.moneda === moneda && it.importe > 0 && t <= tPago && t >= tPago - PAGO_IMPORTE_MAX_DIAS * 86400000;
     });
     // copias del mismo acceso: cuentan una vez y se mueven juntas
     const grupos = {};
-    items.forEach(it => { const k = (it.num || 'G' + it.awb) + '|' + it.importe.toFixed(2); (grupos[k] = grupos[k] || []).push(it); });
+    items.forEach(it => { const k = (it.num || 'G') + '|' + it.awb + '|' + it.fecha + '|' + it.importe.toFixed(2); (grupos[k] = grupos[k] || []).push(it); });
     const unicos = Object.keys(grupos).map(k => ({ it: grupos[k][0], copias: grupos[k], c: Math.round(grupos[k][0].importe * 100) }))
       .sort((a, b) => a.it.fecha < b.it.fecha ? -1 : a.it.fecha > b.it.fecha ? 1 : 0);
     if (!unicos.length) return;
@@ -1357,12 +1361,7 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
       buscar(j + 1, suma, el);
     })(0, 0, []);
     if (sols.length === 1 && pasos <= 300000) { elegidos = sols[0]; modo = 'CUADRA POR IMPORTE'; }
-    else {                                                              // 2) de la más antigua a la más reciente
-      elegidos = []; let s = 0;
-      for (const u of unicos) { if (s + u.c > queda + 100) break; elegidos.push(u); s += u.c; }
-      if (!elegidos.length) return;
-      modo = 'APLICADO POR ANTIGÜEDAD';
-    }
+    else return;
     const suma = elegidos.reduce((a, u) => a + u.c, 0) / 100;
     const sobra = Math.round((importe - ya - suma) * 100) / 100;
     const lista = elegidos.map(u => u.it.num || ('Guía ' + u.it.awb));
@@ -1382,6 +1381,64 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
   });
   Logger.log((soloVer ? 'PREVISUALIZACIÓN (no se mueve nada)\n' : '') + (informe.join('\n') || 'Ningún pago por aplicar.'));
   return informe;
+}
+
+/**
+ * UNA VEZ (09-12-2026): corrige el reparto por antigüedad del 08-12, que movió a "Pagadas" facturas que la finca sigue
+ * dando por pendientes, y pasa a "Pagadas" las que los estados de cuenta dan por pagadas. Se ejecuta sola en la
+ * siguiente pasada del buzón (propiedad CORR_PAGOS_IMPORTE_0912); a mano: corregirPagosPorImporte0912().
+ */
+const CORR_0912_DEVOLVER = [["Benchmark Growers", "2026-07-12 · AWB 075-68014321 · Fra 110691 · 3657,00 USD"], ["Much Flowers", "2026-07-12 · AWB 075-69149231 · Fra 90463526 · 252,00 USD"], ["Grupo Cantiza", "2026-03-11 · AWB 075-67714216 · Fra 25078587 · 136,00 USD"], ["Invos Flowers", "2026-03-11 · AWB 075-68009550 · Fra CRC00417 · 84,00 USD"], ["Kuehne+Nagel", "2026-10-21 · AWB 075-68013271 · Guía · Fra SBOT100076819 · 4771,56 USD"], ["Kuehne+Nagel", "2026-10-22 · AWB 075-68013282 · Guía · Fra SBOT100076822 · 5931,44 USD"], ["Kuehne+Nagel", "2026-10-23 · AWB 729-95837276 · Guía · Fra SBOT100076834 · 4715,10 USD"], ["Kuehne+Nagel", "2026-10-30 · AWB 075-68013175 · Guía · 948,76 USD"], ["Kuehne+Nagel", "2026-11-04 · AWB 075-68013293 · Guía · 1779,48 USD"], ["Kuehne+Nagel", "2026-11-11 · AWB 075-68013396 · Guía · 2481,72 USD"], ["Agrinag", "2026-11-09 · AWB 075-69145031 · Fra 77934 · 646,50 USD"], ["Agrinag", "2026-11-03 · AWB 075-67714216 · Fra 87018 · 406,50 USD"], ["Agrinag", "2026-11-03 · AWB 075-67714216 · Fra 552775 · 384,00 USD"], ["Agrinag", "2026-10-30 · AWB 075-69145016 · Fra 76721 · 646,50 USD"], ["Agrinag", "2026-10-30 · AWB 075-69145016 · Fra 86599 · 72,00 USD"], ["Agrinag", "2026-10-30 · AWB 075-69145016 · Fra 552427 · 72,00 USD"], ["Agrinag", "2026-10-27 · AWB 075-68083024 · Fra 551900 · 638,00 USD"], ["Agrinag", "2026-10-27 · AWB 075-68083024 · Fra 85886 · 463,00 USD"], ["Agrinag", "2026-10-26 · AWB 075-69144972 · Fra 85807 · 306,00 USD"], ["Agrinag", "2026-10-26 · AWB 075-69144972 · Fra 551836 · 640,00 USD"], ["Quimbiamba", "2026-12-01 · AWB 075-69149216 · Fra 001005-0012217 · 261,25 USD"], ["Quimbiamba", "2026-11-24 · AWB 075-69145812 · Fra 001005-0012187 · 261,25 USD"], ["Quimbiamba", "2026-11-10 · AWB 075-69143141 · Fra 001005-0012123 · 336,25 USD"], ["Quimbiamba", "2026-09-29 · AWB 075-68083061 · Fra 001005-0011886 · 336,25 USD"]];
+const CORR_0912_PAGAR = [["Plazoleta Bazzani", "2026-12-01 · AWB 075-68014273 · Fra 184662 · 864,00 USD"], ["Plazoleta Bazzani", "2026-09-01 · AWB 075-68009594 · Fra 175146 · 374,40 USD"], ["Plazoleta Bazzani", "2026-09-01 · AWB 075-68009594 · Fra 175103 · 489,60 USD"], ["Plazoleta Bazzani", "2026-10-14 · AWB 075-68013186 · Fra 179474 · 211,20 USD"], ["Plazoleta Bazzani", "2026-10-13 · AWB 075-68013083 · Fra 179277 · 1961,60 USD"], ["Plazoleta Bazzani", "2026-10-13 · AWB 075-68013083 · Fra 179277 · 2016,00 USD"], ["Plazoleta Bazzani", "2026-10-06 · AWB 075-68013013 · Fra 178563 · 1555,20 USD"], ["Plazoleta Bazzani", "2026-10-03 · AWB 075-68009970 · Fra 178398 · 403,20 USD"], ["Plazoleta Bazzani", "2026-09-29 · AWB 075-68009900 · Fra 177905 · 1555,20 USD"], ["Plazoleta Bazzani", "2026-09-26 · AWB 075-68009852 · Fra 177658 · 576,00 USD"], ["Plazoleta Bazzani", "2026-09-05 · AWB 075-68009642 · Fra 175584 · 1036,80 USD"], ["Plazoleta Bazzani", "2026-09-12 · AWB 075-68009756 · Fra 176252 · 633,60 USD"], ["Plazoleta Bazzani", "2026-09-22 · AWB 075-68009826 · Fra 177125 · 806,40 USD"], ["Valleverde", "2026-12-01 · AWB 075-69149216 · Fra 001326463 · 280,00 USD"], ["Valleverde", "2026-11-25 · AWB 075-69145812 · Fra 001326071 · 490,00 USD"], ["Valleverde", "2026-11-18 · AWB 075-69144364 · Fra 001325644 · 490,00 USD"], ["Valleverde", "2026-11-10 · AWB 075-69143141 · Fra 001325140 · 490,00 USD"], ["Valleverde", "2026-11-03 · AWB 075-67714216 · Fra 001246477 · 350,00 USD"], ["Valleverde", "2026-11-03 · AWB 075-67714216 · Fra 001324738 · 140,00 USD"], ["Valleverde", "2026-10-30 · AWB 075-69145016 · Fra 001246329 · 210,00 USD"], ["Valleverde", "2026-10-27 · AWB 075-68083024 · Fra 001324307 · 490,00 USD"], ["Valleverde", "2026-10-27 · AWB 075-68083024 · Fra 001246069 · 78,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-68083013 · Fra 001323841 · 490,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-68083013 · Fra 001323904 · 76,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-68083013 · Fra 001323852 · 380,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-67345600 · Fra 001245658 · 1976,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-67345600 · Fra 001323904 · 76,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-67345600 · Fra 001323852 · 380,00 USD"], ["Valleverde", "2026-10-20 · AWB 075-67345600 · Fra 001323841 · 490,00 USD"], ["Valleverde", "2026-10-13 · AWB 075-69143082 · Fra 001323290 · 490,00 USD"], ["Valleverde", "2026-10-06 · AWB 075-68083072 · Fra 001322806 · 490,00 USD"], ["Valleverde", "2026-09-29 · AWB 075-68083061 · Fra 001322269 · 490,00 USD"], ["Agrinag", "2026-12-01 · AWB 075-69149216 · Fra 94012 · 260,00 USD"], ["Agrinag", "2026-12-01 · AWB 075-69149216 · Fra 81329 · 566,50 USD"], ["Luz of Roses", "2026-10-27 · AWB 075-68083024 · Fra 8637 · 527,50 USD"], ["Luz of Roses", "2026-10-26 · AWB 075-69144972 · Fra 8632 · 308,00 USD"], ["Luz of Roses", "2026-10-20 · AWB 075-68083013 · Fra 8613 · 778,00 USD"], ["Luz of Roses", "2026-10-24 · AWB 075-69144961 · Fra 8625 · 370,00 USD"], ["Luz of Roses", "2026-10-20 · AWB 075-67345600 · Fra 8613 · 778,00 USD"], ["Luz of Roses", "2026-10-13 · AWB 075-69143082 · Fra 8595 · 578,50 USD"], ["Luz of Roses", "2026-10-06 · AWB 075-68083072 · Fra 8573 · 490,00 USD"], ["The Farm Direct", "2026-08-25 · AWB 075-68009535 · Fra 205285-1333 · 2,50 USD"], ["The Farm Direct", "2026-10-22 · AWB 729-95837276 · Fra 207236-1333 · 1455,00 USD"], ["The Farm Direct", "2026-10-21 · AWB 075-68013282 · Fra 207194-1333 · 1486,00 USD"], ["The Farm Direct", "2026-10-12 · AWB 075-68013061 · Fra 206881-1333 · 482,00 USD"], ["The Farm Direct", "2026-10-06 · AWB 075-68013013 · Fra 206694-1333 · 1,05 USD"], ["The Farm Direct", "2026-09-29 · AWB 075-68009900 · Fra 206429-1333 · 195,00 USD"], ["The Farm Direct", "2026-09-26 · AWB 075-68009852 · Fra 206355-1333 · 36,00 USD"], ["Milagro", "2026-09-05 · AWB 075-68009642 · Fra 001075703 · 290,00 USD"], ["Milagro", "2026-09-08 · AWB 075-68009701 · Fra 001075339 · 429,00 USD"]];
+const CORR_0912_FILAS = [["Benchmark Growers", "2026-09-28"], ["INTERNATIONAL FLOWER", "2026-09-30"], ["Grupo Cantiza", "2026-09-05"], ["INVOS", "2026-09-05"], ["Kuehne+Nagel", "2026-11-04"], ["Kuehne+Nagel", "2026-11-10"], ["Agrinag", "2026-11-10"], ["Quimbiamba", "2026-12-03"]];
+function corregirPagosPorImporte0912() { corregirPagosPorImporte0912_(true); }
+function corregirPagosPorImporte0912_(forzar) {
+  const props = PropertiesService.getScriptProperties();
+  if (!forzar && props.getProperty('CORR_PAGOS_IMPORTE_0912')) return;
+  props.setProperty('CORR_PAGOS_IMPORTE_0912', String(Date.now()));
+  const raiz = getOrCreatePath_([FOLDERS.IMPORTACION, 'Por proveedor']);
+  const sinExt = n => String(n).replace(/\.\w{2,4}$/, '');
+  const sub = (c, n) => { const it = c.getFoldersByName(n); return it.hasNext() ? it.next() : null; };
+  // todas las carpetas "desde" (Pagadas o Pendientes de pago) bajo el proveedor, con su carpeta hermana "hacia"
+  function pares(prov, desde, hacia) {
+    const out = [], it = raiz.getFoldersByName(prov);
+    if (!it.hasNext()) return out;
+    (function rec(c, prof) {
+      const d = sub(c, desde);
+      if (d) out.push({ d: d, h: sub(c, hacia) || c.createFolder(hacia) });
+      if (prof >= 2) return;
+      const hs = c.getFolders();
+      while (hs.hasNext()) { const h = hs.next(), n = h.getName(); if (n !== desde && n !== hacia && n !== 'Transferencias') rec(h, prof + 1); }
+    })(it.next(), 0);
+    return out;
+  }
+  function mover(lista, desde, hacia) {
+    let ok = 0; const no = [];
+    lista.forEach(([prov, nombre]) => {
+      let hecho = false;
+      pares(prov, desde, hacia).some(pr => {
+        const fs = pr.d.getFiles();
+        while (fs.hasNext()) { const f = fs.next(); if (sinExt(f.getName()) === nombre) { f.moveTo(pr.h); hecho = true; } }
+        return hecho;
+      });
+      if (hecho) ok++; else no.push(prov + ': ' + nombre);
+    });
+    Logger.log(desde + ' → ' + hacia + ': ' + ok + ' movidas' + (no.length ? '. No encontradas: ' + no.join(' | ') : ''));
+  }
+  mover(CORR_0912_DEVOLVER, 'Pagadas', 'Pendientes de pago');
+  mover(CORR_0912_PAGAR, 'Pendientes de pago', 'Pagadas');
+  const ss = getRegistro_(), sh = ss.getSheetByName('Pagos exterior');
+  if (!sh || sh.getLastRow() < 2) return;
+  const tz = ss.getSpreadsheetTimeZone();
+  const v = sh.getRange(2, 1, sh.getLastRow() - 1, COL_CRUCE - 1 + PAGOS_COLS.length).getValues();
+  v.forEach((row, i) => {
+    const est = String(row[COL_CRUCE + 3] || '');
+    if (!/^APLICADO POR ANTIG/.test(est)) return;
+    const fecha = row[0] instanceof Date ? Utilities.formatDate(row[0], tz, 'yyyy-MM-dd') : String(row[0]).slice(0, 10);
+    const finca = String(row[2] || '').toUpperCase();
+    if (!CORR_0912_FILAS.some(([f, d]) => d === fecha && finca.indexOf(f.toUpperCase()) >= 0)) return;
+    sh.getRange(i + 2, COL_CRUCE + 4).setValue('DESHECHO 09-12 (el reparto por antigüedad no cuadraba con el estado de cuenta) · revisar a mano');
+  });
 }
 
 /**
