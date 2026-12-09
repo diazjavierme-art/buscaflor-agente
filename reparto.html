@@ -426,12 +426,27 @@ function abrir(k){
     (e && e.estado!=='incidencia'?'<button class="btn" onclick="pdfOficial(\''+k+'\')">'+ico('doc')+' '+(d.tipo==='factura'?'Factura':'Albarán')+' firmado (AmbarX)</button>':'')+
     (e?'<button class="btn peligro" onclick="deshacer(\''+k+'\')">Deshacer entrega</button>':'')+
     (esOficina() && e && e.estado==='entregado' && e.firma?'<button class="btn" onclick="reenviarEmail(\''+k+'\')">Reenviar email</button>':'')+
+    (esOficina() && !(e && e.estado==='entregado' && e.firma)?'<button class="btn" onclick="enviarDoc(\''+k+'\')">'+ico('doc')+' Enviar por email</button>':'')+
     (esOficina()?'<button class="btn" onclick="reasignar(\''+k+'\')">Cambiar repartidor</button><button class="btn" onclick="editarDir(\''+k+'\')">Dirección de entrega</button>':'')+
     '<button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
 }
 
 // Reenvío del justificante firmado: lo manda el buzón (facturasbuscaflor@gmail.com) en menos de 5 minutos
+// Oficina: manda el albarán o la factura (sin firma) a los emails que se pongan, cuando quiera (09-12-2026)
+function enviarDoc(k){
+  var d=S.docs[k]||{}, para=(d.emails||[]).filter(Boolean).join(', ');
+  velo('<h3>Enviar por email</h3><div class="nota">'+esc(d.cliente)+' · '+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+' · '+eur(d.total)+'</div>'+
+    '<label>Enviar a (separa con comas)</label><input id="paraEnv" type="email" multiple value="'+esc(para)+'" autocomplete="off">'+
+    '<div class="nota">Sale desde el buzón de Buscaflor en un par de minutos, con respuesta a expansion@.</div>'+
+    '<div class="fila-btn"><button class="btn primario" onclick="confirmarEnvioDoc(\''+k+'\')">Enviar</button><button class="btn" onclick="abrir(\''+k+'\')">Cancelar</button></div>');
+}
+function confirmarEnvioDoc(k){
+  var para=String(document.getElementById('paraEnv').value||'').split(/[,;\s]+/).filter(function(x){ return /@/.test(x); });
+  if(!para.length){ toast('Pon al menos un email válido'); return; }
+  db.ref('buscaflor/reparto/'+S.fecha+'/envios/'+k).set({ pedido: ahora(), por: nombreYo(), para: para })
+    .then(function(){ cerrarVelo(); toast('Pedido: sale en un par de minutos'); }, function(err){ toast('Error: '+err.message); });
+}
 function reenviarEmail(k){
   var d=S.docs[k]||{}, para=(d.emails||[]).filter(Boolean).join(', ');
   velo('<h3>Reenviar email</h3><div class="nota">'+esc(d.cliente)+' · '+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</div>'+
