@@ -247,7 +247,7 @@ button:disabled{cursor:not-allowed}
   <!-- RESUMEN EJECUTIVO -->
   <section id="s-resumen" class="on">
     <div class="perbar">
-      <div class="seg" id="segPer"><button data-p="dia" class="on">Día</button><button data-p="semana">Semana</button><button data-p="mes">Mes</button></div>
+      <div class="seg" id="segPer"><button data-p="dia" class="on">Día</button><button data-p="semana">Semana</button><button data-p="mes">Mes</button><button data-p="anio">Año</button></div>
       <div class="pernav"><button id="perAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="perEtq"></span><button id="perSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
     <div class="tiles" id="rTiles"></div>
@@ -442,6 +442,7 @@ function rango(tipo, off){
   if(tipo==='dia'){ d.setDate(d.getDate()+off); var f=hoyISO(d); return {desde:f, hasta:f, etq:d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})}; }
   if(tipo==='semana'){ var dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow+7*off); var a=new Date(d); var b=new Date(d); b.setDate(b.getDate()+6);
     return {desde:hoyISO(a), hasta:hoyISO(b), etq:'Semana del '+a.getDate()+' '+MESES[a.getMonth()]+' al '+b.getDate()+' '+MESES[b.getMonth()]}; }
+  if(tipo==='anio'){ var yy=d.getFullYear()+off; return {desde:yy+'-01-01', hasta:yy+'-12-31', etq:'Año '+yy}; }
   var m=new Date(d.getFullYear(), d.getMonth()+off, 1, 12), fin=new Date(m.getFullYear(), m.getMonth()+1, 0, 12);
   return {desde:hoyISO(m), hasta:hoyISO(fin), etq:m.toLocaleDateString('es-ES',{month:'long',year:'numeric'})};
 }
@@ -473,7 +474,7 @@ function datosPeriodo(r){
 }
 function variacion(a,b,t){ if(!b) return ''; var v=(a-b)/b*100; return '<span class="'+(v>=0?'up':'down')+'">'+(v>=0?'▲ ':'▼ ')+pct(Math.abs(v),0)+'</span> '+(t||'vs anterior'); }
 function pintarResumen(){
-  var r=rango(PER.tipo, PER.off), ra=rango(PER.tipo, PER.tipo==='dia'?PER.off-7:PER.off-1), vsTxt=PER.tipo==='dia'?'vs mismo día semana pasada':PER.tipo==='semana'?'vs semana anterior':'vs mes anterior';
+  var r=rango(PER.tipo, PER.off), ra=rango(PER.tipo, PER.tipo==='dia'?PER.off-7:PER.off-1), vsTxt=PER.tipo==='dia'?'vs mismo día semana pasada':PER.tipo==='semana'?'vs semana anterior':PER.tipo==='anio'?'vs año anterior':'vs mes anterior';
   if(PER.tipo==='dia'){ var ds=new Date(r.desde+'T12:00:00'), dn=(ds.getDay()+6)%7, jue=new Date(ds); jue.setDate(jue.getDate()-dn+3);
     var y1=new Date(jue.getFullYear(),0,4,12), sem=1+Math.round(((jue-y1)/864e5-3+((y1.getDay()+6)%7))/7), yIso=jue.getFullYear()-1,
         c4=new Date(yIso,0,4,12), lun=new Date(c4); lun.setDate(c4.getDate()-((c4.getDay()+6)%7)+(Math.min(sem,52)-1)*7+dn); var fa=hoyISO(lun);
@@ -486,9 +487,9 @@ function pintarResumen(){
     var dd=function(x){ return hoyISO(x).split('-').reverse().slice(0,2).join('/'); };
     ra={desde:hoyISO(mw), hasta:hoyISO(fw), etq:''};
     vsTxt='vs la semana '+sv+' de '+yv+' ('+dd(mw)+(nW?' al '+dd(fw):'')+')'; }
-  if(PER.tipo==='mes'){ var hoyS=hoyISO(new Date()), hastaR=r.hasta>hoyS?hoyS:r.hasta, yA=(+r.desde.slice(0,4)-1);
+  if(PER.tipo==='mes'||PER.tipo==='anio'){ var hoyS=hoyISO(new Date()), hastaR=r.hasta>hoyS?hoyS:r.hasta, yA=(+r.desde.slice(0,4)-1);
     ra={desde:yA+r.desde.slice(4), hasta:yA+hastaR.slice(4), etq:''};
-    vsTxt=hastaR<r.hasta?'vs mismo periodo de '+yA+' (1–'+(+hastaR.slice(8))+')':'vs '+MESES[+r.desde.slice(5,7)-1]+' '+yA; }
+    vsTxt=PER.tipo==='anio'?(hastaR<r.hasta?'vs '+yA+' hasta el '+(+hastaR.slice(8))+' '+MESES[+hastaR.slice(5,7)-1]:'vs '+yA):hastaR<r.hasta?'vs mismo periodo de '+yA+' (1–'+(+hastaR.slice(8))+')':'vs '+MESES[+r.desde.slice(5,7)-1]+' '+yA; }
   var o=datosPeriodo(r), oa=datosPeriodo(ra);
   var hoyE=hoyISO(new Date()), diasT=0, diasL=0; for(var dE=new Date(r.desde+'T12:00:00'); hoyISO(dE)<=r.hasta; dE.setDate(dE.getDate()+1)){ if(dE.getDay()===0) continue; diasT++; if(hoyISO(dE)<=hoyE) diasL++; }
   var estr=ESTRUCTURA_MES/26*diasL;
@@ -506,8 +507,8 @@ function pintarResumen(){
     tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
     tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
-    tile('Estructura (gastos fijos)', eur(estr), 'Lo que cuesta la empresa '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+(diasL<diasT?' (hasta hoy, '+diasL+' de '+diasT+' días)':'')) +
-    tile('Beneficio estimado (EBITDA)', eur(o.venta*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+' (estimación prudente)');
+    tile('Estructura (gastos fijos)', eur(estr), 'Lo que cuesta la empresa '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes')+(diasL<diasT?' (hasta hoy, '+diasL+' de '+diasT+' días)':'')) +
+    tile('Beneficio estimado (EBITDA)', eur(o.venta*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes')+' (estimación prudente)');
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
   var fa=Object.keys(o.fam).sort(function(a,b){return o.fam[b]-o.fam[a];}), ar=Object.keys(o.art).sort(function(a,b){return o.art[b]-o.art[a];});
