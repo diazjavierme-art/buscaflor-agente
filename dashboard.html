@@ -278,7 +278,7 @@ button:disabled{cursor:not-allowed}
     <div><h2>Margen 2026</h2><div class="sub" id="acuEtq"></div></div>
     <div class="tiles" id="tAcu"></div>
     <div class="grid2">
-      <div class="card"><h3>Venta de flor por mes (€)</h3><div class="sub">Venta del informe de AmbarX.</div><div class="chart" id="cVentaMes"></div></div>
+      <div class="card"><h3>Venta de flor por mes (€)</h3><div class="sub">Venta del informe de AmbarX. Azul: este año · gris: el año anterior (el mes completo).</div><div class="chart" id="cVentaMes"></div></div>
       <div class="card"><h3>Margen bruto por mes (%)</h3><div class="sub">Venta AmbarX menos flor puesta en Madrid y flor nacional, <b>sin el transporte a clientes</b> (por eso es más alto que el acumulado). Los meses sueltos bailan por el stock y por cuándo llega la factura de Vallinoto: el dato fiable es el acumulado.</div><div class="chart" id="cMargenMes"></div></div>
     </div>
     <div class="card"><h3>Venta por mes: este año contra el anterior</h3><div class="sub" id="mvEtq"></div><div class="scroll" id="tMesVs"></div></div>
@@ -357,19 +357,22 @@ function barras(el, datos, opt){
   opt=opt||{}; el=document.getElementById(el);
   if(!datos.length){ el.innerHTML='<div class="vacio">Sin datos todavía.</div>'; return; }
   var W=560,H=230,ml=56,mr=10,mt=12,mb=28,iw=W-ml-mr,ih=H-mt-mb;
-  var vals=datos.map(function(d){return d.v;}).concat(opt.ref!=null?[opt.ref]:[]);
+  var vals=datos.map(function(d){return d.v;}).concat(datos.filter(function(d){return d.v2!=null;}).map(function(d){return d.v2;})).concat(opt.ref!=null?[opt.ref]:[]);
+  var doble=datos.some(function(d){return d.v2!=null;});
   var max=Math.max(0,Math.max.apply(null,vals)), min=Math.min(0,Math.min.apply(null,vals));
   if(max===min) max=min+1;
   var paso=Math.pow(10,Math.floor(Math.log10((max-min)/4))), nice=[1,2,2.5,5,10].map(function(m){return m*paso;}).find(function(s){return (max-min)/s<=5;})||paso*10;
   max=Math.ceil(max/nice)*nice; min=Math.floor(min/nice)*nice;
   var y=function(v){return mt+ih*(max-v)/(max-min);};
-  var bw=iw/datos.length, w=Math.max(6,Math.min(46,bw*0.62));
+  var bw=iw/datos.length, w=doble?Math.max(4,Math.min(22,bw*0.36)):Math.max(6,Math.min(46,bw*0.62));
   var gid='g-'+el.id;
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(opt.titulo||'Gráfico')+'"><defs><linearGradient id="'+gid+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--color-accent)"/><stop offset="1" stop-color="var(--color-accent)" stop-opacity=".45"/></linearGradient></defs>';
   for(var t=min;t<=max+1e-9;t+=nice){ s+='<line x1="'+ml+'" x2="'+(W-mr)+'" y1="'+y(t)+'" y2="'+y(t)+'" stroke="var(--grid)" stroke-width="1"/>';
     s+='<text x="'+(ml-6)+'" y="'+(y(t)+4)+'" text-anchor="end" font-size="10.5" fill="var(--muted)">'+(opt.fmtEje||num)(t)+'</text>'; }
   datos.forEach(function(d,i){
-    var x=ml+bw*i+(bw-w)/2, y0=y(0), y1=y(d.v), top=Math.min(y0,y1), h=Math.max(1,Math.abs(y1-y0));
+    if(doble && d.v2!=null){ var x2=ml+bw*i+bw/2+1, y02=y(0), y12=y(d.v2), t2=Math.min(y02,y12), h2=Math.max(1,Math.abs(y12-y02));
+      s+='<rect x="'+x2+'" y="'+t2+'" width="'+w+'" height="'+h2+'" rx="2" fill="var(--muted)" opacity="0.45"/>'; }
+    var x=doble?ml+bw*i+bw/2-w-1:ml+bw*i+(bw-w)/2, y0=y(0), y1=y(d.v), top=Math.min(y0,y1), h=Math.max(1,Math.abs(y1-y0));
     var col=d.v<0?'var(--neg)':(d.col||'url(#'+gid+')');
     var r=Math.min(4,w/2,h);
     var path = d.v>=0
@@ -667,14 +670,19 @@ function pintar(){
   var mA=acu.margenAmbarx!=null?acu.margenAmbarx:null, pA=acu.margenAmbarxPct!=null?acu.margenAmbarxPct:(vA&&mA!=null?mA/vA*100:null);
   var vT=acu.ventaTotal!=null?acu.ventaTotal:acu.venta, mT=acu.margenTotal!=null?acu.margenTotal:acu.margenBruto, pT=acu.margenTotalPct!=null?acu.margenTotalPct:acu.margenPct;
   var estr=(acu.gastos||0)+(acu.nave||0)+(acu.personal||0), contr=acu.estructuraContrastada===true;
+  var hAcu=String(acu.hasta||hoyISO(new Date())), mesesAcu=+hAcu.slice(5,7)-1+(+hAcu.slice(8,10))/new Date(+hAcu.slice(0,4),+hAcu.slice(5,7),0).getDate(); mesesAcu=Math.round(mesesAcu*10)/10;
   document.getElementById('acuEtq').textContent = (acu.etiqueta||'')+' · Margen bruto = venta − coste de la flor puesta en el cliente (incluye palet y transporte a Sevilla y Chipiona).'+aprox;
   document.getElementById('tAcu').innerHTML =
     tile('Venta AmbarX', eur(vA), acu.etiqueta||'') +
     tile('Margen bruto (venta AmbarX)', pct(pA), eur(mA)+' · coste flor '+eur(acu.costeFlor), objMB==null?'':(pA>=objMB?chip('ok','sobre objetivo '+pct(objMB,0)):chip('warn','bajo objetivo '+pct(objMB,0)))) +
-    tile('Con venta sin IVA (+10 %)', pct(pT), 'Venta '+eur(vT)+' · margen '+eur(mT), chip('warn','estimado')) +
-    tile('Estructura y resultado', contr?eur((mT||0)+(acu.otrosIngresos||0)-estr):'—', contr?'':'Faltan partidas de estructura', contr?'':chip('bad','sin contrastar'));
+    tile('Estructura (% de la venta)', vA?pct(ESTRUCTURA_MES*mesesAcu/vA*100):'—', eur(ESTRUCTURA_MES*mesesAcu)+' en el año ('+eur(ESTRUCTURA_MES)+' al mes)', chip('warn','estimado')) +
+    tile('EBITDA del año (prudente)', eur(vA*EBITDA_EST/100), 'Beneficio antes de impuestos, intereses y amortizaciones ('+pct(EBITDA_EST,0)+' de la venta)', chip('warn','estimado'));
   var mk=Object.keys(mens).sort();
-  barras('cVentaMes', mk.map(function(k){ return {l:MESES[+k.slice(5)-1], t:MESES[+k.slice(5)-1]+' '+k.slice(0,4), v:mens[k].venta, extra:'Margen '+eur(mens[k].margen)}; }), {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Venta por mes'});
+  var yV=new Date().getFullYear(), hoyV=hoyISO(new Date()), dV=[];
+  for(var mV=0;mV<12;mV++){ var mmV=('0'+(mV+1)).slice(-2), d1V=yV+'-'+mmV+'-01'; if(d1V>hoyV) break; var finV=yV+'-'+mmV+'-'+('0'+new Date(yV,mV+1,0,12).getDate()).slice(-2);
+    var aV=datosPeriodo({desde:d1V,hasta:finV}).venta, bV=datosPeriodo({desde:(yV-1)+d1V.slice(4),hasta:(yV-1)+finV.slice(4)}).venta;
+    dV.push({l:MESES[mV], t:MESES[mV]+': '+yV+' '+eur(aV)+' · '+(yV-1)+' '+eur(bV), v:aV, v2:bV, extra:bV?(aV>=bV?'▲ ':'▼ ')+pct(Math.abs((aV-bV)/bV*100),0)+' frente a '+(yV-1):''}); }
+  barras('cVentaMes', dV, {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Venta por mes'});
   try{ pintarMesVs(); }catch(e){ console.error(e); }
   barras('cMargenMes', mk.map(function(k){ return {l:MESES[+k.slice(5)-1], t:MESES[+k.slice(5)-1]+' '+k.slice(0,4), v:mens[k].pct}; }), {fmt:pct, fmtEje:function(v){return num(v)+'%';}, ref:objMB, titulo:'Margen por mes'});
   var fila=function(t,a,b,cls){ return '<tr'+(cls?' style="'+cls+'"':'')+'><td>'+t+'</td><td class="'+(a<0?'neg':'')+'">'+(a==null?'—':eur(a))+'</td><td>'+(a==null||!vA?'—':pct(a/vA*100))+'</td><td class="'+(b<0?'neg':'')+'">'+(b==null?'—':eur(b))+'</td><td>'+(b==null||!vT?'—':pct(b/vT*100))+'</td></tr>'; };
