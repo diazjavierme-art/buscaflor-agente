@@ -392,6 +392,7 @@ function barras(el, datos, opt){
     r.addEventListener('mouseenter',function(){ el.querySelectorAll('.bar').forEach(function(p){p.style.opacity=p.dataset.i===r.dataset.i?'':'.35';}); });
   });
 }
+var ESTRUCTURA_MES=10000;   // gastos fijos de la sociedad al mes (personal + gastos), estimación 09-12-2026 con ene–nov
 var EBITDA_EST=7;   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
 function tile(k,v,d,chip){ return '<div class="tile"><div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'+(d?'<div class="d">'+d+'</div>':'')+(chip?'<div style="margin-top:6px">'+chip+'</div>':'')+'</div>'; }
 function chip(n,t){ return '<span class="chip '+n+'">'+(n==='ok'?'✓ ':n==='bad'?'✕ ':'! ')+esc(t)+'</span>'; }
@@ -489,6 +490,8 @@ function pintarResumen(){
     ra={desde:yA+r.desde.slice(4), hasta:yA+hastaR.slice(4), etq:''};
     vsTxt=hastaR<r.hasta?'vs mismo periodo de '+yA+' (1–'+(+hastaR.slice(8))+')':'vs '+MESES[+r.desde.slice(5,7)-1]+' '+yA; }
   var o=datosPeriodo(r), oa=datosPeriodo(ra);
+  var hoyE=hoyISO(new Date()), diasT=0, diasL=0; for(var dE=new Date(r.desde+'T12:00:00'); hoyISO(dE)<=r.hasta; dE.setDate(dE.getDate()+1)){ if(dE.getDay()===0) continue; diasT++; if(hoyISO(dE)<=hoyE) diasL++; }
+  var estr=ESTRUCTURA_MES/26*diasL;
   document.getElementById('perEtq').textContent=r.etq.charAt(0).toUpperCase()+r.etq.slice(1);
   document.getElementById('perSig').disabled = PER.off>=0;
   var repDias=Object.keys(((D.ventasAmbarx||{}).dias)||{}).concat(Object.keys(D.reparto||{})).sort(), primero=repDias[0]||null, completo=!primero||primero<=r.desde, antCompleto=!primero||primero<=ra.desde;
@@ -503,8 +506,8 @@ function pintarResumen(){
     tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
     tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
-    tile('Beneficio estimado (EBITDA)', eur(o.venta*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+' (estimación prudente)') +
-    tile('Rosa 60 bajo 18 €', o.rosaBajoN?eur(o.rosaBajo):'0 €', o.rosaBajoN?num(o.rosaBajoN)+' líneas por debajo':'', o.rosaBajoN?chip('warn','revisar'):chip('ok','en tarifa'));
+    tile('Estructura (gastos fijos)', eur(estr), 'Lo que cuesta la empresa '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+(diasL<diasT?' (hasta hoy, '+diasL+' de '+diasT+' días)':'')) +
+    tile('Beneficio estimado (EBITDA)', eur(o.venta*EBITDA_EST/100), 'Lo que queda en la sociedad '+(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':'este mes')+' (estimación prudente)');
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
   var fa=Object.keys(o.fam).sort(function(a,b){return o.fam[b]-o.fam[a];}), ar=Object.keys(o.art).sort(function(a,b){return o.art[b]-o.art[a];});
