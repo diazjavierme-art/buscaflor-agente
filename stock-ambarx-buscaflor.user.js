@@ -1171,16 +1171,37 @@
         }
       });
     }
+    // 10-12-2026 (Javier): cada albarán facturado (o factura entregada directamente) debe tener su firma en el reparto
+    try {
+      const entregas = {};
+      const d0 = new Date(mes + '-01T12:00:00'); d0.setDate(d0.getDate() - 3);
+      const fin = new Date(mes + '-01T12:00:00'); fin.setMonth(fin.getMonth() + 1); fin.setDate(fin.getDate() + 2);
+      for (const d = new Date(d0); d <= fin; d.setDate(d.getDate() + 1)) {
+        const fd = ahoraISO(d).slice(0, 10);
+        const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas').catch(() => null)) || {};
+        Object.keys(en).forEach(k => { const e = en[k] || {}; const prev = entregas[k]; if (!prev || (e.firma && !prev.firma) || (e.estado === 'entregado' && prev.estado !== 'entregado')) entregas[k] = { estado: e.estado, firma: !!e.firma, fecha: fd, por: e.por || '' }; });
+      }
+      const sinFirma = (f, doc) => { const e = entregas[doc];
+        if (!e) return 'no salió en el reparto de la app';
+        if (e.estado !== 'entregado') return 'en el reparto del ' + e.fecha.slice(8, 10) + '/' + e.fecha.slice(5, 7) + ' pero sin marcar como entregado';
+        if (!e.firma) return 'entregado el ' + e.fecha.slice(8, 10) + '/' + e.fecha.slice(5, 7) + (e.por ? ' por ' + e.por : '') + ' sin firma';
+        return null; };
+      for (const f of facts) {
+        const albs = (f.lineas || []).map(l => !l.c && /Albar[aá]n n?º?\s*([A-Z]{1,2})\s*-?\s*(\d+)/i.exec(l.d || '')).filter(Boolean).map(m => m[1] + '-' + m[2]);
+        const docs = albs.length ? [...new Set(albs)] : [f.num];
+        docs.forEach(doc => { const r = sinFirma(f, doc); if (r) add('sin firma', f, (doc === f.num ? 'Factura ' : 'Albarán ') + doc + ': ' + r, 0); });
+      }
+    } catch (e) { add('lectura', { num: '-', cliente: '' }, 'No se pudo comprobar las firmas: ' + (e.message || e), 0); }
     for (const lista of Object.values(porCliente)) if (lista.length > 1) {
       const nums = lista.map(x => x.num).join(', ');
       add('duplicado', lista[0], 'El cliente tiene ' + lista.length + ' facturas en la facturación automática: ' + nums, 0);
       const vistos = {}; lista.forEach(x => { const k = String(x.total); if (vistos[k]) add('duplicado', x, 'Mismo importe (' + x.total + ' €) que la factura ' + vistos[k], x.total); vistos[k] = x.num; });
     }
-    const orden = { lectura: 0, duplicado: 1, 'sin cobrar': 2, negativa: 3, precio: 4, IVA: 5 };
+    const orden = { lectura: 0, duplicado: 1, 'sin cobrar': 2, negativa: 3, precio: 4, IVA: 5, 'sin firma': 6 };
     inc.sort((a, b) => (orden[a.tipo] - orden[b.tipo]) || (b.importe - a.importe));
     const resumen = inc.length ? inc.length + ' incidencias en ' + facts.length + ' facturas (' + Object.entries(inc.reduce((o, x) => (o[x.tipo] = (o[x.tipo] || 0) + 1, o), {})).map(([k, v]) => v + ' ' + k).join(', ') + ')' : 'Sin incidencias en ' + facts.length + ' facturas';
-    await fb('PUT', 'buscaflor/revisionFacturas/' + mes + '/revision', { hecho: ahoraISO(), facturas: facts.length, resumen, incidencias: inc.slice(0, 200) });
-    await fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraISO(), tipo: 'facturacion', mes, texto: 'Facturación de ' + mes + ': ' + resumen, nivel: inc.some(x => x.tipo !== 'precio') ? 'bad' : (inc.length ? 'warn' : 'ok'), visto: false }).catch(() => {});
+    await fb('PUT', 'buscaflor/revisionFacturas/' + mes + '/revision', { hecho: ahoraISO(), facturas: facts.length, resumen, incidencias: inc.slice(0, 400) });
+    await fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraISO(), tipo: 'facturacion', mes, texto: 'Facturación de ' + mes + ': ' + resumen, nivel: inc.some(x => x.tipo !== 'precio' && x.tipo !== 'sin firma') ? 'bad' : (inc.length ? 'warn' : 'ok'), visto: false }).catch(() => {});
     return resumen;
   }
 
