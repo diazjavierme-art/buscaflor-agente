@@ -766,14 +766,15 @@
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
         email: ((a.firma === 'adjunto' && !a.email || reenvioAmbarx(a)) && (n.email || 0) < 3) || (a.email === 'sinConfirmar' && a.cco === true && !a.reintento),
         pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma),
-        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3
+        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3,
+        recibi: !!e.firma && !!e.emailDirecto && !a.recibi && (n.recibi || 0) < 3   // 10-12-2026: el recibí queda adjunto al documento en AmbarX
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
     for (let atras = 0; atras < DIAS_ENTREGAS; atras++) {
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
       const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
-      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs; });
+      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs || p.recibi; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
       for (const k of Object.keys(en)) { const a = en[k].ambarx || {}; if (a.firma || a.email) yaPasados.add(k); }
     }
@@ -888,6 +889,14 @@
           fase = 'Observaciones de ' + num + ' en AmbarX…'; pintar();
           a.obs = await conMarco(doc => anotarEnAmbarx(doc, texto.slice(0, 500)), ruta);
           a.obsHora = ahoraISO();
+        });
+        p = pasos(Object.assign({}, e, { ambarx: a }));
+        if (p.recibi) await paso('recibi', async () => {
+          const rec = await fb('GET', RUTA_REP + '/' + f + '/recibis/' + k);
+          if (!rec) { a.recibi = 'sinPdf'; return; }   // entregas anteriores a este cambio
+          fase = 'Recibí de ' + num + ' en AmbarX…'; pintar();
+          await conMarco(doc => adjuntarEnAmbarx(doc, b64aBytes(rec), 'Recibi_' + String(num).replace('-', '') + '.pdf'), ruta);
+          a.recibi = 'adjunto'; a.recibiHora = ahoraISO();
         });
         a.error = Object.values(a.errores).join(' · ') || null;
         await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);
