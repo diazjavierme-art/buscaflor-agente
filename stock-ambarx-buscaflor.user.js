@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.38
+// @version      0.9.39
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.38';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.39';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -28,9 +28,9 @@
   const CADA = 15000;                               // cada cuánto mira si hay peticiones
   const RUTA_PET_REP = 'buscaflor/peticiones/reparto'; // {pedido, fecha, por, estado, hecho, docs, error}
   const RUTA_REP = 'buscaflor/reparto';                // /<YYYY-MM-DD>/docs/<nº>
-  const STOCK_DIA_MIN = 5;                             // stock automático de 7:00 a 15:00 cada 5 min (Javier, 25-11)
-  const STOCK_TARDE_MIN = 5;                            // y de 15:00 a 21:00 también cada 5 min (Javier, 26-11)
-  const REP_AUTO_MIN = 1;                              // de 6:30 a 15:00 refresca solo cada minuto (antes 10; Javier, 24-11)
+  const STOCK_DIA_MIN = 30;                            // stock automático cada 30 min (10-12-2026, antes 5: Querry dice que tantas llamadas colapsaban AmbarX)
+  const STOCK_TARDE_MIN = 30;                          // también por la tarde cada 30 min
+  const REP_AUTO_MIN = 10;                             // de 6:30 a 15:00 refresca el reparto cada 10 min (10-12-2026, antes 1)
 
   const pad = n => String(n).padStart(2, '0');
   const ahoraISO = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -122,7 +122,17 @@
   }
 
   // Abre el informe en un marco oculto (sin tocar la pantalla en la que se está trabajando)
+  // Freno (10-12-2026): si AmbarX tarda más de 60 s o falla, las tareas automáticas esperan 2, 4, 8… hasta 30 min
+  let frenoHasta = 0, frenoMs = 0;
+  function anotarTiempo(ms, fallo) {
+    if (fallo || ms > 60000) { frenoMs = Math.min(Math.max(frenoMs * 2, 2 * 60000), 30 * 60000); frenoHasta = Date.now() + frenoMs; console.warn('[bf] AmbarX lento: freno ' + Math.round(frenoMs / 60000) + ' min'); }
+    else if (ms < 20000) frenoMs = 0;
+  }
   async function conMarco(fn, ruta) {
+    const t0 = Date.now(); let fallo = false;
+    try { return await conMarco0(fn, ruta); } catch (e) { fallo = true; throw e; } finally { anotarTiempo(Date.now() - t0, fallo); }
+  }
+  async function conMarco0(fn, ruta) {
     const base = location.pathname.split('/AmbarX/')[0] + '/AmbarX/';
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;left:-3000px;top:0;width:1400px;height:900px;opacity:0;pointer-events:none';
@@ -751,7 +761,7 @@
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
       const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
-      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs; });
+      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
       for (const k of Object.keys(en)) { const a = en[k].ambarx || {}; if (a.firma || a.email) yaPasados.add(k); }
     }
@@ -768,7 +778,7 @@
         const paso = async (nombre, fn) => {
           try { await fn(); delete a.errores[nombre]; }
           catch (err) {
-            a.n[nombre] = (a.n[nombre] || 0) + 1; a.errores[nombre] = String(err.message || err);
+            a.n[nombre] = (a.n[nombre] || 0) + 1; a.errores[nombre] = String(err.message || err); a.reintentoDesde = ahoraISO();
             if (a.n[nombre] >= 3) a[nombre] = 'error';
             console.error('[bf-reparto] ' + num + ' ' + nombre, err);
           }
@@ -1277,6 +1287,7 @@
       if (p && p.pedido && p.estado === 'pedido' && (!p.atendido || p.pedido > p.atendido)) { await subirStock(p.pedido); return; }
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
+      if (Date.now() < frenoHasta) { pintar(); return; }   // AmbarX lento: solo se atienden peticiones de stock y reparto
       await pasarEntregas(); if (ocupado) return;
       { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'), exv = await fb('GET', RUTA_EXP + '/version').catch(() => '0.9.31'); if ((ex === null || ex === 'pedido' || exv !== '0.9.31') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }
       { const hh = new Date(), mm = hh.getHours() * 60 + hh.getMinutes(); if (hh.getDay() === 1 && mm >= 390 && mm < 600 && Date.now() - ultResumenCajas > 20 * 60000) { try { await resumenCajas(); } catch (e) { console.warn('[bf] resumenCajas', e); } } }
