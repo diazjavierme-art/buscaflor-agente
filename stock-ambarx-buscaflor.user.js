@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.42
+// @version      0.9.43
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.42';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.43';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -324,10 +324,17 @@
     const albD = leerDetallado(await informeVentas('informe/albaranesventa', '2', desde, hasta, avisar));
     // 2. Facturas: base por documento
     const facB = {};
-    for (const r of filasInforme(await informeVentas('informe/facturasventa', '5', desde, hasta, avisar))) {
+    const filasF = filasInforme(await informeVentas('informe/facturasventa', '5', desde, hasta, avisar));
+    for (const r of filasF) {
       if (!(esDocV(r[0]) && esFechaV(r[1]) && r.length >= 12)) continue;
       const L = r.length, conNif = /^\d+$/.test(r[3] || '') && !/^\d+$/.test(r[4] || '');
       facB[numDoc(r[0])] = { f: isoV(r[1]), cli: conNif ? r[4] : r[3], base: r2(numV(r[L - 7]) + numV(r[L - 6]) + numV(r[L - 5])) };
+    }
+    // 10-12-2026: el informe de facturas salió sin ninguna factura legible (tras el arreglo de AmbarX) y se guardó el mes
+    // sin facturas directas. Si en más de 2 días no hay ninguna, se guarda una muestra para revisarlo y NO se sobrescribe nada.
+    if (!Object.keys(facB).length && desde < hasta && (new Date(hasta) - new Date(desde)) / 864e5 >= 2) {
+      await fb('PUT', 'buscaflor/exploraciones/informeFacturas', { hora: ahoraISO(), desde, hasta, filas: filasF.slice(0, 40).map(r => r.join(' | ').slice(0, 300)), n: filasF.length }).catch(() => {});
+      throw new Error('el informe de facturas no trae ninguna factura legible (' + filasF.length + ' filas); no se actualiza para no borrar ventas');
     }
     // 3. ¿Qué facturas agrupan albaranes? (detallado de cada día que tenga facturas sin clasificar)
     const cache = (await fb('GET', RUTA_VEN + '/facturas')) || {};
