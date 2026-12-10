@@ -740,6 +740,7 @@ function procesarBuzon() {
   try {
     const ctx = cargarContexto_();
     // Justificantes de pago primero: son pocos y rápidos, y así no se quedan sin tiempo
+    try { gastosMirarPeticion_(); } catch (e) { Logger.log('Petición de gastos: ' + e); }
     try { procesarPagosExterior_(t0, 90 * 1000); } catch (e) { Logger.log('Pagos exterior: ' + e); }
     try { procesarPagosEspana_(t0, 60 * 1000); } catch (e) { Logger.log('Pagos España: ' + e); }
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
