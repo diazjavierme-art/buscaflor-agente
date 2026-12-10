@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.39
+// @version      0.9.40
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.39';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.40';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -550,6 +550,18 @@
   }
 
   // Recuadro «Firma» del formato aBuscaflor (A4, puntos PDF desde abajo): albarán 415-575 × 45-90; factura, bajo la palabra «Firma»
+  // Original sin firmar para el email del recibí (Javier, 10-12-2026): solo la hoja ORIGINAL, sin la COPIA
+  async function soloOriginal(pdfDataUrl) {
+    const P = await cargarPdfLib();
+    const pdf = await P.PDFDocument.load(b64aBytes(pdfDataUrl));
+    try { const n0 = pdf.getPageCount(); if (n0 >= 2 && n0 % 2 === 0) for (let i = n0 - 1; i >= n0 / 2; i--) pdf.removePage(i); }
+    catch (e) { console.error('[bf-reparto] original', e); }
+    return bytesAb64(await pdf.save());
+  }
+  async function guardarOriginal(f, k, oficial) {
+    try { await fb('PUT', RUTA_REP + '/' + f + '/originales/' + k, await soloOriginal(oficial)); }
+    catch (e) { console.error('[bf-reparto] no se pudo guardar el original', e); }
+  }
   async function estamparFirma(pdfDataUrl, firma, tipo, pie) {
     const P = await cargarPdfLib();
     const pdf = await P.PDFDocument.load(b64aBytes(pdfDataUrl));
@@ -754,14 +766,15 @@
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
         email: ((a.firma === 'adjunto' && !a.email || reenvioAmbarx(a)) && (n.email || 0) < 3) || (a.email === 'sinConfirmar' && a.cco === true && !a.reintento),
         pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma),
-        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3
+        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3,
+        recibi: !!e.firma && !!e.emailDirecto && !a.recibi && (n.recibi || 0) < 3   // 10-12-2026: el recibí queda adjunto al documento en AmbarX
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
     for (let atras = 0; atras < DIAS_ENTREGAS; atras++) {
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
       const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
-      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs; });
+      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs || p.recibi; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
       for (const k of Object.keys(en)) { const a = en[k].ambarx || {}; if (a.firma || a.email) yaPasados.add(k); }
     }
@@ -808,6 +821,14 @@
           // Último intento: PDF firmado como adjunto (por si la pantalla móvil no está disponible)
           fase = 'Firmando ' + num + ' (adjunto)…'; pintar();
           const oficial = await conMarco(doc => pdfOficial(doc), ruta);
+          await guardarOriginal(f, k, oficial);
+          if (RECIBI_BUZON) {
+            // 10-12-2026 (Javier): en AmbarX solo queda adjunto el recibí (paso «recibi»); ya no se adjunta el albarán con la firma estampada
+            await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, await soloOriginal(oficial));
+            a.pdf = 'ok'; a.pdfHora = ahoraISO(); a.email = 'directo'; a.emailHora = ahoraISO();
+            a.firma = 'adjunto'; a.firmaHora = ahoraISO(); a.sinEstampar = true;
+            return;
+          }
           const hf = String(e.hora || '');
           const firmado = await estamparFirma(oficial, e.firma, tipo, 'Firmado el ' + hf.slice(8, 10) + '/' + hf.slice(5, 7) + '/' + hf.slice(0, 4) + ' a las ' + hf.slice(11, 16) + (e.recibe ? ' · Recibe: ' + e.recibe : ''));
           await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, bytesAb64(firmado));
@@ -863,6 +884,7 @@
           fase = 'PDF de ' + num + '…'; pintar();
           const pdf = await conMarco(doc => pdfOficial(doc), ruta);
           await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, pdf);
+          await guardarOriginal(f, k, pdf);
           a.pdf = 'ok'; a.pdfHora = ahoraISO();
         });
         p = pasos(Object.assign({}, e, { ambarx: a }));
@@ -874,6 +896,14 @@
           fase = 'Observaciones de ' + num + ' en AmbarX…'; pintar();
           a.obs = await conMarco(doc => anotarEnAmbarx(doc, texto.slice(0, 500)), ruta);
           a.obsHora = ahoraISO();
+        });
+        p = pasos(Object.assign({}, e, { ambarx: a }));
+        if (p.recibi) await paso('recibi', async () => {
+          const rec = await fb('GET', RUTA_REP + '/' + f + '/recibis/' + k);
+          if (!rec) { a.recibi = 'sinPdf'; return; }   // entregas anteriores a este cambio
+          fase = 'Recibí de ' + num + ' en AmbarX…'; pintar();
+          await conMarco(doc => adjuntarEnAmbarx(doc, b64aBytes(rec), 'Recibi_' + String(num).replace('-', '') + '.pdf'), ruta);
+          a.recibi = 'adjunto'; a.recibiHora = ahoraISO();
         });
         a.error = Object.values(a.errores).join(' · ') || null;
         await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);

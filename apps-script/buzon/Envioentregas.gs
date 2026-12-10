@@ -20,7 +20,7 @@
 var EE_DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app/buscaflor/reparto/';
 var EE_RESPONDER = 'expansion@rosasdebuscaflor.com';
 var EE_MINUTOS = 30;      // sin pasar a AmbarX en este tiempo → envío directo
-var EE_RECIBI = true;     // 10-12-2026 (Javier): al firmar, el cliente recibe al momento solo el RECIBÍ; el albarán/factura se lo manda la oficina desde AmbarX antes de salir
+var EE_RECIBI = true;     // 10-12-2026 (Javier): al firmar, el cliente recibe un email con el albarán o la factura (PDF de AmbarX) y el RECIBÍ
 var EE_DIAS = 3;          // repasa hoy y los 2 días anteriores
 var EE_ZONA = 'Europe/Madrid';
 
@@ -92,10 +92,18 @@ function enviarEntregasSinAmbarx() {
           docs = docs || (ee_fb('GET', f + '/docs') || {});
           var dr = docs[k] || {};
           var pr2 = (dr.emails || []).filter(function (x) { return x && /@/.test(x); });
-          if (!pr2.length) { ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'sinEmail', hora: ee_ahora(), tipo: 'recibi' }); return; }
+          if (!pr2.length) {
+            ee_guardarRecibi(f, k, ee_pdfRecibi(dr, e, k));   // aunque no tenga email, el recibí se adjunta en AmbarX
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'sinEmail', hora: ee_ahora(), tipo: 'recibi' }); return;
+          }
+          // 10-12-2026 (Javier): con el recibí va también el albarán o la factura. Se espera a que el robot deje el PDF
+          // original de AmbarX sin firmar en originales/<nº> (tarda segundos); si en 15 min no está, va el documento hecho aquí con sus líneas.
+          var pdfOf = ee_fb('GET', f + '/originales/' + k);   // original de AmbarX SIN firmar (solo la hoja ORIGINAL)
+          var espera = (Date.now() - ee_ms(e.hora)) / 60000;
+          if (!pdfOf && espera < 15 && a.firma !== 'error') return;
           try {
-            ee_enviarRecibi(dr, e, k, pr2);
-            ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: pr2, tipo: 'recibi' });
+            var via = ee_enviarRecibi(dr, e, k, pr2, pdfOf, f);
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: pr2, tipo: 'recibi', documento: via });
           } catch (err) {
             ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: String(err && err.message || err) });
           }
@@ -160,13 +168,24 @@ function ee_enviarDoc(d, k, para) {
 }
 
 // Recibí de la entrega (10-12-2026): sin líneas (el albarán o la factura ya le llegó desde AmbarX), con la firma
-function ee_enviarRecibi(d, e, k, para) {
-  var tipo = (e.tipo || d.tipo) === 'factura' ? 'factura' : 'albarán', num = e.num || d.num || k;
+// El robot lo adjunta al albarán o la factura en AmbarX (paso «recibi»)
+function ee_guardarRecibi(f, k, blob) {
+  try { ee_fb('PUT', f + '/recibis/' + k, 'data:application/pdf;base64,' + Utilities.base64Encode(blob.getBytes())); } catch (e) {}
+}
+function ee_enviarRecibi(d, e, k, para, pdfOf, f) {
+  var fact = (e.tipo || d.tipo) === 'factura', tipo = fact ? 'factura' : 'albarán', num = e.num || d.num || k;
   var fechaE = String(e.hora || '').slice(0, 10).split('-').reverse().join('/');
-  GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · Recibí de la entrega del ' + tipo + ' ' + num,
-    'Buenos días:\n\nLe adjuntamos el recibí firmado de la entrega del ' + tipo + ' ' + num + ', entregado el ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
-    '.\n\nEl ' + tipo + ' se lo hemos enviado por email aparte.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
-    { attachments: [ee_pdfRecibi(d, e, k)], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+  var docPdf, via, recPdf = ee_pdfRecibi(d, e, k);
+  if (pdfOf) {
+    docPdf = Utilities.newBlob(Utilities.base64Decode(String(pdfOf).split(',').pop()), 'application/pdf', (fact ? 'FV-' : 'AV-') + String(num).replace('-', '') + '.pdf');
+    via = 'ambarx';
+  } else { docPdf = ee_pdf(d, { tipo: e.tipo || d.tipo, num: num, total: d.total || e.total, sinEntrega: true }, k); via = 'buzon'; }
+  GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + (fact ? 'Factura ' : 'Albarán ') + num + ' y recibí de la entrega',
+    'Buenos días:\n\nLe adjuntamos ' + (fact ? 'la factura ' : 'el albarán ') + num + ' y el recibí firmado de la entrega del ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
+    '.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
+    { attachments: [docPdf, recPdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+  if (f) ee_guardarRecibi(f, k, recPdf);
+  return via;
 }
 function ee_pdfRecibi(d, e, k) {
   var tipo = (e.tipo || d.tipo) === 'factura' ? 'Factura' : 'Albarán', num = e.num || d.num || k;
@@ -186,7 +205,7 @@ function ee_pdfRecibi(d, e, k) {
     (d.direccion || d.poblacion ? '<tr><td>Lugar</td><td>' + ee_esc([d.direccion, d.poblacion].filter(Boolean).join(', ')) + '</td></tr>' : '') +
     '<tr><td>Cobro</td><td>' + cobro + '</td></tr>' + (e.nota ? '<tr><td>Nota</td><td>' + ee_esc(e.nota) + '</td></tr>' : '') + '</table>' +
     (e.firma ? '<p>Firma:<br><img src="' + e.firma + '" style="width:260px;height:auto;border-bottom:1px solid #000"></p>' : '') +
-    '<p class="peq">' + (tipo === 'Factura' ? 'La factura' : 'El albarán') + ' se ha enviado por email aparte desde nuestro sistema de gestión.</p></body></html>';
+    '<p class="peq">Recibí de la entrega ' + (tipo === 'Factura' ? 'de la factura' : 'del albarán') + ' indicado.</p></body></html>';
   return Utilities.newBlob(html, 'text/html', 'x.html').getAs('application/pdf').setName('Recibi_' + String(num).replace('-', '') + '.pdf');
 }
 

@@ -341,7 +341,7 @@ function estadoAmbarx(e){
   if(e.firma) t += a.firma==='adjunto'||a.firma==='firmado'||a.firma==='yaFirmado' ? '<span class="tag ok">Firmado y guardado en AmbarX</span>' : a.firma==='error' ? '<span class="tag mal">Firma: error en AmbarX</span>' : '<span class="tag">Firma → AmbarX…</span>';
   var fc=(e.cobro||{}).forma;
   if((fc==='efectivo'||fc==='tarjeta') && (+(e.cobro||{}).importe||0)>0) t += a.cobro==='cobrado'||a.cobro==='yaCobrado' ? '<span class="tag ok">Cobrado en AmbarX</span>' : a.cobro==='error' ? '<span class="tag mal">Cobro: error en AmbarX</span>' : '<span class="tag">Cobro → AmbarX…</span>';
-  if(e.emailDirecto&&e.emailDirecto.estado==='enviado') t += '<span class="tag ok">'+(e.emailDirecto.tipo==='recibi'?'Recibí enviado por email':'Email enviado desde el buzón')+'</span>';
+  if(e.emailDirecto&&e.emailDirecto.estado==='enviado') t += '<span class="tag ok">'+(e.emailDirecto.tipo==='recibi'?((e.tipo==='factura')?'Factura':'Albarán')+' y recibí enviados por email':'Email enviado desde el buzón')+'</span>';
   else if(e.emailDirecto&&e.emailDirecto.estado==='sinEmail') t += '<span class="tag mal">Cliente sin email: mándale el recibí por WhatsApp</span>';
   else if(e.firma&&e.estado==='entregado') t += '<span class="tag">Recibí → email del cliente…</span>';
   if(a.firma==='adjunto' && a.email!=='directo') t += a.email==='enviado' ? '<span class="tag ok">Email enviado</span>' : a.email==='sinEmail' ? '<span class="tag mal">Cliente sin email</span>' : a.email==='error' ? '<span class="tag mal">Email: error</span>' : '<span class="tag">Email → cliente…</span>';
@@ -626,7 +626,7 @@ function pdfRecibi(k){
     if(!r[1]) return; doc.setFont('helvetica','bold'); doc.text(r[0],14,y); doc.setFont('helvetica','normal');
     doc.splitTextToSize(String(r[1]),150).forEach(function(l,i){ doc.text(l,46,y+i*6); y+=i?6:0; }); y+=7; });
   if(e.firma){ try{ doc.text('Firma:',14,y+4); doc.addImage(e.firma,/png/.test(e.firma.slice(0,30))?'PNG':'JPEG',14,y+6,70,22); }catch(err){} }
-  doc.setFontSize(8); doc.text((tipo==='Factura'?'La factura':'El albarán')+' se ha enviado por email aparte desde nuestro sistema de gestión.',14,285);
+  doc.setFontSize(8); doc.text('Recibí de la entrega '+(tipo==='Factura'?'de la factura':'del albarán')+' indicado.',14,285);
   compartirPdf(doc,'Recibi_'+String(d.num||k).replace('-','')+'.pdf','Recibí '+tipo.toLowerCase()+' '+(d.num||k));
 }
 function pdfEntrega(k){
