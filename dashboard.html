@@ -90,7 +90,8 @@ header .wrap{max-width:none}
 .top{display:flex;justify-content:space-between;align-items:center;gap:var(--space-xs)}
 h1{font-size:var(--text-xl);white-space:nowrap;flex:none;display:flex;flex-direction:column;gap:var(--space-3xs);line-height:1}
 h1 small{font-size:var(--text-xs);font-weight:500;letter-spacing:0;color:var(--color-muted)}
-.upd{font-size:var(--text-xs);color:var(--color-muted);text-align:right;max-width:28ch}
+.upd{font-size:var(--text-xs);color:var(--color-muted);text-align:right;max-width:34ch}
+.btnAct{font:inherit;font-size:var(--text-xs);padding:2px 10px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;cursor:pointer;margin-left:4px}.btnAct[disabled]{opacity:.5;cursor:default}
 nav{display:flex;gap:var(--space-2xs);overflow-x:auto;padding:var(--space-sm) 0;scrollbar-width:none}
 nav::-webkit-scrollbar{display:none}
 nav button{flex:none;display:flex;align-items:center;gap:var(--space-xs);min-height:40px;border:0;background:none;font:500 var(--text-sm)/1 var(--font-body);color:var(--color-muted);padding:0 var(--space-sm);border-radius:var(--radius-ctl);cursor:pointer;transition:background-color var(--dur-micro) var(--ease-out),color var(--dur-micro) var(--ease-out)}
@@ -223,7 +224,7 @@ button:disabled{cursor:not-allowed}
 <header><div class="wrap">
   <div class="top">
     <h1>Buscaflor <small>Cuadro de mando</small></h1>
-    <span class="upd" id="upd">Cargando…</span>
+    <span class="upd"><span id="upd">Cargando…</span> <button type="button" id="btnAct" class="btnAct">Actualizar</button> <span id="actEst"></span></span>
   </div>
   <nav role="tablist">
     <button role="tab" data-s="resumen" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg><span>Resumen</span></button>
@@ -811,6 +812,24 @@ oir('buscaflor/cobros/envios','cobEnv');
 oir('buscaflor/peticiones/cobros','petCobros');
 if(!D.contactos) oir('buscaflor/contactos','contactos', function(v){ var o={}; if(Array.isArray(v)) v.forEach(function(x,i){ if(x) o[i]=x; }); else if(v) o=v; return o; });
 oir('buscaflor/ventasAmbarx','ventasAmbarx', function(v){return v||{};});
+// 10-12-2026 (Javier): al abrir el cuadro de mando se pide a AmbarX lo de hoy (ventas, reparto y stock) si tiene más de 15 min,
+// y el botón «Actualizar» lo pide siempre. El robot lo atiende en 1-2 minutos y la pantalla se refresca sola.
+function locISO(d){ d=d||new Date(); var p=function(n){return String(n).padStart(2,'0');}; return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds()); }
+var actPedido=null;
+function pedirActualizar(){ var t=locISO(), hoy=t.slice(0,10), por='cuadro de mando'; actPedido=t;
+  var b=document.getElementById('btnAct'); if(b){ b.disabled=true; }
+  document.getElementById('actEst').textContent='Pidiendo a AmbarX…';
+  db.ref('buscaflor/peticiones/ventas').set({estado:'pedido', pedido:t, por:por});
+  db.ref('buscaflor/peticiones/reparto').set({estado:'pedido', pedido:t, fecha:hoy, por:por});
+  db.ref('buscaflor/peticiones/stock').set({estado:'pedido', pedido:t, por:por});
+  setTimeout(function(){ if(b) b.disabled=false; }, 60000); }
+db.ref('buscaflor/peticiones/ventas').on('value', function(s){ var v=s.val()||{}, e=document.getElementById('actEst'); if(!e||!actPedido) return;
+  if(v.estado==='hecho'&&String(v.atendido||'')>=actPedido){ e.textContent='Actualizado '+String(v.hecho||'').slice(11,16); var b=document.getElementById('btnAct'); if(b) b.disabled=false; }
+  else if(v.estado==='error') e.textContent='AmbarX no ha respondido: '+(v.error||''); else e.textContent='AmbarX está leyendo…'; });
+document.getElementById('btnAct').onclick=pedirActualizar;
+var autoAct=false; setTimeout(function chk(){ if(autoAct) return; var va=D.ventasAmbarx; if(!va){ setTimeout(chk,1500); return; } autoAct=true;
+  var h=new Date(), m=h.getHours()*60+h.getMinutes(), u=va.actualizado? new Date(va.actualizado).getTime():0;
+  if(h.getDay()!==0 && m>=7*60 && m<=21*60+30 && Date.now()-u>15*60000) pedirActualizar(); }, 2500);
 oir('buscaflor/clientes/items','clientes', function(v){return v||{};});
 oir('buscaflor/articulos/items','articulos', function(v){return v||{};});
 oir('buscaflor/peticiones/agenteStock','agente');
