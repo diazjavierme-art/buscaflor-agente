@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.44
+// @version      0.9.45
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.44';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.45';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -242,7 +242,7 @@
   // El primer día del mes rehace también el mes anterior, salvo que esté cerrado (buscaflor/ventasAmbarx/meses/<AAAA-MM>/cerrado).
   const RUTA_VEN = 'buscaflor/ventasAmbarx';
   const RUTA_PET_VEN = 'buscaflor/peticiones/ventas';   // {pedido, desde, hasta, estado, hecho, error}
-  const VENTAS_HORAS = [15 * 60, 21 * 60];
+  const VENTAS_HORAS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(x => x * 60);   // 10-12-2026 (Javier): cada hora de 9:00 a 21:00 (antes solo 15:00 y 21:00); tarda unos 30 s
   const claveFb = t => limpioV(t).replace(/[.#$\/\[\]]/g, '-') || '?';
   const limpioV = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const numV = t => { const n = parseFloat(String(t).replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
@@ -1374,7 +1374,7 @@
         if (pv && pv.pedido && pv.estado === 'pedido' && (!pv.atendido || pv.pedido > pv.atendido)) { await subirVentas(pv.pedido, pv.desde, pv.hasta); return; }
         if (h.getDay() !== 0) for (const hv of VENTAS_HORAS) {
           const marca = 'bf_ventas_' + hoyR + '_' + hv;
-          if (min >= hv && min < hv + 120 && localStorage.getItem(marca) !== 'ok') {
+          if (min >= hv && min < hv + 60 && localStorage.getItem(marca) !== 'ok') {
             const n = +(localStorage.getItem(marca + '_n') || 0); if (n >= 3) break;   // como mucho 3 intentos por pasada
             localStorage.setItem(marca + '_n', String(n + 1));
             if (await subirVentas(null)) localStorage.setItem(marca, 'ok');

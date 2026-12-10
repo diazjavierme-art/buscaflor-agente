@@ -641,7 +641,7 @@ function pintar(){
   try{ pintarFincas(); }catch(e){ console.error(e); }
   try{ pintarEquipo(); }catch(e){ console.error(e); }
   var dash=D.dash||{};
-  var _ua=[dash.actualizado, dash.acumuladoDiario&&dash.acumuladoDiario.actualizado].filter(Boolean).sort().pop(); document.getElementById('upd').textContent = 'Cifras financieras actualizadas el '+(_ua?_ua.slice(0,10).split('-').reverse().join('/')+(_ua.length>15?' '+_ua.slice(11,16):''):'—')+' · operativa en vivo';
+  var _ua=[dash.actualizado, dash.acumuladoDiario&&dash.acumuladoDiario.actualizado, (D.ventasAmbarx||{}).actualizado].filter(Boolean).sort().pop();   // 10-12-2026: también la última lectura de ventas de AmbarX document.getElementById('upd').textContent = 'Ventas de AmbarX leídas el '+(_ua?_ua.slice(0,10).split('-').reverse().join('/')+(_ua.length>15?' '+_ua.slice(11,16):''):'—')+' · operativa en vivo';
 
   /* HOY */
   var st=D.stock||{}, items=st.items||{}, refs=Object.keys(items).length, uds=Object.values(items).reduce(function(s,x){return s+(+x.q||0);},0);
@@ -654,7 +654,8 @@ function pintar(){
   Object.keys(D.etiq||{}).forEach(function(k){ var d=D.etiq[k], f=String(d.abierto||'').slice(0,10), n=arr(d.cajas).length; if(f>=hace7) cajas7+=n; if(f===hoy) cajasHoy+=n; });
   var repDias=Object.keys(D.reparto||{}).sort(), ventaDia={}, cliVenta={}, docsN=0, repDesde=null, repHasta=null;
   repDias.forEach(function(f){ var docs=(D.reparto[f]||{}).docs||{}; var tot=0;
-    Object.values(docs).forEach(function(doc){ docsN++; var t=arr(doc.lineas).reduce(function(s,l){ return s+(l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100)); },0); tot+=t;
+    Object.values(docs).forEach(function(doc){ if(/^Albaranes/i.test(doc.origen||'')) return;   // 10-12-2026: la factura que agrupa albaranes ya entregados no es venta nueva (se contaba dos veces)
+      docsN++; var t=arr(doc.lineas).reduce(function(s,l){ return s+(l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100)); },0); tot+=t;
       if(f>=hace30){ var k=doc.cliente||doc.cliCod||'?'; cliVenta[k]=(cliVenta[k]||0)+t; repDesde=repDesde&&repDesde<f?repDesde:f; repHasta=repHasta&&repHasta>f?repHasta:f; } });
     ventaDia[f]=tot; });
   var vHoy=ventaDia[hoy]||0, v7=repDias.filter(function(f){return f>=hace7;}).reduce(function(s,f){return s+ventaDia[f];},0);
