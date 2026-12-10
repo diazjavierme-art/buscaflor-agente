@@ -25,7 +25,9 @@ const GASTOS = {
   HOJA: 'Registro Proveedores',
   DIA: 10,                        // día del mes
   HORA: 8,
-  MAX_MS: 5 * 60 * 1000,
+  MAX_MS: 4.5 * 60 * 1000,         // Apps Script corta a los 6 min; se deja margen para guardar el Excel
+  MAX_INTENTOS: 3,                 // un archivo que no se puede leer 3 veces deja de reintentarse (pasa a "NO LEÍDA")
+  MAX_TANDAS: 10,                  // si se acaba el tiempo, sigue solo en otra tanda (como mucho 10 seguidas)
   N_COLS: 13,                      // A (Nº Factura) … M (Forma de Pago)
   CIF_PROPIO: 'B91821579',
   CATEGORIAS: ['🌸 Flores / Producto', '⛽ Combustible', '⚖️ Asesoría / Gestoría', '🚚 Transporte / Mensajería',
@@ -46,14 +48,34 @@ function setupGastos() {
   Logger.log('Listo: el día ' + GASTOS.DIA + ' de cada mes a las ' + GASTOS.HORA + ':00. Facturas guardadas desde: ' + p.getProperty('GASTOS_DESDE'));
 }
 
-function gastosMensual() { gastosProcesar_(); }
-function gastosManual() { gastosProcesar_(); }
+function gastosMensual() { gProps_().deleteProperty('GASTOS_TANDA'); gastosProcesar_(); }
+function gastosManual() { gProps_().deleteProperty('GASTOS_TANDA'); gastosProcesar_(); }
+
+// Tanda siguiente, programada sola cuando se acaba el tiempo (no hace falta ejecutar nada a mano)
+function gastosContinuar() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'gastosContinuar')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  gastosProcesar_();
+}
+
+function gProps_() { return PropertiesService.getScriptProperties(); }
+
+function gProgramarTanda_() {
+  const p = gProps_();
+  const n = Number(p.getProperty('GASTOS_TANDA') || 1);
+  if (n >= GASTOS.MAX_TANDAS) return false;
+  p.setProperty('GASTOS_TANDA', String(n + 1));
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'gastosContinuar')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('gastosContinuar').timeBased().after(60 * 1000).create();
+  return n + 1;
+}
 
 // ─────────────────────────── PROCESO ───────────────────────────
 
 function gastosProcesar_() {
   const t0 = Date.now();
-  const r = { anadidas: [], saltadas: [], noAnadidas: [], dudas: [], errores: [], excelUrl: '' };
+  const r = { anadidas: [], saltadas: [], noAnadidas: [], dudas: [], errores: [], excelUrl: '', sigue: 0, tanda: Number(gProps_().getProperty('GASTOS_TANDA') || 1) };
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) return;
   try {
@@ -82,9 +104,26 @@ function gastosProcesar_() {
         const filas = [], revisar = [];
 
         for (const c of porAño[año]) {
-          if (Date.now() - t0 > GASTOS.MAX_MS) { r.errores.push('Tiempo agotado: quedan facturas sin leer. Vuelve a ejecutar gastosManual().'); break; }
+          if (Date.now() - t0 > GASTOS.MAX_MS) {
+            const quedan = porAño[año].length - porAño[año].indexOf(c);
+            const sig = gProgramarTanda_();
+            if (sig) { r.sigue = quedan; r.saltadas.push('Quedan ' + quedan + ' archivos: siguen solos en la tanda ' + sig + ' dentro de un minuto.'); }
+            else r.errores.push('Tiempo agotado tras ' + GASTOS.MAX_TANDAS + ' tandas: quedan ' + quedan + ' archivos. Ejecuta gastosManual().');
+            break;
+          }
           const d = gLeer_(c.file);
-          if (!d) { gMarcar_(c.file, 'ERROR', ''); r.dudas.push(c.file.getName() + ': no se ha podido leer (se reintentará).'); continue; }
+          if (!d) {
+            const intento = (c.errores || 0) + 1;
+            const motivo = iaUltimoError_ ? ' [' + iaUltimoError_ + ']' : '';
+            if (intento >= GASTOS.MAX_INTENTOS) {
+              gMarcar_(c.file, 'NO LEÍDA', '');
+              r.dudas.push(c.file.getName() + ': no se ha podido leer tras ' + intento + ' intentos, ya no se reintenta. Revísala a mano' + motivo + '.');
+            } else {
+              gMarcar_(c.file, 'ERROR', '');
+              r.dudas.push(c.file.getName() + ': no se ha podido leer (intento ' + intento + ' de ' + GASTOS.MAX_INTENTOS + ')' + motivo + '.');
+            }
+            continue;
+          }
 
           const motivo = gMotivoNoAnadir_(d);
           if (motivo) { gMarcar_(c.file, motivo, d.numero || ''); r.noAnadidas.push(c.file.getName() + ' — ' + motivo); continue; }
@@ -138,15 +177,17 @@ function gCandidatos_(desde, control) {
         const fs = mes.getFiles();
         while (fs.hasNext()) {
           const f = fs.next();
-          if (control[f.getId()] && control[f.getId()] !== 'ERROR') continue;
+          const est = control[f.getId()];
+          if (est && est !== 'ERROR') continue;
           if (f.getDateCreated() < desde) continue;
           if (!/application\/pdf|image\/(jpeg|png)/.test(f.getMimeType())) continue;
-          out.push({ file: f, año: año });
+          out.push({ file: f, año: año, errores: control._errores[f.getId()] || 0 });
         }
       }
     });
   });
-  return out.sort((a, b) => a.file.getDateCreated() - b.file.getDateCreated());
+  // Primero las que nunca han fallado; las que ya fallaron, al final (si no, se comen el tiempo de cada tanda)
+  return out.sort((a, b) => (a.errores - b.errores) || (a.file.getDateCreated() - b.file.getDateCreated()));
 }
 
 // ─────────────────────────── LECTURA ───────────────────────────
@@ -164,7 +205,8 @@ function gLeer_(file) {
     'En un ABONO los importes van en negativo. TICKET = ticket simplificado sin datos del cliente. ' +
     'emisor_es_buscaflor = true si la factura la EMITE Rosas de Buscaflor (es una venta).';
   const mime = file.getMimeType();
-  const d = iaJson_(prompt, file.getBlob(), mime === 'application/pdf' ? 'application/pdf' : mime, 800);
+  const d = iaJson_(prompt, file.getBlob(), mime === 'application/pdf' ? 'application/pdf' : mime, 1500);
+  if (d && !d.tipo && !iaUltimoError_) iaUltimoError_ = 'la IA no dijo qué tipo de documento es';
   if (!d || !d.tipo) return null;
   d.tipo = String(d.tipo).toUpperCase();
   return d;
@@ -290,8 +332,13 @@ function gHojaControl_() {
   return sh;
 }
 function gCargarControl_() {
-  const sh = gHojaControl_(), out = {};
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(r => { if (r[0]) out[r[0]] = String(r[2]); });
+  const sh = gHojaControl_(), out = {}, errores = {};
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(r => {
+    if (!r[0]) return;
+    out[r[0]] = String(r[2]);
+    if (String(r[2]) === 'ERROR') errores[r[0]] = (errores[r[0]] || 0) + 1;
+  });
+  Object.defineProperty(out, '_errores', { value: errores, enumerable: false });
   return out;
 }
 function gMarcar_(file, estado, numero) {
@@ -314,7 +361,9 @@ function gResumen_(r) {
         '</td><td align="right" ' + td + '>' + gEur_(f[11]) + '</td></tr>').join('') +
       '<tr><td colspan="4" ' + td + '><b>Total</b></td><td align="right" ' + td + '><b>' + gEur_(iva) + '</b></td><td align="right" ' + td + '><b>' + gEur_(tot) + '</b></td></tr></table>'
     : '<p>No se ha añadido ninguna factura.</p>';
-  const asunto = '[Gastos] ' + (r.errores.length ? 'ERROR · ' : '') + r.anadidas.length + ' facturas añadidas' +
+  if (!r.sigue) gProps_().deleteProperty('GASTOS_TANDA');
+  const asunto = '[Gastos] ' + (r.errores.length ? 'ERROR · ' : '') + (r.tanda > 1 ? 'tanda ' + r.tanda + ' · ' : '') +
+    (r.sigue ? 'sigue (' + r.sigue + ' pendientes) · ' : '') + r.anadidas.length + ' facturas añadidas' +
     (r.anadidas.length ? ' · ' + gEur_(tot) : '') + (r.dudas.length ? ' · ' + r.dudas.length + ' dudas' : '');
   MailApp.sendEmail({
     to: CONFIG.ALERT_EMAIL, subject: asunto,
