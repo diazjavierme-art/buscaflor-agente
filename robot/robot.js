@@ -354,6 +354,7 @@ async function grabarVerdnatura(browser) {
               const codigo = String(max + 1), desc = sinAcentos(l.nombre + (medida ? ' ' + medida + 'CM' : '')).replace(/[.#$\/\[\]]/g, '-').slice(0, 60);
               await crearArticulo(page, codigo, desc);
               cat[codigo] = { codigo, descripcion: desc };
+              await fb('PATCH', 'buscaflor/articulos/items/' + codigo, { codigo, descripcion: desc, origen: 'verdnatura robot ' + ahoraLocal().slice(0, 10) }).catch(() => {});   // 10-12-2026: que no se vuelva a usar el código
               e = { codigo, factor: 1, desc, origen: 'nuevo' }; nuevos.push(codigo + ' ' + desc);
               log('Verdnatura: artículo nuevo ' + codigo + ' ' + desc);
             }
@@ -393,6 +394,7 @@ async function grabarVuelos(browser) {
   const pend = (await fb('GET', 'buscaflor/importacionesPendientes').catch(() => null)) || {};
   const lista = Object.values(pend).filter(p => p && p.b64 && (p.estado === 'listo' || (p.estado === 'error' && (p.intentos || 0) < 3)));
   if (!lista.length) return;
+  log('Vuelos: ' + lista.length + ' pendiente(s) de grabar: ' + lista.map(p => p.guia).join(', '));
   vuOcupado = true;
   const hoy = ahoraLocal().slice(0, 10);
   let page = null;
@@ -741,6 +743,34 @@ async function altaArticulosPedidos(browser) {
   } finally { if (page) await page.close().catch(() => {}); }
 }
 
+// Revisión de albaranes de compra de Verdnatura (10-12-2026, Javier): vuelca la lista de compras y el detalle de unos
+// albaranes a buscaflor/revision/compras para comprobarlos desde el chat. Solo lee; no guarda nada en AmbarX.
+async function revisarComprasMirar(browser) {
+  const pet = await fb('GET', 'buscaflor/peticiones/revisarCompras').catch(() => null);
+  if (!pet || pet.estado !== 'pedida') return;
+  await fb('PATCH', 'buscaflor/peticiones/revisarCompras', { estado: 'enCurso', empezado: ahoraLocal() }).catch(() => {});
+  const celdas = new Function(HONDO + "return hondo(document,'vaadin-grid-cell-content').map(c=>(c.textContent||'').trim()).slice(0,1500);");
+  const texto = () => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 6000);
+  const campos = new Function(HONDO + "return hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-number-field,vaadin-combo-box,vaadin-date-picker,vaadin-select').filter(vis).map(c=>(c.label||c.getAttribute('aria-label')||'')+'='+(typeof c.value==='object'?'':String(c.value==null?'':c.value).slice(0,80)));");
+  let page = null; const res = { hora: ahoraLocal(), rutas: {}, docs: {} };
+  try {
+    page = await browser.newPage();
+    await abrirAmbarx(page, 'revisión de compras');
+    for (const r of (pet.rutas || ['compras/albaranes'])) {
+      await irAmbarx(page, r); await espera(6000);
+      res.rutas[r.replace(/[.#$\/\[\]]/g, '-')] = { url: page.url(), celdas: await page.evaluate(celdas).catch(() => []), texto: await page.evaluate(texto).catch(() => '') };
+    }
+    for (const d of (pet.docs || [])) {
+      await irAmbarx(page, (pet.base || 'compras/albaranes') + '/editar/' + encodeURIComponent(d)); await espera(6000);
+      res.docs[d.replace(/[.#$\/\[\]]/g, '-')] = { url: page.url(), campos: await page.evaluate(campos).catch(() => []), celdas: await page.evaluate(celdas).catch(() => []), texto: await page.evaluate(texto).catch(() => '') };
+    }
+    await fb('PUT', 'buscaflor/revision/compras', res);
+    await fb('PATCH', 'buscaflor/peticiones/revisarCompras', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {});
+    log('Revisión de compras: hecha');
+  } catch (e) { log('Revisión de compras: error', e.message); await fb('PATCH', 'buscaflor/peticiones/revisarCompras', { estado: 'error', error: e.message }).catch(() => {}); }
+  finally { if (page) await page.close().catch(() => {}); }
+}
+
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -799,6 +829,14 @@ async function sesion() {
   let primera = true, vueltas = 0;
   while (browser.isConnected()) {
     await espera(primera ? 8000 : 30000); primera = false; ultimaVuelta = Date.now();
+    // Pausa pedida (buscaflor/peticiones/robotPausa {hasta:'AAAA-MM-DDTHH:MM'}): deja AmbarX en paz hasta esa hora
+    { const pz = await fb('GET', 'buscaflor/peticiones/robotPausa').catch(() => null);
+      if (pz && pz.hasta && ahoraLocal() < pz.hasta) {
+        if (page.url() !== 'about:blank') { log('Robot en pausa hasta ' + pz.hasta + (pz.motivo ? ' (' + pz.motivo + ')' : '')); await page.goto('about:blank').catch(() => {}); }
+        fb('PUT', 'buscaflor/peticiones/robot', { visto: ahoraLocal(), version, equipo: require('os').hostname(), pausaHasta: pz.hasta }).catch(() => {});
+        continue;
+      }
+      if (page.url() === 'about:blank') { log('Fin de la pausa: vuelvo a AmbarX'); await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); continue; } }
     if (++vueltas % 20 === 0) log('Sigo en marcha (' + page.url().slice(0, 80) + ')');
     try {
       await Promise.race([vuelta(), espera(180000).then(() => { throw new Error('una vuelta tarda más de 3 min'); })]);
@@ -819,8 +857,11 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
       if (!VISIBLE && !cobOcupado) await probarFormatoEmail(browser).catch(e => log('Prueba formato:', e.message));
-      if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
+      // 10-12-2026: los vuelos ANTES de lanzar cobros. vigilarCobros pone cobOcupado=true al instante (no se espera), así que
+      // con el orden anterior grabarVuelos no llegaba a ejecutarse nunca.
       if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
+      if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
+      if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
         if (await bajarScript()) { log('Hay versión nueva del script (' + version + '): reiniciando'); await browser.close().catch(() => {}); return; }
