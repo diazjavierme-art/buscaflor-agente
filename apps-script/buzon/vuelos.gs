@@ -33,6 +33,9 @@ const VUELOS = {
   CAJAS_PALET: { ECU: 22, COL: 32 },
   SEMANAS: 3,
   MAX_LECTURAS_POR_PASADA: 6,
+  // Un PDF que no se puede leer se reintenta como mucho 3 veces (la última con el modelo de facturas) y después se deja
+  // (Javier, 10-12-2026: no tiene sentido gastar una lectura cada hora en el mismo archivo). Avisa una vez por correo.
+  MAX_INTENTOS_DOC: 3,
   MAX_BYTES_PDF: 25 * 1024 * 1024,
   AVISO_PRECIO: 0.15,
   // Precios de venta del inventario (Javier, 25-11-2026): precio para ganar ese margen SOBRE LA VENTA = coste ÷ (1 − margen)
@@ -131,11 +134,22 @@ function revisarVuelos() {
           }
           lecturas++;
           const kgG = Object.keys(docs).map(id => docs[id]).filter(d => d.awb === awb && d.tipo === 'GUIA').map(d => Number(d.data.kg) || 0)[0] || 0;
-          const r = leerDocumentoVuelo_(f, tipo, kgG, textoExcel);
+          const intento = ((docs._errores || {})[f.getId()] || 0) + 1;
+          const ultimo = intento >= VUELOS.MAX_INTENTOS_DOC;
+          const r = leerDocumentoVuelo_(f, tipo, kgG, textoExcel, ultimo ? VUELOS.MODELO_FACTURAS : '');
           if (r && esPreAlert_(f.getName())) r._tipo = 'PREALERT';   // aviso previo del transitario: no es la Master
           docs[f.getId()] = { awb: awb, tipo: r ? r._tipo : 'ERROR', data: r || {}, nombre: f.getName() };
           guardarDoc_(f, awb, docs[f.getId()]);
-          crearAccesoPago_(f, docs[f.getId()]);
+          if (r) crearAccesoPago_(f, docs[f.getId()]);
+          else if (ultimo) {
+            docs[f.getId()] = { awb: awb, tipo: 'NO LEIDO', data: {}, nombre: f.getName() };
+            try {
+              MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Vuelos] AWB ' + awb + ': no puedo leer ' + f.getName(),
+                'Lo he intentado ' + intento + ' veces y ya no lo reintento' + (iaUltimoError_ ? ' (' + iaUltimoError_ + ')' : '') + '.\n\n' +
+                'Archivo: ' + f.getUrl() + '\n\nSi es la Master o la guía, el inventario de este vuelo no saldrá hasta que se lea. ' +
+                'Puedes dejar en la misma carpeta una copia más limpia (por ejemplo, solo la página que importa): se lee como archivo nuevo.');
+            } catch (e) { Logger.log('Aviso doc no leído: ' + e); }
+          }
         }
       }
       try { reubicarPorHawb_(docs, vuelosRecientes); } catch (e) { Logger.log('Reubicar por HAWB: ' + e); }
@@ -170,7 +184,7 @@ function completarKgMaster_(r, blob) {
   if (Number(p.total_kg) > 0 && !(Number(r.kg) > 0)) r.kg = Number(p.total_kg);
 }
 
-function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
+function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel, modeloDoc) {
   const blob = textoExcel ? null : file.getBlob();
   if (tipo === 'DOC') {
     const r = iaJson_(
@@ -195,7 +209,7 @@ function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
       '(finca = nombre del EMBARCADOR, piezas = total de piezas del embarcador, kg = su PESO REAL total en kg, sumando todas sus líneas ' +
       'o usando su fila de total; NO uses el peso volumen ni las medidas de la caja en cm). La suma de kg debe dar el peso total del recibo. ' +
       'OTRO = cualquier otro documento.',
-      blob, 'application/pdf', 3000);
+      blob, 'application/pdf', 3000, modeloDoc || undefined);
     if (!r) return null;
     r._tipo = ['MASTER', 'FLETE', 'GUIA', 'PESOS'].indexOf(r.tipo_doc) >= 0 ? r.tipo_doc : 'DOC';
     if (r._tipo === 'MASTER' && blob) completarKgMaster_(r, blob);
@@ -2118,9 +2132,9 @@ function guardarPrecios_(p) {
   if (vals.length) sh.getRange(2, 1, vals.length, 3).setValues(vals);
 }
 function cargarDocs_() {
-  const sh = hojaDocs_(), out = {};
+  const sh = hojaDocs_(), out = {}, errores = {};
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(r => {
-    if (!r[0] || r[2] === 'ERROR') return;          // los errores se reintentan en la siguiente pasada
+    if (r[0] && r[2] === 'ERROR') { errores[r[0]] = (errores[r[0]] || 0) + 1; return; }   // los errores se reintentan… hasta el tope
     let data = {}; try { data = JSON.parse(r[4]); } catch (e) {}
     const tipo = (r[2] !== 'ERROR' && esPreAlert_(r[3])) ? 'PREALERT' : r[2];
     // La IA a veces pone como finca al CLIENTE (Rosas de Buscaflor): se usa el proveedor del nombre del archivo
@@ -2135,6 +2149,12 @@ function cargarDocs_() {
     }
     out[r[0]] = { awb: r[1], tipo: tipo, data: data, nombre: String(r[3] || '') };
   });
+  // Archivos que han fallado ya MAX_INTENTOS_DOC veces y nunca se han leído bien: no se vuelven a intentar
+  sh.getLastRow() > 1 && sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(r => {
+    if (r[0] && !out[r[0]] && (errores[r[0]] || 0) >= VUELOS.MAX_INTENTOS_DOC)
+      out[r[0]] = { awb: r[1], tipo: 'NO LEIDO', data: {}, nombre: String(r[3] || '') };
+  });
+  Object.defineProperty(out, '_errores', { value: errores, enumerable: false });
   return out;
 }
 function guardarDoc_(file, awb, d) {
