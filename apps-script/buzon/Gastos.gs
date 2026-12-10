@@ -58,6 +58,20 @@ function gastosContinuar() {
   gastosProcesar_();
 }
 
+// Lanzar el proceso desde fuera (10-12-2026): buscaflor/peticiones/gastos = {estado:'pedido'}. Lo mira procesarBuzon
+// cada 10 min y programa gastosManual en un disparador aparte (dentro de un minuto), para no chocar con su bloqueo.
+const G_PET = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app/buscaflor/peticiones/gastos';
+function gastosMirarPeticion_() {
+  const r = UrlFetchApp.fetch(G_PET + '.json' + fbAuth_(), { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return;
+  const p = JSON.parse(r.getContentText() || 'null');
+  if (!p || p.estado !== 'pedido') return;
+  UrlFetchApp.fetch(G_PET + '.json' + fbAuth_(), { method: 'patch', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ estado: 'lanzado', lanzado: new Date().toISOString() }) });
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'gastosManual').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('gastosManual').timeBased().after(60 * 1000).create();
+}
+
 function gProps_() { return PropertiesService.getScriptProperties(); }
 
 function gProgramarTanda_() {
