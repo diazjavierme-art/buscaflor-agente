@@ -228,7 +228,6 @@ button:disabled{cursor:not-allowed}
   </div>
   <nav role="tablist">
     <button role="tab" data-s="resumen" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg><span>Resumen</span></button>
-    <button role="tab" data-s="hoy" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Hoy</span></button>
     <button role="tab" data-s="anio" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span>2026</span></button>
     <button role="tab" data-s="ratios" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg><span>Ratios</span></button>
     <button role="tab" data-s="hist" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Histórico</span></button>
@@ -252,6 +251,9 @@ button:disabled{cursor:not-allowed}
       <div class="pernav"><button id="perAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="perEtq"></span><button id="perSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
     <div class="tiles" id="rTiles"></div>
+    <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas, stock y vuelos (10-12-2026: antes pestaña «Hoy»).</div></div>
+    <div class="tiles" id="tOper"></div>
+    <div class="card"><h3>Vuelos recientes</h3><div class="sub">FOB de las facturas de fincas y estado en AmbarX.</div><div class="scroll" id="tVuelos"></div></div>
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
@@ -262,16 +264,6 @@ button:disabled{cursor:not-allowed}
     </div>
     <div class="ejec"><h3>Resumen ejecutivo</h3><ul id="rTexto"></ul></div>
     <div class="nota" id="rNota"></div>
-  </section>
-
-  <!-- HOY: operativa en vivo -->
-  <section id="s-hoy">
-    <div><h2>Operativa</h2><div class="sub">En vivo desde la app de pedidos, el reparto, las etiquetas y AmbarX.</div></div>
-    <div class="tiles" id="tOper"></div>
-    <div class="grid2">
-      <div class="card"><h3>Ventas del reparto por día</h3><div class="sub">Albaranes y facturas del día que sube el script de AmbarX (sin IVA).</div><div class="chart" id="cReparto"></div></div>
-      <div class="card"><h3>Vuelos recientes</h3><div class="sub">FOB de las facturas de fincas y estado en AmbarX.</div><div class="scroll" id="tVuelos"></div></div>
-    </div>
   </section>
 
   <!-- AÑO EN CURSO -->
@@ -665,14 +657,13 @@ function pintar(){
   var semUlt = vs.length? vs[0].semana : null, vSem=vs.filter(function(v){return v.semana===semUlt;});
   var fobSem=vSem.reduce(function(s,v){ return s+arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0); },0), cajasSem=vSem.reduce(function(s,v){return s+(+v.cajas||0);},0);
   document.getElementById('tOper').innerHTML =
-    tile('Venta reparto hoy', eur(vHoy), 'Últimos 7 días: '+eur(v7)) +
     tile('Pedidos abiertos', num(abiertos.length), num(peds.length)+' pedidos en la app') +
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
     tile('Vuelos '+(semUlt||''), num(vSem.length), num(cajasSem)+' cajas · FOB '+num(fobSem)+' $'+(cajasSem?' · '+num(fobSem/cajasSem,1)+' $/caja':'')) +
     tile('Vuelos con algo pendiente', num(conAviso.length), conAviso.slice(0,3).map(function(v){return v.guia.slice(-4);}).join(', '), conAviso.length?chip('warn','revisar'):chip('ok','todo en orden'));
-  barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
+  if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
       var inv=(v.inventario||{}).estado||'—', am=v.ambarx||'pendiente';
