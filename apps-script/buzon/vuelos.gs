@@ -1554,7 +1554,7 @@ function crearAccesoPago_(file, doc, destino) {
     // primera noticia del vuelo: la guía
     const sc = DriveApp.createShortcut(file.getId());
     sc.moveTo(destino === 'Pagadas' ? pag : pend);
-    sc.setName(fecha + marca + (fact && fact.numero ? ' · Fra ' + fact.numero + ' · ' + usd(fact.total) : ' · ' + usd(flete)));
+    sc.setName(fecha + marca + (fact && fact.numero ? ' · Fra ' + fact.numero + ' · ' + usd(fact.total) : (flete > 0 ? ' · ' + usd(flete) : '')));
     return;
   }
 
@@ -1576,8 +1576,12 @@ const CARGUERAS_GUIA = ['Kuehne+Nagel', 'Saftec', 'Logike'];
 /** ¿Es la guía aérea de una carguera? (K+N "AWB_…", Saftec "…_awb.pdf", Logike "… AWB 075-… ROSAS DE BUSCAFLOR") */
 function esGuiaTransitario_(doc, nom, tr) {
   const d = doc.data || {}, n = String(nom || '');
-  if (CARGUERAS_GUIA.indexOf(tr) < 0 || !(Number(d.flete_usd) > 0) || /DOCAWB/i.test(n)) return false;
+  if (CARGUERAS_GUIA.indexOf(tr) < 0 || /DOCAWB/i.test(n) || esPreAlert_(n)) return false;
   if (FACTURA_TRANSITARIO_RX.test(n)) return false;
+  // Guía sin importe leído (la de Logike no trae el flete): vale si el archivo es de la propia carguera
+  // ("AAAA-MM-DD_Logike_… AWB …"), para no confundirla con la guía hija (HAWB) que manda una finca.
+  const deLaCarguera = new RegExp(tr === 'Kuehne+Nagel' ? 'kuehne|k\\+n|^(\\d{4}-\\d{2}-\\d{2}_)?AWB_' : tr, 'i').test(n);
+  if (!(Number(d.flete_usd) > 0) && !deLaCarguera) return false;
   return (doc.tipo === 'GUIA' && /(^|[_ ])AWB([_ .]|$)/i.test(n)) || (tr === 'Logike' && doc.tipo === 'MASTER' && /AWB\s*0?75/i.test(n));
 }
 // Nombres de factura de las cargueras: K+N "…_CO75_I_SBOT100077343.pdf", Logike "LC-18199"
@@ -1627,13 +1631,13 @@ function reapuntarAcceso_(viejo, idDestino) {
  *  · Facturas sueltas (archivos, no accesos) en Pendientes de pago / Pagadas: van a
  *    "01 Importación / AÑO / _Sin vuelo asignado / <carguera>", desde donde el buzón las lleva a su vuelo.
  *  · No toca estados de cuenta ni las transferencias.
- * Se ejecuta sola en la siguiente pasada del buzón (propiedad CARGUERAS_SOLO_GUIAS_1012); a mano: carguerasSoloGuias().
+ * Se ejecuta sola en la siguiente pasada del buzón (propiedad CARGUERAS_SOLO_GUIAS_1012b); a mano: carguerasSoloGuias().
  */
 function carguerasSoloGuias() { carguerasSoloGuias_(true); }
 function carguerasSoloGuias_(forzar) {
   const props = PropertiesService.getScriptProperties();
-  if (!forzar && props.getProperty('CARGUERAS_SOLO_GUIAS_1012')) return;
-  props.setProperty('CARGUERAS_SOLO_GUIAS_1012', String(Date.now()));
+  if (!forzar && props.getProperty('CARGUERAS_SOLO_GUIAS_1012b')) return;
+  props.setProperty('CARGUERAS_SOLO_GUIAS_1012b', String(Date.now()));
   const docs = cargarDocs_();
   const reapuntados = [], movidas = [], sinGuia = [];
   CARGUERAS_GUIA.forEach(tr => {
