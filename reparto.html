@@ -618,15 +618,15 @@ function pdfRecibi(k){
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text('CIF B91821579',14,21);
   doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.text('RECIBÍ',105,40,{align:'center'});
   doc.setFont('helvetica','normal'); doc.setFontSize(11);
-  var txt=(e.recibe?'D./Dña. '+e.recibe+', en nombre de ':'')+(d.nombreFiscal||d.cliente||'')+(d.nif?' ('+d.nif+')':'')+', declara haber recibido la mercancía correspondiente al documento indicado, en buen estado y conforme.';
+  var txt='Entrega de la mercancía a '+(d.nombreFiscal||d.cliente||'')+(d.nif?' ('+d.nif+')':'')+', correspondiente al documento que se indica.';
   var y=54; doc.splitTextToSize(txt,182).forEach(function(l){ doc.text(l,14,y); y+=6; }); y+=4;
-  [['Documento',tipo+' '+d.num+' de fecha '+String(d.fecha||'').split('-').reverse().join('/')],['Importe',eur(d.total)+' (IVA incluido)'],
+  [['Recibe',e.recibe||''],['Documento',tipo+' '+d.num+' de fecha '+String(d.fecha||'').split('-').reverse().join('/')],['Importe',eur(d.total)+' (IVA incluido)'],
    ['Entrega',h.slice(0,10).split('-').reverse().join('/')+' a las '+h.slice(11,16)+(e.por?' · repartidor: '+e.por:'')],
    ['Lugar',[d.direccion,d.poblacion].filter(Boolean).join(', ')],['Cobro',textoCobro(e.cobro)],['Nota',e.nota||'']].forEach(function(r){
     if(!r[1]) return; doc.setFont('helvetica','bold'); doc.text(r[0],14,y); doc.setFont('helvetica','normal');
     doc.splitTextToSize(String(r[1]),150).forEach(function(l,i){ doc.text(l,46,y+i*6); y+=i?6:0; }); y+=7; });
   if(e.firma){ try{ doc.text('Firma:',14,y+4); doc.addImage(e.firma,/png/.test(e.firma.slice(0,30))?'PNG':'JPEG',14,y+6,70,22); }catch(err){} }
-  doc.setFontSize(8); doc.text('Recibí de entrega. El '+tipo.toLowerCase()+' se ha enviado por email aparte desde nuestro sistema de gestión.',14,285);
+  doc.setFontSize(8); doc.text((tipo==='Factura'?'La factura':'El albarán')+' se ha enviado por email aparte desde nuestro sistema de gestión.',14,285);
   compartirPdf(doc,'Recibi_'+String(d.num||k).replace('-','')+'.pdf','Recibí '+tipo.toLowerCase()+' '+(d.num||k));
 }
 function pdfEntrega(k){

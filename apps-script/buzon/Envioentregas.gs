@@ -178,15 +178,15 @@ function ee_pdfRecibi(d, e, k) {
     'h2{font-size:16pt;text-align:center;margin:28px 0 18px}.peq{font-size:9pt}table{border-collapse:collapse;margin:14px 0}td{padding:4px 10px 4px 0;vertical-align:top}</style></head><body>' +
     '<h1>Rosas de Buscaflor La Mejor S.L.</h1><div class="peq">CIF B91821579</div>' +
     '<h2>RECIBÍ</h2>' +
-    '<p>' + (e.recibe ? 'D./Dña. <b>' + ee_esc(e.recibe) + '</b>, en nombre de ' : '') + '<b>' + ee_esc(cli) + '</b>' + (d.nif ? ' (' + ee_esc(d.nif) + ')' : '') +
-    ', declara haber recibido la mercancía correspondiente al documento indicado, en buen estado y conforme.</p>' +
+    '<p>Entrega de la mercancía a <b>' + ee_esc(cli) + '</b>' + (d.nif ? ' (' + ee_esc(d.nif) + ')' : '') + ', correspondiente al documento que se indica.</p>' +
     '<table><tr><td>Documento</td><td><b>' + tipo + ' ' + ee_esc(num) + '</b> de fecha ' + ee_esc(fdoc) + '</td></tr>' +
+    (e.recibe ? '<tr><td>Recibe</td><td>' + ee_esc(e.recibe) + '</td></tr>' : '') +
     '<tr><td>Importe</td><td><b>' + ee_eur(d.total || e.total) + '</b> (IVA incluido)</td></tr>' +
     '<tr><td>Entrega</td><td>' + h.slice(0, 10).split('-').reverse().join('/') + ' a las ' + h.slice(11, 16) + (e.por ? ' · repartidor: ' + ee_esc(e.por) : '') + '</td></tr>' +
     (d.direccion || d.poblacion ? '<tr><td>Lugar</td><td>' + ee_esc([d.direccion, d.poblacion].filter(Boolean).join(', ')) + '</td></tr>' : '') +
     '<tr><td>Cobro</td><td>' + cobro + '</td></tr>' + (e.nota ? '<tr><td>Nota</td><td>' + ee_esc(e.nota) + '</td></tr>' : '') + '</table>' +
     (e.firma ? '<p>Firma:<br><img src="' + e.firma + '" style="width:260px;height:auto;border-bottom:1px solid #000"></p>' : '') +
-    '<p class="peq">Recibí de entrega. El ' + tipo.toLowerCase() + ' se ha enviado por email aparte desde nuestro sistema de gestión.</p></body></html>';
+    '<p class="peq">' + (tipo === 'Factura' ? 'La factura' : 'El albarán') + ' se ha enviado por email aparte desde nuestro sistema de gestión.</p></body></html>';
   return Utilities.newBlob(html, 'text/html', 'x.html').getAs('application/pdf').setName('Recibi_' + String(num).replace('-', '') + '.pdf');
 }
 

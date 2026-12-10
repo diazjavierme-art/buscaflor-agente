@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.37
+// @version      0.9.38
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.37';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.38';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -444,6 +444,7 @@
   // marcadas a mano con ambarx.reenviarAmbarx = true. 'yaFirmado' no entra (lo firmó otro y pudo mandarlo).
   const EMAIL_REPARO_DESDE = '2026-11-24T14:40:00';
   const EMAIL_BUZON = true;    // el email con el PDF firmado lo manda el buzón (Gmail), no AmbarX: AmbarX siempre añade su PDF sin firmar (26-11-2026)
+  const OBS_AMBARX = true;     // 10-12-2026: escribir la entrega en la pestaña «Observaciones» del documento
   const RECIBI_BUZON = true;   // 10-12-2026: al cliente solo le llega el recibí (lo manda el buzón); aquí ya no se manda email del firmado
   const FIRMA_MOVIL = false;   // pantalla de firma de AmbarX móvil (desactivada el 26-11-2026)
   const reenvioAmbarx = a => a.firma === 'firmado' && a.firmaAmbarx === 'firmado' && (a.email === 'noConsta' || a.email === 'error') &&
@@ -608,6 +609,26 @@
     return 'ok';
   }
 
+  // Observaciones de la entrega en la pestaña «Observaciones» del documento (Javier, 10-12-2026: hora, quién recibe, repartidor, cobro y nota)
+  async function anotarEnAmbarx(doc, texto) {
+    const W = doc.defaultView;
+    const tab = await hastaQue(() => hondo(doc, 'vaadin-tab').find(t => /^Observaciones$/i.test((t.textContent || '').trim())), 40000);
+    if (!tab) throw new Error('No encuentro la pestaña «Observaciones» del documento');
+    tab.click(); await espera(1200);
+    const ta = await hastaQue(() => hondo(doc, 'vaadin-text-area').find(x => x.getBoundingClientRect().width > 0), 10000);
+    if (!ta) throw new Error('No encuentro el campo de observaciones');
+    const clave = texto.slice(0, 25);
+    if (String(ta.value || '').includes(clave)) return 'yaEstaba';
+    ta.value = (ta.value ? String(ta.value).replace(/\s+$/, '') + '\n' : '') + texto;
+    ta.dispatchEvent(new W.CustomEvent('input', { bubbles: true })); ta.dispatchEvent(new W.CustomEvent('change', { bubbles: true }));
+    await espera(600);
+    const g = hondo(doc, 'vaadin-button').find(b => { const i = b.querySelector('vaadin-icon'); return i && /vaadin:(check|disc)/.test(i.getAttribute('icon') || '') && b.offsetParent !== null && !b.disabled; }) || boton(doc, /^Guardar$/i);
+    if (!g) throw new Error('No encuentro «Guardar» en el documento');
+    g.click(); await espera(2500);
+    if (/error/i.test(hondo(doc, 'vaadin-notification-card').map(n => n.textContent || '').join(' '))) throw new Error('AmbarX ha dado un error al guardar las observaciones');
+    return 'ok';
+  }
+
   // «Enviar por email» del documento, cambiando el PDF sin firmar por el firmado
   // Cierra la ventana «Enviar email» sin enviar (no tiene botón Cancelar, solo la X)
   function cerrarDialogo(doc) { const x = boton(doc, /^Cancelar$|^Cerrar$/); if (x) { x.click(); return; } hondo(doc, 'vaadin-dialog').forEach(d => { if (d.opened) d.opened = false; }); }
@@ -722,14 +743,15 @@
         firma: !!e.firma && !a.firma && (n.firma || 0) < 3,
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
         email: ((a.firma === 'adjunto' && !a.email || reenvioAmbarx(a)) && (n.email || 0) < 3) || (a.email === 'sinConfirmar' && a.cco === true && !a.reintento),
-        pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma)
+        pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma),
+        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
     for (let atras = 0; atras < DIAS_ENTREGAS; atras++) {
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
       const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
-      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf; });
+      const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
       for (const k of Object.keys(en)) { const a = en[k].ambarx || {}; if (a.firma || a.email) yaPasados.add(k); }
     }
@@ -832,6 +854,16 @@
           const pdf = await conMarco(doc => pdfOficial(doc), ruta);
           await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, pdf);
           a.pdf = 'ok'; a.pdfHora = ahoraISO();
+        });
+        p = pasos(Object.assign({}, e, { ambarx: a }));
+        if (p.obs) await paso('obs', async () => {
+          const h = String(e.hora || ''), co = e.cobro || {};
+          const cob = co.forma && co.forma !== 'pendiente' ? co.forma.charAt(0).toUpperCase() + co.forma.slice(1) + ' ' + String((+co.importe || 0).toFixed(2)).replace('.', ',') + ' €' : 'Sin cobrar';
+          const texto = 'Entregado ' + h.slice(8, 10) + '/' + h.slice(5, 7) + '/' + h.slice(0, 4) + ' ' + h.slice(11, 16) + (e.por ? ' por ' + e.por : '') +
+            (e.recibe ? ' · Recibe: ' + e.recibe : '') + ' · Cobro: ' + cob + (e.firma ? ' · Firmado' : ' · Sin firma') + (e.nota ? ' · Nota: ' + e.nota : '');
+          fase = 'Observaciones de ' + num + ' en AmbarX…'; pintar();
+          a.obs = await conMarco(doc => anotarEnAmbarx(doc, texto.slice(0, 500)), ruta);
+          a.obsHora = ahoraISO();
         });
         a.error = Object.values(a.errores).join(' · ') || null;
         await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);
