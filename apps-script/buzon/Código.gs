@@ -2188,7 +2188,10 @@ function iaDisponible_() {
   return !!(p.getProperty('CLAUDE_API_KEY') || p.getProperty('GEMINI_API_KEY'));
 }
 
+let iaUltimoError_ = '';   // motivo del último fallo de lectura (lo enseña el resumen de Gastos)
+
 function iaJson_(prompt, blob, mime, maxTokens, modelo) {
+  iaUltimoError_ = '';
   const p = PropertiesService.getScriptProperties();
   const claude = p.getProperty('CLAUDE_API_KEY');
   const gemini = p.getProperty('GEMINI_API_KEY');
@@ -2198,7 +2201,7 @@ function iaJson_(prompt, blob, mime, maxTokens, modelo) {
       const clean = txt.replace(/```json|```/g, '').trim();
       const a = clean.indexOf('{'), b = clean.lastIndexOf('}');
       return JSON.parse(a >= 0 ? clean.slice(a, b + 1) : clean);
-    } catch (e) { Logger.log('Respuesta IA no válida: ' + String(txt).slice(0, 300)); return null; }
+    } catch (e) { iaUltimoError_ = 'respuesta no válida'; Logger.log('Respuesta IA no válida: ' + String(txt).slice(0, 300)); return null; }
   };
   let r = null;
   // 1) modelo más potente (facturas): más margen de tokens porque "piensa" antes de responder
@@ -2226,9 +2229,16 @@ function llamarClaude_(key, prompt, blob, mime, maxTokens, modelo) {
       payload: JSON.stringify(Object.assign({ model: modelo || CONFIG.CLAUDE_MODEL, max_tokens: maxTokens || 300,
         messages: [{ role: 'user', content: content }] }, /-4-/.test(modelo || CONFIG.CLAUDE_MODEL) ? { temperature: 0 } : {}))
     });
-    if (res.getResponseCode() !== 200) { Logger.log('Claude ' + res.getResponseCode() + ': ' + res.getContentText()); return null; }
-    return JSON.parse(res.getContentText()).content.map(c => c.text || '').join('');
-  } catch (e) { Logger.log('Error Claude: ' + e); return null; }
+    if (res.getResponseCode() !== 200) {
+      Logger.log('Claude ' + res.getResponseCode() + ': ' + res.getContentText());
+      let m = ''; try { m = JSON.parse(res.getContentText()).error.message; } catch (x) { m = res.getContentText(); }
+      iaUltimoError_ = 'Claude ' + res.getResponseCode() + ': ' + String(m).slice(0, 160);
+      return null;
+    }
+    const j = JSON.parse(res.getContentText());
+    if (j.stop_reason === 'max_tokens') iaUltimoError_ = 'respuesta cortada (max_tokens)';
+    return j.content.map(c => c.text || '').join('');
+  } catch (e) { iaUltimoError_ = 'Claude: ' + String(e).slice(0, 160); Logger.log('Error Claude: ' + e); return null; }
 }
 
 function llamarGemini_(key, prompt, blob, mime) {
