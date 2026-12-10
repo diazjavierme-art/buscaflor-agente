@@ -20,6 +20,7 @@
 var EE_DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app/buscaflor/reparto/';
 var EE_RESPONDER = 'expansion@rosasdebuscaflor.com';
 var EE_MINUTOS = 30;      // sin pasar a AmbarX en este tiempo → envío directo
+var EE_RECIBI = true;     // 10-12-2026 (Javier): al firmar, el cliente recibe al momento solo el RECIBÍ; el albarán/factura se lo manda la oficina desde AmbarX antes de salir
 var EE_DIAS = 3;          // repasa hoy y los 2 días anteriores
 var EE_ZONA = 'Europe/Madrid';
 
@@ -79,13 +80,27 @@ function enviarEntregasSinAmbarx() {
         }
         // Email del PDF firmado: el robot deja el PDF en pdfs/<nº> y ambarx.email = 'buzon'; sale desde aquí con un único adjunto
         // (AmbarX siempre añade su propio PDF sin firmar y con dos copias, y no se puede quitar de su ventana de email)
-        if (e.estado === 'entregado' && a.email === 'buzon' && !e.emailBuzon && (+e.emailBuzonN || 0) < 3) {
+        if (!EE_RECIBI && e.estado === 'entregado' && a.email === 'buzon' && !e.emailBuzon && (+e.emailBuzonN || 0) < 3) {
           docs = docs || (ee_fb('GET', f + '/docs') || {});
           try { ee_enviarFirmado(docs[k] || {}, e, k, f); }
           catch (err) { ee_fb('PATCH', f + '/entregas/' + k, { emailBuzonN: (+e.emailBuzonN || 0) + 1, emailBuzonError: String(err && err.message || err) }); }
           return;
         }
         if (e.estado !== 'entregado' || !e.firma || e.emailDirecto) return;
+        if (EE_RECIBI) {
+          // Recibí al momento, sin esperar a AmbarX
+          docs = docs || (ee_fb('GET', f + '/docs') || {});
+          var dr = docs[k] || {};
+          var pr2 = (dr.emails || []).filter(function (x) { return x && /@/.test(x); });
+          if (!pr2.length) { ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'sinEmail', hora: ee_ahora(), tipo: 'recibi' }); return; }
+          try {
+            ee_enviarRecibi(dr, e, k, pr2);
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: pr2, tipo: 'recibi' });
+          } catch (err) {
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: String(err && err.message || err) });
+          }
+          return;
+        }
         if (a.firma === 'firmado' || a.firma === 'adjunto') return;           // AmbarX ya lo hizo (y mandó su email)
         var falla = a.firma === 'error';
         var tarde = (Date.now() - ee_ms(e.hora)) / 60000 >= EE_MINUTOS;
@@ -142,6 +157,37 @@ function ee_enviarDoc(d, k, para) {
   GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + tipo + ' ' + num,
     'Buenos días:\n\nLe adjuntamos el ' + tipo.toLowerCase() + ' ' + num + ' de Rosas de Buscaflor, por importe de ' + ee_eur(d.total) + '.\n\nUn saludo,\nRosas de Buscaflor',
     { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+}
+
+// Recibí de la entrega (10-12-2026): sin líneas (el albarán o la factura ya le llegó desde AmbarX), con la firma
+function ee_enviarRecibi(d, e, k, para) {
+  var tipo = (e.tipo || d.tipo) === 'factura' ? 'factura' : 'albarán', num = e.num || d.num || k;
+  var fechaE = String(e.hora || '').slice(0, 10).split('-').reverse().join('/');
+  GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · Recibí de la entrega del ' + tipo + ' ' + num,
+    'Buenos días:\n\nLe adjuntamos el recibí firmado de la entrega del ' + tipo + ' ' + num + ', entregado el ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
+    '.\n\nEl ' + tipo + ' se lo hemos enviado por email aparte.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
+    { attachments: [ee_pdfRecibi(d, e, k)], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+}
+function ee_pdfRecibi(d, e, k) {
+  var tipo = (e.tipo || d.tipo) === 'factura' ? 'Factura' : 'Albarán', num = e.num || d.num || k;
+  var c = e.cobro || {}, fo = c.forma || 'pendiente';
+  var cobro = fo === 'efectivo' ? 'Efectivo ' + ee_eur(c.importe) : fo === 'tarjeta' ? 'Tarjeta ' + ee_eur(c.importe) : fo === 'transferencia' ? 'Transferencia ' + ee_eur(c.importe) : 'Sin cobrar en la entrega';
+  var h = String(e.hora || ''), fdoc = String(d.fecha || '').split('-').reverse().join('/');
+  var cli = d.nombreFiscal || d.cliente || '';
+  var html = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt;color:#000;margin:32px}h1{font-size:14pt;margin:0}' +
+    'h2{font-size:16pt;text-align:center;margin:28px 0 18px}.peq{font-size:9pt}table{border-collapse:collapse;margin:14px 0}td{padding:4px 10px 4px 0;vertical-align:top}</style></head><body>' +
+    '<h1>Rosas de Buscaflor La Mejor S.L.</h1><div class="peq">CIF B91821579</div>' +
+    '<h2>RECIBÍ</h2>' +
+    '<p>' + (e.recibe ? 'D./Dña. <b>' + ee_esc(e.recibe) + '</b>, en nombre de ' : '') + '<b>' + ee_esc(cli) + '</b>' + (d.nif ? ' (' + ee_esc(d.nif) + ')' : '') +
+    ', declara haber recibido la mercancía correspondiente al documento indicado, en buen estado y conforme.</p>' +
+    '<table><tr><td>Documento</td><td><b>' + tipo + ' ' + ee_esc(num) + '</b> de fecha ' + ee_esc(fdoc) + '</td></tr>' +
+    '<tr><td>Importe</td><td><b>' + ee_eur(d.total || e.total) + '</b> (IVA incluido)</td></tr>' +
+    '<tr><td>Entrega</td><td>' + h.slice(0, 10).split('-').reverse().join('/') + ' a las ' + h.slice(11, 16) + (e.por ? ' · repartidor: ' + ee_esc(e.por) : '') + '</td></tr>' +
+    (d.direccion || d.poblacion ? '<tr><td>Lugar</td><td>' + ee_esc([d.direccion, d.poblacion].filter(Boolean).join(', ')) + '</td></tr>' : '') +
+    '<tr><td>Cobro</td><td>' + cobro + '</td></tr>' + (e.nota ? '<tr><td>Nota</td><td>' + ee_esc(e.nota) + '</td></tr>' : '') + '</table>' +
+    (e.firma ? '<p>Firma:<br><img src="' + e.firma + '" style="width:260px;height:auto;border-bottom:1px solid #000"></p>' : '') +
+    '<p class="peq">Recibí de entrega. El ' + tipo.toLowerCase() + ' se ha enviado por email aparte desde nuestro sistema de gestión.</p></body></html>';
+  return Utilities.newBlob(html, 'text/html', 'x.html').getAs('application/pdf').setName('Recibi_' + String(num).replace('-', '') + '.pdf');
 }
 
 // Justificante de entrega firmado (HTML → PDF)
