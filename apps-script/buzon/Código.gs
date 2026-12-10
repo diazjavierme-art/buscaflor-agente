@@ -145,7 +145,10 @@ function tipoDeArchivo_(tipo, nombre, asunto, esEecc, leer) {
  * Por el nombre o el asunto; si el PDF de un proveedor no tiene nombre de factura (p. ej. "listfa21.pdf"), lo mira la IA.
  */
 function esEstadoCuenta_(nombre, asunto, tipo, leer, cuerpo) {
-  if (EECC_REGEX.test(nombre) || EECC_REGEX.test(asunto)) return true;
+  if (EECC_REGEX.test(nombre)) return true;
+  // Factura de una carguera (K+N "…_I_SBOT…", Logike "LC-…") que llega en un correo de estado de cuenta: es factura, no estado
+  if (tipo === 'TRANSITARIO' && typeof FACTURA_TRANSITARIO_RX !== 'undefined' && (FACTURA_TRANSITARIO_RX.test(nombre) || FACTURA_NOMBRE.test(nombre))) return false;
+  if (EECC_REGEX.test(asunto)) return true;
   if (['ESPAÑA', 'FINCA', 'TRANSITARIO'].indexOf(tipo) < 0 || !/\.pdf$/i.test(nombre) || FACTURA_NOMBRE.test(nombre)) return false;
   // El estado de cuenta llega a veces como respuesta a otro hilo ("RE: Comunicado Precios") con un PDF de nombre aleatorio:
   // lo que lo dice es el texto NUEVO del correo (sin la parte citada de mensajes anteriores)
@@ -742,6 +745,7 @@ function procesarBuzon() {
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
     try { corregirPagosPorImporte0912_(false); } catch (e) { Logger.log('Corrección pagos 09-12: ' + e); }
     try { aplicarPagosPorImporte_(false); } catch (e) { Logger.log('Pagos por importe: ' + e); }
+    try { carguerasSoloGuias_(false); } catch (e) { Logger.log('Cargueras solo guías: ' + e); }
     reprocesarPendientes_(ctx, t0);
     recolocarSinVuelo_(ctx, t0);
     ctx.promos = {};

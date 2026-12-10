@@ -1509,20 +1509,22 @@ function crearAccesoPago_(file, doc, destino) {
   if (!doc) return;
   const d = doc.data || {};
   const nom = String(file.getName() || '');
-  // Transitarios (Kuehne+Nagel, Saftec, Logike): en su carpeta va UNA línea por vuelo, la GUÍA, que es lo que se mira.
+  // Transitarios (Kuehne+Nagel, Saftec, Logike): en su carpeta van SOLO GUÍAS, una línea por vuelo, que es lo que se mira.
   //  · K+N: la guía "AWB_…" (Total Prepaid). Saftec: "…_awb.pdf". Logike: el PDF "… AWB 075-… ROSAS DE BUSCAFLOR" (su guía/Master).
-  //  · Cuando llega la factura del transitario, esa línea añade su número y su importe (lo que se paga):
+  //  · La factura del transitario NUNCA crea acceso: solo añade su número y su importe a la línea de la guía:
   //      "2026-10-14 · AWB 075-69143082 · Guía · Fra LC-17636 · 3502,80 USD"
+  //    Si la factura llega antes que la guía, se espera a la guía; la línea se crea con la guía y recoge la factura ya leída.
   //  Nunca el Consolidation Report, el recibo de bodega, EXR, FAL ni fitosanitarios.
   const tr = ['GUIA', 'MASTER', 'FLETE'].indexOf(doc.tipo) >= 0 ? transitarioDoc_(doc, nom) : '';
-  const conGuia = ['Kuehne+Nagel', 'Saftec', 'Logike'].indexOf(tr) >= 0;
+  const conGuia = CARGUERAS_GUIA.indexOf(tr) >= 0;
   const flete = doc.tipo === 'FLETE' ? totalFactura_(d) : (Number(d.flete_usd) || 0);   // factura: el TOTAL, no solo la línea del flete
-  const esGuia = conGuia && flete > 0 && !/DOCAWB/i.test(nom) &&
-    ((doc.tipo === 'GUIA' && /(^|[_ ])AWB([_ .]|$)/i.test(nom)) || (tr === 'Logike' && doc.tipo === 'MASTER' && /AWB\s*0?75/i.test(nom)));
+  const esGuia = conGuia && esGuiaTransitario_(doc, nom, tr);
   const esFacturaTr = conGuia && doc.tipo === 'FLETE' && flete > 0;
   if (doc.tipo !== 'FINCA' && doc.tipo !== 'FLETE' && !esGuia) return;
   const prov = doc.tipo === 'FINCA' ? nombreProveedor_(d.finca) : (conGuia ? tr : nombreTransitario_(d.transitario));
   if (!prov) return;
+  // En las carpetas de las cargueras solo entran guías: nada de facturas sueltas (p. ej. una factura sin importe leído)
+  if (doc.tipo !== 'FINCA' && CARGUERAS_GUIA.indexOf(prov) >= 0 && !esGuia && !esFacturaTr) return;
   // Grupo Cantiza: cada factura en la carpeta de su empresa (Cantiza Flores, Cantiza Growers o Valthomig)
   const emp = doc.tipo === 'FINCA' ? empresaGrupo_(prov, d.finca, d.numero) : '';
   const base = [FOLDERS.IMPORTACION, 'Por proveedor', prov].concat(emp ? [emp] : []);
@@ -1533,21 +1535,26 @@ function crearAccesoPago_(file, doc, destino) {
 
   if (esGuia || esFacturaTr) {
     const marca = ' · AWB ' + doc.awb + ' · Guía';
-    const existente = buscarPorTexto_(pend, marca) || buscarPorTexto_(pag, marca);
-    const fra = esFacturaTr ? String(d.numero || '').trim() : '';
+    let existente = buscarPorTexto_(pend, marca) || buscarPorTexto_(pag, marca);
+    if (!existente && !esGuia) return;   // factura antes que la guía: sin acceso; la recogerá la línea de la guía
+    // la factura de este vuelo: la que llega ahora o, si llega la guía, la que ya se leyó antes
+    const fact = esFacturaTr ? { numero: String(d.numero || '').trim(), total: flete } : facturaTransitarioLeida_(doc.awb, tr);
     if (existente) {
-      // ya está la línea del vuelo: la factura le añade su número e importe (o corrige el importe si se leyó mal)
-      const nuevo = existente.getName().slice(0, 10) + marca + ' · Fra ' + fra + ' · ' + usd(flete);
-      if (fra && existente.getName() !== nuevo) {
-        try { existente.setName(nuevo); }
-        catch (e) { Logger.log('No se pudo renombrar ' + existente.getName() + ': ' + e); }
+      // la línea apuntaba a otra cosa (p. ej. a la factura, de antes de esta regla) y llega la guía: pasa a la guía
+      if (esGuia && !apuntaAGuia_(existente)) existente = reapuntarAcceso_(existente, file.getId());
+      if (fact && fact.numero) {
+        const nuevo = existente.getName().slice(0, 10) + marca + ' · Fra ' + fact.numero + ' · ' + usd(fact.total);
+        if (existente.getName() !== nuevo) {
+          try { existente.setName(nuevo); }
+          catch (e) { Logger.log('No se pudo renombrar ' + existente.getName() + ': ' + e); }
+        }
       }
       return;
     }
-    // primera noticia del vuelo (normalmente la guía; si la factura llega antes, la línea se crea con ella)
+    // primera noticia del vuelo: la guía
     const sc = DriveApp.createShortcut(file.getId());
     sc.moveTo(destino === 'Pagadas' ? pag : pend);
-    sc.setName(fecha + marca + (fra ? ' · Fra ' + fra : '') + ' · ' + usd(flete));
+    sc.setName(fecha + marca + (fact && fact.numero ? ' · Fra ' + fact.numero + ' · ' + usd(fact.total) : ' · ' + usd(flete)));
     return;
   }
 
@@ -1561,6 +1568,119 @@ function crearAccesoPago_(file, doc, destino) {
   const sc = DriveApp.createShortcut(file.getId());
   sc.moveTo(destino === 'Pagadas' ? pag : pend);
   sc.setName(nombre);
+}
+
+// Cargueras que en "Por proveedor" solo llevan guías (una línea por vuelo)
+const CARGUERAS_GUIA = ['Kuehne+Nagel', 'Saftec', 'Logike'];
+
+/** ¿Es la guía aérea de una carguera? (K+N "AWB_…", Saftec "…_awb.pdf", Logike "… AWB 075-… ROSAS DE BUSCAFLOR") */
+function esGuiaTransitario_(doc, nom, tr) {
+  const d = doc.data || {}, n = String(nom || '');
+  if (CARGUERAS_GUIA.indexOf(tr) < 0 || !(Number(d.flete_usd) > 0) || /DOCAWB/i.test(n)) return false;
+  if (FACTURA_TRANSITARIO_RX.test(n)) return false;
+  return (doc.tipo === 'GUIA' && /(^|[_ ])AWB([_ .]|$)/i.test(n)) || (tr === 'Logike' && doc.tipo === 'MASTER' && /AWB\s*0?75/i.test(n));
+}
+// Nombres de factura de las cargueras: K+N "…_CO75_I_SBOT100077343.pdf", Logike "LC-18199"
+const FACTURA_TRANSITARIO_RX = /SBOT\d{6,}|(^|[_ -])LC-\d{4,}/i;
+
+/** Nº e importe de la factura de la carguera de un vuelo, si ya se leyó (llegó antes que la guía). */
+let _docsTr = null;
+function facturaTransitarioLeida_(awb, tr) {
+  if (!_docsTr) _docsTr = cargarDocs_();
+  const ids = Object.keys(_docsTr).filter(id => {
+    const x = _docsTr[id];
+    return x.awb === awb && x.tipo === 'FLETE' && transitarioDoc_(x, x.nombre) === tr && totalFactura_(x.data) > 0 && (x.data || {}).numero;
+  });
+  if (!ids.length) return null;
+  const x = _docsTr[ids[ids.length - 1]];
+  return { numero: String(x.data.numero).trim(), total: totalFactura_(x.data) };
+}
+
+/** Id del archivo al que apunta un acceso directo ('' si no es un acceso). */
+function destinoAcceso_(f) {
+  try { return f.getMimeType() === 'application/vnd.google-apps.shortcut' ? f.getTargetId() : f.getId(); } catch (e) { return ''; }
+}
+
+/** ¿El acceso directo apunta a una guía? (por el nombre del archivo destino: lleva AWB y no es factura) */
+function apuntaAGuia_(sc) {
+  const id = destinoAcceso_(sc);
+  if (!id) return false;
+  let n = '';
+  try { n = DriveApp.getFileById(id).getName(); } catch (e) { return false; }
+  return /awb/i.test(n) && !FACTURA_TRANSITARIO_RX.test(n) && !/DOCAWB|invoice|factura|\bfra\b/i.test(n);
+}
+
+/** Cambia un acceso directo para que apunte a otro archivo: mismo nombre y misma carpeta; el viejo va a la papelera. */
+function reapuntarAcceso_(viejo, idDestino) {
+  const carpeta = viejo.getParents().next();
+  const sc = DriveApp.createShortcut(idDestino);
+  sc.moveTo(carpeta);
+  sc.setName(viejo.getName());
+  try { viejo.setTrashed(true); } catch (e) { Logger.log('No se pudo quitar el acceso viejo ' + viejo.getName() + ': ' + e); }
+  return sc;
+}
+
+/**
+ * UNA VEZ (10-12-2026): en "Por proveedor / Kuehne+Nagel | Saftec | Logike" deja SOLO GUÍAS.
+ *  · Accesos que apuntan a una factura: pasan a apuntar a la guía de ese vuelo (mismo nombre, con su Fra e importe).
+ *    Si la guía de ese vuelo no está en el buzón, el acceso se deja y se avisa por correo.
+ *  · Facturas sueltas (archivos, no accesos) en Pendientes de pago / Pagadas: van a
+ *    "01 Importación / AÑO / _Sin vuelo asignado / <carguera>", desde donde el buzón las lleva a su vuelo.
+ *  · No toca estados de cuenta ni las transferencias.
+ * Se ejecuta sola en la siguiente pasada del buzón (propiedad CARGUERAS_SOLO_GUIAS_1012); a mano: carguerasSoloGuias().
+ */
+function carguerasSoloGuias() { carguerasSoloGuias_(true); }
+function carguerasSoloGuias_(forzar) {
+  const props = PropertiesService.getScriptProperties();
+  if (!forzar && props.getProperty('CARGUERAS_SOLO_GUIAS_1012')) return;
+  props.setProperty('CARGUERAS_SOLO_GUIAS_1012', String(Date.now()));
+  const docs = cargarDocs_();
+  const reapuntados = [], movidas = [], sinGuia = [];
+  CARGUERAS_GUIA.forEach(tr => {
+    // guía de cada vuelo de esta carguera
+    const guiaDe = {};
+    Object.keys(docs).forEach(id => {
+      const x = docs[id];
+      if (x.awb && transitarioDoc_(x, x.nombre) === tr && esGuiaTransitario_(x, x.nombre, tr)) guiaDe[x.awb] = id;
+    });
+    ['Pendientes de pago', 'Pagadas'].forEach(cp => {
+      let carpeta;
+      try {
+        const it = getOrCreatePath_([FOLDERS.IMPORTACION, 'Por proveedor', tr]).getFoldersByName(cp);
+        if (!it.hasNext()) return;
+        carpeta = it.next();
+      } catch (e) { return; }
+      const lista = [], it = carpeta.getFiles();
+      while (it.hasNext()) lista.push(it.next());
+      lista.forEach(f => {
+        const n = f.getName();
+        try {
+          if (f.getMimeType() === 'application/vnd.google-apps.shortcut') {
+            const m = n.match(/· AWB ([\d-]+) ·/);
+            if (!m || apuntaAGuia_(f)) return;                       // ya es la guía
+            let nomDestino = '';
+            try { nomDestino = DriveApp.getFileById(destinoAcceso_(f)).getName(); } catch (e) {}
+            const g = guiaDe[m[1]];
+            if (g) { reapuntarAcceso_(f, g); reapuntados.push(tr + ': ' + n); }
+            else sinGuia.push(tr + ': ' + n + '  (apunta a ' + nomDestino + ')');
+            return;
+          }
+          // archivo suelto que es una factura (no estados de cuenta, ni notas)
+          if (EECC_REGEX.test(n) || /SOA|estado de cuenta|\.txt$/i.test(n)) return;
+          if (!(FACTURA_TRANSITARIO_RX.test(n) || FACTURA_NOMBRE.test(n))) return;
+          const anio = (n.match(/^(20\d{2})-/) || [])[1] || fmt_(new Date(), 'yyyy');
+          f.moveTo(getOrCreatePath_([FOLDERS.IMPORTACION, anio, FOLDERS.SIN_VUELO, tr]));
+          movidas.push(tr + ': ' + n);
+        } catch (e) { Logger.log('Cargueras solo guías, ' + n + ': ' + e); }
+      });
+    });
+  });
+  const txt = 'Carpetas de Kuehne+Nagel, Saftec y Logike en "01 Importación / Por proveedor": ahora solo guías.\n\n' +
+    'Accesos que apuntaban a una factura y ahora apuntan a la guía (' + reapuntados.length + '):\n' + (reapuntados.join('\n') || '—') + '\n\n' +
+    'Facturas sueltas sacadas a "_Sin vuelo asignado" para que vayan a su vuelo (' + movidas.length + '):\n' + (movidas.join('\n') || '—') + '\n\n' +
+    'Accesos que siguen apuntando a una factura porque la guía de ese vuelo no está en el buzón (' + sinGuia.length + '):\n' + (sinGuia.join('\n') || '—');
+  Logger.log(txt);
+  try { MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] Cargueras: solo guías en Por proveedor', txt); } catch (e) {}
 }
 
 /** Transitario de un documento (por el nombre del archivo o lo leído): Kuehne+Nagel, Saftec, Logike o ''. */
