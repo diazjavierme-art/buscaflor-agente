@@ -28,9 +28,9 @@
   const CADA = 15000;                               // cada cuánto mira si hay peticiones
   const RUTA_PET_REP = 'buscaflor/peticiones/reparto'; // {pedido, fecha, por, estado, hecho, docs, error}
   const RUTA_REP = 'buscaflor/reparto';                // /<YYYY-MM-DD>/docs/<nº>
-  const STOCK_DIA_MIN = 30; // 10-12-2026: menos llamadas a AmbarX (Querry: el robot lo colapsaba) · antes:                            // stock automático de 7:00 a 15:00 cada 5 min (Javier, 25-11)
-  const STOCK_TARDE_MIN = 30;                           // y de 15:00 a 21:00 también cada 5 min (Javier, 26-11)
-  const REP_AUTO_MIN = 10;                             // de 6:30 a 15:00 refresca solo cada minuto (antes 10; Javier, 24-11)
+  const STOCK_DIA_MIN = 30;                            // stock automático cada 30 min (10-12-2026, antes 5: Querry dice que tantas llamadas colapsaban AmbarX)
+  const STOCK_TARDE_MIN = 30;                          // también por la tarde cada 30 min
+  const REP_AUTO_MIN = 10;                             // de 6:30 a 15:00 refresca el reparto cada 10 min (10-12-2026, antes 1)
 
   const pad = n => String(n).padStart(2, '0');
   const ahoraISO = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
