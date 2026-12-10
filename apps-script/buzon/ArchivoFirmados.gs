@@ -59,6 +59,7 @@ function archivarEntregasFirmadas(dias) {
         if (a.pdf === 'ok') pdf = ee_fb('GET', f + '/pdfs/' + k);
         var espera = (Date.now() - ee_ms(e.hora)) / 60000;
         if (!pdf && espera < AF_ESPERA_PDF_MIN) return;   // el robot aún no ha dejado el PDF oficial
+        if (!e.emailDirecto && espera < AF_ESPERA_PDF_MIN) return;   // falta el recibí (lo hace el envío al firmar)
         docs = docs || (ee_fb('GET', f + '/docs') || {});
         var d = docs[k] || {};
         try {
@@ -75,7 +76,12 @@ function archivarEntregasFirmadas(dias) {
             var blob = Utilities.newBlob(Utilities.base64Decode(String(pdf).split(',').pop()), 'application/pdf', nombre + '.pdf');
             var fo = carpeta.createFile(blob); fo.setDescription(desc); ids.oficial = fo.getId();
           }
-          if (!pdf) {   // solo si el robot no llegó a dejar el PDF oficial: se guarda el justificante propio para no perder la entrega
+          var rec = ee_fb('GET', f + '/recibis/' + k);   // 10-12-2026: el recibí firmado, junto al original
+          if (rec) {
+            var fr = carpeta.createFile(Utilities.newBlob(Utilities.base64Decode(String(rec).split(',').pop()), 'application/pdf', nombre + '_recibi.pdf'));
+            fr.setDescription(desc); ids.recibi = fr.getId();
+          }
+          if (!pdf && !rec) {   // solo si el robot no llegó a dejar el PDF oficial: se guarda el justificante propio para no perder la entrega
             var just = ee_pdf(d, e, k).setName(nombre + '_justificante.pdf');
             var fj = carpeta.createFile(just); fj.setDescription(desc); ids.justificante = fj.getId();
           }

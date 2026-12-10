@@ -822,6 +822,13 @@
           fase = 'Firmando ' + num + ' (adjunto)…'; pintar();
           const oficial = await conMarco(doc => pdfOficial(doc), ruta);
           await guardarOriginal(f, k, oficial);
+          if (RECIBI_BUZON) {
+            // 10-12-2026 (Javier): en AmbarX solo queda adjunto el recibí (paso «recibi»); ya no se adjunta el albarán con la firma estampada
+            await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, await soloOriginal(oficial));
+            a.pdf = 'ok'; a.pdfHora = ahoraISO(); a.email = 'directo'; a.emailHora = ahoraISO();
+            a.firma = 'adjunto'; a.firmaHora = ahoraISO(); a.sinEstampar = true;
+            return;
+          }
           const hf = String(e.hora || '');
           const firmado = await estamparFirma(oficial, e.firma, tipo, 'Firmado el ' + hf.slice(8, 10) + '/' + hf.slice(5, 7) + '/' + hf.slice(0, 4) + ' a las ' + hf.slice(11, 16) + (e.recibe ? ' · Recibe: ' + e.recibe : ''));
           await fb('PUT', RUTA_REP + '/' + f + '/pdfs/' + k, bytesAb64(firmado));
