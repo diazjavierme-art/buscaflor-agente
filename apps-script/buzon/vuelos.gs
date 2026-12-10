@@ -1614,6 +1614,22 @@ function apuntaAGuia_(sc) {
   return /awb/i.test(n) && !FACTURA_TRANSITARIO_RX.test(n) && !/DOCAWB|invoice|factura|\bfra\b/i.test(n);
 }
 
+/** Guía de un vuelo buscada en Drive por su número (si el buzón aún no la ha leído): archivo de la carguera con la AWB en el nombre. */
+function guiaEnDrive_(awb, tr) {
+  const m = String(awb).match(/^(\d{3})-(\d{4})(\d{4})$/);
+  if (!m) return '';
+  const variantes = [awb, m[1] + '-' + m[2] + ' ' + m[3], m[2] + ' ' + m[3]];
+  for (const v of variantes) {
+    const it = DriveApp.searchFiles("title contains '" + v + "' and mimeType = 'application/pdf' and trashed = false");
+    while (it.hasNext()) {
+      const f = it.next(), n = f.getName();
+      if (esGuiaTransitario_({ tipo: 'GUIA', data: {} }, n, tr) || (tr === 'Logike' && /logike/i.test(n) && /AWB\s*0?75/i.test(n) && !FACTURA_TRANSITARIO_RX.test(n)))
+        return f.getId();
+    }
+  }
+  return '';
+}
+
 /** Cambia un acceso directo para que apunte a otro archivo: mismo nombre y misma carpeta; el viejo va a la papelera. */
 function reapuntarAcceso_(viejo, idDestino) {
   const carpeta = viejo.getParents().next();
@@ -1631,13 +1647,13 @@ function reapuntarAcceso_(viejo, idDestino) {
  *  · Facturas sueltas (archivos, no accesos) en Pendientes de pago / Pagadas: van a
  *    "01 Importación / AÑO / _Sin vuelo asignado / <carguera>", desde donde el buzón las lleva a su vuelo.
  *  · No toca estados de cuenta ni las transferencias.
- * Se ejecuta sola en la siguiente pasada del buzón (propiedad CARGUERAS_SOLO_GUIAS_1012b); a mano: carguerasSoloGuias().
+ * Se ejecuta sola en la siguiente pasada del buzón (propiedad CARGUERAS_SOLO_GUIAS_1012c); a mano: carguerasSoloGuias().
  */
 function carguerasSoloGuias() { carguerasSoloGuias_(true); }
 function carguerasSoloGuias_(forzar) {
   const props = PropertiesService.getScriptProperties();
-  if (!forzar && props.getProperty('CARGUERAS_SOLO_GUIAS_1012b')) return;
-  props.setProperty('CARGUERAS_SOLO_GUIAS_1012b', String(Date.now()));
+  if (!forzar && props.getProperty('CARGUERAS_SOLO_GUIAS_1012c')) return;
+  props.setProperty('CARGUERAS_SOLO_GUIAS_1012c', String(Date.now()));
   const docs = cargarDocs_();
   const reapuntados = [], movidas = [], sinGuia = [];
   CARGUERAS_GUIA.forEach(tr => {
@@ -1664,7 +1680,7 @@ function carguerasSoloGuias_(forzar) {
             if (!m || apuntaAGuia_(f)) return;                       // ya es la guía
             let nomDestino = '';
             try { nomDestino = DriveApp.getFileById(destinoAcceso_(f)).getName(); } catch (e) {}
-            const g = guiaDe[m[1]];
+            const g = guiaDe[m[1]] || guiaEnDrive_(m[1], tr);
             if (g) { reapuntarAcceso_(f, g); reapuntados.push(tr + ': ' + n); }
             else sinGuia.push(tr + ': ' + n + '  (apunta a ' + nomDestino + ')');
             return;
