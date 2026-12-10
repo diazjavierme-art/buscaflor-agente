@@ -233,8 +233,6 @@ button:disabled{cursor:not-allowed}
     <button role="tab" data-s="hist" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Histórico</span></button>
     <button role="tab" data-s="clientes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 15c1.6.6 2.6 2.4 3 5"/></svg><span>Clientes</span></button>
     <button role="tab" data-s="equipo" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Equipo</span></button>
-    <button role="tab" data-s="fincas" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-4-3-7-6.5-7-10.5A7 7 0 0 1 12 3a7 7 0 0 1 7 7.5c0 4-3 7.5-7 10.5z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Fincas</span></button>
-    <button role="tab" data-s="cobros" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg><span>Cobros</span></button>
       <span class="navsep">Otras apps</span>
     <a class="navapp" href="pedidos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg><span>Pedidos</span></a>
     <a class="navapp" href="reparto.html"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Reparto</span></a>
@@ -251,9 +249,8 @@ button:disabled{cursor:not-allowed}
       <div class="pernav"><button id="perAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="perEtq"></span><button id="perSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
     <div class="tiles" id="rTiles"></div>
-    <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas, stock y vuelos (10-12-2026: antes pestaña «Hoy»).</div></div>
+    <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
-    <div class="card"><h3>Vuelos recientes</h3><div class="sub">FOB de las facturas de fincas y estado en AmbarX.</div><div class="scroll" id="tVuelos"></div></div>
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
@@ -303,6 +300,7 @@ button:disabled{cursor:not-allowed}
   <section id="s-clientes">
     <div><h2>Clientes</h2></div>
     <div class="tiles" id="tCli"></div>
+    <div class="tiles" id="clPlazos"></div>
     <div class="card"><h3>Clientes vigilados por margen bajo</h3><div class="sub" id="vigEtq"></div><div class="scroll" id="tVig"></div></div>
     <div class="card"><h3>Clientes del reparto</h3><div class="sub" id="topEtq"></div><div class="scroll" id="tTopCli"></div></div>
   </section>
@@ -312,18 +310,6 @@ button:disabled{cursor:not-allowed}
     <div class="card"><h3>Hoy</h3><div class="scroll" id="eHoy"></div></div>
     <div class="card"><h3>Horas por persona</h3><div class="scroll" id="eHoras"></div></div>
     <div class="card"><h3>Vacaciones y sábados</h3><div class="scroll" id="eVac"></div></div>
-  </section>
-  <section id="s-fincas">
-    <div><h2>Fincas · estados de cuenta</h2></div>
-    <div class="card"><h3>Pedir estado de cuenta</h3><div class="sub">El email sale del buzón de la empresa en unos 5 minutos y la respuesta llega a expansion@, donde el buzón la cruza con las facturas.</div>
-      <div class="acc"><button class="btnF" id="fTodas">Pedir a todas</button></div><div class="scroll" id="tFincas"></div></div>
-  </section>
-  <section id="s-cobros">
-    <div><h2>Cobros pendientes de clientes</h2><div class="sub" id="cNota">Del informe de AmbarX «Cobros pendientes por cliente» (formato detallado por cliente). El robot lo lee cada mañana a las 7:00.</div></div>
-    <div class="tiles" id="cTiles"></div>
-    <div class="card"><h3>Por cliente</h3><div class="sub">Pulsa en un cliente para ver sus facturas y albaranes. «PDF» saca de AmbarX su estado de cuenta; «Enviar» se lo manda por email desde el buzón (unos 5 minutos).</div>
-      <div class="acc"><button class="btnF" id="cAct">Leer ahora de AmbarX</button><button class="btnF" id="cEnvTodos">Enviar a todos</button><input id="cBus" placeholder="Buscar cliente…"><span class="sub" id="cEst"></span></div>
-      <div class="scroll" id="tCobros"></div></div>
   </section>
 </main>
 
@@ -457,7 +443,7 @@ function datosPeriodo(r){
     Object.keys(d.cli||{}).forEach(function(k){ o.cli[k]=(o.cli[k]||0)+d.cli[k]; });
     Object.keys(d.art||{}).forEach(function(k){ o.art[k]=(o.art[k]||0)+d.art[k]; var fa=familiaDe(k); o.fam[fa]=(o.fam[fa]||0)+d.art[k]; });
     o.rosaBajo+=(+d.rb||0); o.rosaBajoN+=(+d.rbn||0); o.clavelBajo+=(+d.cb||0); o.ceros+=(+d.z||0); });
-  Object.keys(D.reparto||{}).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var dia=D.reparto[f]||{}, docs=dia.docs||{}, vd=0;
+  Object.keys(D.reparto||{}).concat(Object.keys(D.repRes||{})).filter(function(f,i,a){return a.indexOf(f)===i;}).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var dia=D.reparto[f]||{}, docs=dia.docs||{}, vd=0;
     if(f<=vHasta) docs={};
     Object.values(docs).forEach(function(doc){ if(doc.tipo==='factura' && doc.origen && doc.origen!=='Directa') return; o.docs++;
       var t=0; arr(doc.lineas).forEach(function(l){ var imp=l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100); t+=imp;
@@ -467,7 +453,7 @@ function datosPeriodo(r){
         if(fa==='Clavel' && +l.p>0 && +l.p<0.30) o.clavelBajo+=(+l.u||0);
         if(imp===0 && fa!=='Otros' && (+l.u||0)>0) o.ceros++; });
       vd+=t; var k=doc.cliente||doc.cliCod||'?'; o.cli[k]=(o.cli[k]||0)+t; });
-    Object.values(dia.entregas||{}).forEach(function(e){ o.entregas++; if(e.estado==='entregado') o.firmadas++; var c=e.cobro||{}; if(c.forma&&c.forma!=='pendiente'&&+c.importe) o.cobrado[c.forma]=(o.cobrado[c.forma]||0)+(+c.importe); });
+    Object.values(((D.repRes||{})[f])||{}).forEach(function(e){ e={estado:e.estado, cobro:{forma:e.forma, importe:e.importe}}; o.entregas++; if(e.estado==='entregado') o.firmadas++; var c=e.cobro||{}; if(c.forma&&c.forma!=='pendiente'&&+c.importe) o.cobrado[c.forma]=(o.cobrado[c.forma]||0)+(+c.importe); });
     if(Object.keys(docs).length){ o.dias[f]=vd; o.diasCon++; } o.venta+=vd; });
   return o;
 }
@@ -565,6 +551,13 @@ var cobAbierto={};
 function eur2(x){ return (Math.round((+x||0)*100)/100).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
 function pedirCobrosPdf(cod){ return db.ref('buscaflor/cobros/pdf/'+cod).set({estado:'pedido', pedido:new Date().toISOString()}); }
 function abrirPdf64(b64, nombre){ var bin=atob(b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); var url=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); var a=document.createElement('a'); a.href=url; a.target='_blank'; a.download=nombre||'cobros.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},60000); }
+// 10-12-2026 (Javier): fuera las pestañas Cobros y Fincas (pesaban mucho); los plazos de cobro y pago pasan a Clientes
+function pintarPlazos(){ var el=document.getElementById('clPlazos'); if(!el) return;
+  var R=D.cobRes||{}, cr=(D.dash||{}).cobroReal||{}, pf=(D.dash||{}).pagoFincas||{};
+  el.innerHTML = tile('Pendiente de cobro', R.pendiente!=null? eur(R.pendiente):'—', R.documentos!=null? num(R.documentos)+' documentos (informe de cobros de AmbarX)':'') +
+    tile('Cobramos a', cr.dias!=null? num(cr.dias)+' días':'—', cr.dias!=null? 'Real: '+num(cr.cobros||0)+' cobros de '+(cr.periodo||'')+', desde la fecha de factura':'') +
+    tile('Pagamos a las fincas a', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios '+num(pf.transitarios)+' días · todo junto '+num(pf.dias)+' días':'',
+      (cr.dias!=null&&pf.fincas!=null)? (pf.fincas>=cr.dias? chip('ok','cobramos antes de pagar') : chip('warn','pagamos antes de cobrar')) : ''); }
 function pintarCobros(){
   var C={resumen:D.cobRes||{}, pdf:D.cobPdf||{}, envios:D.cobEnv||{}}, R=C.resumen||{}, cl=R.clientes||{}, con=D.contactos||{}, pdfs=C.pdf||{}, env=C.envios||{};
   var lista=(Array.isArray(cl)?cl.filter(Boolean):Object.values(cl)).filter(function(c){return c&&c.codigo!==undefined;});
@@ -630,8 +623,7 @@ function pintarMesVs(){
 }
 function pintar(){
   try{ pintarResumen(); }catch(e){ console.error(e); }
-  try{ pintarCobros(); }catch(e){ console.error(e); }
-  try{ pintarFincas(); }catch(e){ console.error(e); }
+  try{ pintarPlazos(); }catch(e){ console.error(e); }
   try{ pintarEquipo(); }catch(e){ console.error(e); }
   var dash=D.dash||{};
   var _ua=[dash.actualizado, dash.acumuladoDiario&&dash.acumuladoDiario.actualizado, (D.ventasAmbarx||{}).actualizado].filter(Boolean).sort().pop();   // 10-12-2026: también la última lectura de ventas de AmbarX document.getElementById('upd').textContent = 'Ventas de AmbarX leídas el '+(_ua?_ua.slice(0,10).split('-').reverse().join('/')+(_ua.length>15?' '+_ua.slice(11,16):''):'—')+' · operativa en vivo';
@@ -661,10 +653,9 @@ function pintar(){
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
-    tile('Vuelos '+(semUlt||''), num(vSem.length), num(cajasSem)+' cajas · FOB '+num(fobSem)+' $'+(cajasSem?' · '+num(fobSem/cajasSem,1)+' $/caja':'')) +
-    tile('Vuelos con algo pendiente', num(conAviso.length), conAviso.slice(0,3).map(function(v){return v.guia.slice(-4);}).join(', '), conAviso.length?chip('warn','revisar'):chip('ok','todo en orden'));
+    '';   // 10-12-2026 (Javier): sin la información de vuelos
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
-  document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
+  if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
       var inv=(v.inventario||{}).estado||'—', am=v.ambarx||'pendiente';
       return '<tr><td><span style="white-space:nowrap">'+esc(v.guia)+'</span><div class="sub">'+esc([v.origen,v.transitario].filter(Boolean).join(' · '))+'</div></td><td>'+esc(v.semana||'')+'</td><td>'+num(v.cajas)+'</td><td>'+num(fob)+'</td><td>'+(inv==='DEFINITIVO'?chip('ok','definitivo'):chip('warn',String(inv).toLowerCase()))+'</td><td>'+(am==='completo'?chip('ok','completo'):am==='anterior'?'<span class="sub">anterior</span>':chip('bad',am))+'</td></tr>';
@@ -757,13 +748,18 @@ function pintar(){
 
 /* ---------- datos en vivo ---------- */
 var pend=null; function luego(){ clearTimeout(pend); pend=setTimeout(pintar,150); }
+function oirUna(ruta, clave, fn){ db.ref(ruta).once('value').then(function(s){ D[clave]=fn?fn(s.val()):s.val(); luego(); }); }   // 10-12-2026: datos que no cambian en el día, una sola vez
 function oir(ruta, clave, fn){ db.ref(ruta).on('value', function(s){ D[clave]=fn?fn(s.val()):s.val(); luego(); }, function(e){ document.getElementById('upd').textContent='Sin acceso a los datos: '+e.message; }); }
 oir('buscaflor/dashboard','dash');
 oir('buscaflor/stockAmbarx','stock');
-oir('buscaflor/vuelos','vuelos', function(v){return v||{};});
+oirUna('buscaflor/vuelos','vuelos', function(v){return v||{};});
 oir('buscaflor/pedidosClientes','pedidos', function(v){return v||{};});
 oir('buscaflor/etiquetas/documentos','etiq', function(v){return v||{};});
-oir('buscaflor/reparto','reparto', function(v){return v||{};});
+// 10-12-2026: antes se bajaba todo buscaflor/reparto (12 MB con firmas y PDF) y la app tardaba mucho en abrir.
+// Ahora: los documentos solo del día (el repartidor solo reparte lo del día; Javier 10-12-2026) (lo anterior ya está en las ventas de AmbarX) y un resumen ligero de las entregas.
+D.reparto={};
+(function(){ for(var i=0;i<1;i++){ (function(f){ db.ref('buscaflor/reparto/'+f+'/docs').on('value', function(s){ var v=s.val(); if(v){ D.reparto[f]={docs:v}; } else delete D.reparto[f]; luego(); }); })(hoyISO(new Date(Date.now()-i*864e5))); } })();
+oir('buscaflor/repartoResumen','repRes', function(v){return v||{};});
 
 function fd(f){ return f? f.slice(8,10)+'/'+f.slice(5,7) : ''; }
 var SB_URL='https://fgkbkpdqwhpyunzbdpue.supabase.co/rest/v1/', SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZna2JrcGRxd2hweXVuemJkcHVlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc5NzMyOTksImV4cCI6MjA5MzU0OTI5OX0.UIRHQQRfn2U3xrn77Ij8YG4dXp57dsaaeFUhbNkmwJc';
@@ -796,11 +792,7 @@ function pintarEquipo(){
 }
 cargarEquipo(); setInterval(cargarEquipo,120000);
 
-oir('buscaflor/fincas','fincas', function(v){return v||{};});
-oir('buscaflor/cobros/resumen','cobRes');
-oir('buscaflor/cobros/pdf','cobPdf');
-oir('buscaflor/cobros/envios','cobEnv');
-oir('buscaflor/peticiones/cobros','petCobros');
+oirUna('buscaflor/cobros/resumen','cobRes');
 if(!D.contactos) oir('buscaflor/contactos','contactos', function(v){ var o={}; if(Array.isArray(v)) v.forEach(function(x,i){ if(x) o[i]=x; }); else if(v) o=v; return o; });
 oir('buscaflor/ventasAmbarx','ventasAmbarx', function(v){return v||{};});
 // 10-12-2026 (Javier): al abrir el cuadro de mando se pide a AmbarX lo de hoy (ventas, reparto y stock) si tiene más de 15 min,
@@ -821,10 +813,10 @@ document.getElementById('btnAct').onclick=pedirActualizar;
 var autoAct=false; setTimeout(function chk(){ if(autoAct) return; var va=D.ventasAmbarx; if(!va){ setTimeout(chk,1500); return; } autoAct=true;
   var h=new Date(), m=h.getHours()*60+h.getMinutes(), u=va.actualizado? new Date(va.actualizado).getTime():0;
   if(h.getDay()!==0 && m>=7*60 && m<=21*60+30 && Date.now()-u>15*60000) pedirActualizar(); }, 2500);
-oir('buscaflor/clientes/items','clientes', function(v){return v||{};});
-oir('buscaflor/articulos/items','articulos', function(v){return v||{};});
+oirUna('buscaflor/clientes/items','clientes', function(v){return v||{};});
+oirUna('buscaflor/articulos/items','articulos', function(v){return v||{};});
 oir('buscaflor/peticiones/agenteStock','agente');
-oir('buscaflor/peticiones/facturacionMes','factMes');
+oirUna('buscaflor/peticiones/facturacionMes','factMes');
 </script>
 
 <script>

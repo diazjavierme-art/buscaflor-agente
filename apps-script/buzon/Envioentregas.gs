@@ -39,6 +39,13 @@ function ee_fb(metodo, ruta, datos) {
   if (r.getResponseCode() >= 300) throw new Error('Firebase ' + r.getResponseCode() + ': ' + r.getContentText());
   return JSON.parse(r.getContentText() || 'null');
 }
+function ee_fbRaiz(metodo, ruta, datos) {   // ruta bajo buscaflor/ (EE_DB apunta a buscaflor/reparto/)
+  var o = { method: metodo, muteHttpExceptions: true, contentType: 'application/json' };
+  if (datos !== undefined) o.payload = JSON.stringify(datos);
+  var r = UrlFetchApp.fetch(EE_DB.replace(/reparto\/?$/, '') + ruta + '.json' + fbAuth_(), o);
+  if (r.getResponseCode() >= 300) throw new Error('Firebase ' + r.getResponseCode() + ': ' + r.getContentText());
+  return JSON.parse(r.getContentText() || 'null');
+}
 function ee_ahora() { return Utilities.formatDate(new Date(), EE_ZONA, "yyyy-MM-dd'T'HH:mm:ss"); }
 function ee_ms(hora) { try { return Utilities.parseDate(String(hora).slice(0, 19), EE_ZONA, "yyyy-MM-dd'T'HH:mm:ss").getTime(); } catch (e) { return 0; } }
 function ee_esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -53,6 +60,9 @@ function enviarEntregasSinAmbarx() {
     for (var atras = 0; atras < EE_DIAS; atras++) {
       var f = Utilities.formatDate(new Date(Date.now() - atras * 864e5), EE_ZONA, 'yyyy-MM-dd');
       var ent = ee_fb('GET', f + '/entregas') || {}, docs = null;
+      // 10-12-2026: resumen ligero de las entregas para el cuadro de mando (sin firmas ni PDF), en buscaflor/repartoResumen/<fecha>
+      try { var rs = {}; Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', forma: c.forma || '', importe: +c.importe || 0 }; });
+        if (Object.keys(rs).length) ee_fbRaiz('PUT', 'repartoResumen/' + f, rs); } catch (e) { Logger.log('resumen reparto ' + f + ': ' + e); }
       // Envíos pedidos desde la oficina (documento sin firmar, cuando quiera la oficina)
       var envs = ee_fb('GET', f + '/envios') || {};
       Object.keys(envs).forEach(function (k) {
