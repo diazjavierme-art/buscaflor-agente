@@ -771,6 +771,54 @@ async function revisarComprasMirar(browser) {
   finally { if (page) await page.close().catch(() => {}); }
 }
 
+// Exploración de un informe de ventas (10-12-2026): genera el informe pedido igual que el script y guarda opciones y filas
+async function explorarInformeVentas(browser) {
+  const pet = await fb('GET', 'buscaflor/peticiones/explorarInforme').catch(() => null);
+  if (!pet || pet.estado !== 'pedida') return;
+  await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'enCurso', empezado: ahoraLocal() }).catch(() => {});
+  let page = null;
+  try {
+    page = await browser.newPage();
+    await abrirAmbarx(page, 'explorar informe');
+    await irAmbarx(page, pet.ruta); await espera(5000);
+    const r = await page.evaluate(new Function('pet', HONDO + `return (async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      const hasta = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v = null; try { v = fn(); } catch (e) {} if (v) return v; await espera(500); } return null; };
+      const sel = await hasta(() => hondo(document, 'vaadin-select').find(s => s.label === 'Formato'), 30000);
+      if (!sel) return { error: 'sin select' };
+      sel.opened = true; await espera(1500);
+      const opciones = hondo(document, 'vaadin-select-item').map(i => (i.value + '=' + (i.textContent || '').trim()));
+      sel.opened = false; await espera(500);
+      if (pet.soloOpciones) return { opciones, antesValor: sel.value };
+      const antesValor = sel.value;
+      sel.value = pet.formato; sel.dispatchEvent(new CustomEvent('value-changed', { detail: { value: pet.formato } })); sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await espera(700);
+      const dps = hondo(document, 'vaadin-date-picker').filter(d => /^(Desde|Hasta)$/.test(d.label || ''));
+      for (const d of dps) { d.value = d.label === 'Desde' ? pet.desde : pet.hasta; d.dispatchEvent(new CustomEvent('change', { bubbles: true })); await espera(400); }
+      await espera(600);
+      const gen = hondo(document, 'vaadin-button').find(b => /Generar informe/i.test(b.textContent));
+      const antes = new Set(hondo(document, 'a[href*="dynamic/resource"]').map(a => a.href));
+      gen.click();
+      const pdf = await hasta(() => hondo(document, 'a[href*="dynamic/resource"]').find(a => !antes.has(a.href)) || (hondo(document,'*').some(e => e.childElementCount === 0 && /Ha ocurrido un error/i.test(e.textContent || '')) ? 'error' : null), 150000);
+      if (!pdf || pdf === 'error') return { opciones, antesValor, error: 'no genera: ' + pdf };
+      const tt = hondo(document, 'vaadin-tooltip').find(t => /Descargar como HTML/i.test(t.text || t.textContent || ''));
+      const bH = tt && (tt.target || (tt.getAttribute('for') && document.getElementById(tt.getAttribute('for'))));
+      if (!bH) return { opciones, error: 'sin boton html' };
+      const antesH = new Set(hondo(document, 'a[href*="dynamic/resource"]').map(a => a.href));
+      bH.click();
+      const h = await hasta(() => hondo(document, 'a[href*="dynamic/resource"]').find(a => /\\.html?/i.test(a.href) && !antesH.has(a.href)), 90000);
+      if (!h) return { opciones, error: 'sin html' };
+      const txt = await fetch(h.href, { credentials: 'include' }).then(r => r.text());
+      const d = new DOMParser().parseFromString(txt, 'text/html');
+      const filas = [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr')).map(tr => [...tr.children].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()).filter(x => x !== '')).filter(r => r.length);
+      return { opciones, antesValor, n: filas.length, filas: filas.slice(0, 40).map(r => r.length + ': ' + r.join(' | ').slice(0, 300)), largo: txt.length, inicio: txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 1500) };
+    })();`), pet);
+    await fb('PUT', 'buscaflor/exploraciones/informe', { hora: ahoraLocal(), pet, ...r });
+    await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {});
+    log('Explorar informe: hecho');
+  } catch (e) { log('Explorar informe: error', e.message); await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'error', error: e.message }).catch(() => {}); }
+  finally { if (page) await page.close().catch(() => {}); }
+}
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -861,6 +909,7 @@ async function sesion() {
       // con el orden anterior grabarVuelos no llegaba a ejecutarse nunca.
       if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
+      if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
