@@ -324,7 +324,8 @@
     const albD = leerDetallado(await informeVentas('informe/albaranesventa', '2', desde, hasta, avisar));
     // 2. Facturas: base por documento
     const facB = {};
-    const filasF = filasInforme(await informeVentas('informe/facturasventa', '5', desde, hasta, avisar));
+    // 10-12-2026: AmbarX cambió los formatos del informe de facturas: 1 = «Facturas de ventas» (con bases), 5 = «Detallado (Líneas)»
+    const filasF = filasInforme(await informeVentas('informe/facturasventa', '1', desde, hasta, avisar));
     for (const r of filasF) {
       if (!(esDocV(r[0]) && esFechaV(r[1]) && r.length >= 12)) continue;
       const L = r.length, conNif = /^\d+$/.test(r[3] || '') && !/^\d+$/.test(r[4] || '');
@@ -340,7 +341,7 @@
     const cache = (await fb('GET', RUTA_VEN + '/facturas')) || {};
     const dias = [...new Set(Object.entries(facB).filter(([k]) => !cache[claveFb(k)]).map(([, x]) => x.f))].sort();
     for (const d of dias) {
-      const det = leerDetallado(await informeVentas('informe/facturasventa', '4', d, d, avisar));
+      const det = leerDetallado(await informeVentas('informe/facturasventa', '5', d, d, avisar));
       const nuevas = {};
       for (const [k, x] of Object.entries(facB)) {
         if (x.f !== d || cache[claveFb(k)]) continue;
