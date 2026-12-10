@@ -94,8 +94,8 @@ function enviarEntregasSinAmbarx() {
           var pr2 = (dr.emails || []).filter(function (x) { return x && /@/.test(x); });
           if (!pr2.length) { ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'sinEmail', hora: ee_ahora(), tipo: 'recibi' }); return; }
           // 10-12-2026 (Javier): con el recibí va también el albarán o la factura. Se espera a que el robot deje el PDF
-          // oficial de AmbarX en pdfs/<nº> (tarda segundos); si en 15 min no está, va el documento hecho aquí con sus líneas.
-          var pdfOf = ee_fb('GET', f + '/pdfs/' + k);
+          // original de AmbarX sin firmar en originales/<nº> (tarda segundos); si en 15 min no está, va el documento hecho aquí con sus líneas.
+          var pdfOf = ee_fb('GET', f + '/originales/' + k);   // original de AmbarX SIN firmar (solo la hoja ORIGINAL)
           var espera = (Date.now() - ee_ms(e.hora)) / 60000;
           if (!pdfOf && espera < 15 && a.firma !== 'error') return;
           try {
