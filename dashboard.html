@@ -251,9 +251,8 @@ button:disabled{cursor:not-allowed}
       <div class="pernav"><button id="perAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="perEtq"></span><button id="perSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
     <div class="tiles" id="rTiles"></div>
-    <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas, stock y vuelos (10-12-2026: antes pestaña «Hoy»).</div></div>
+    <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
-    <div class="card"><h3>Vuelos recientes</h3><div class="sub">FOB de las facturas de fincas y estado en AmbarX.</div><div class="scroll" id="tVuelos"></div></div>
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
@@ -661,10 +660,9 @@ function pintar(){
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
-    tile('Vuelos '+(semUlt||''), num(vSem.length), num(cajasSem)+' cajas · FOB '+num(fobSem)+' $'+(cajasSem?' · '+num(fobSem/cajasSem,1)+' $/caja':'')) +
-    tile('Vuelos con algo pendiente', num(conAviso.length), conAviso.slice(0,3).map(function(v){return v.guia.slice(-4);}).join(', '), conAviso.length?chip('warn','revisar'):chip('ok','todo en orden'));
+    '';   // 10-12-2026 (Javier): sin la información de vuelos
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
-  document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
+  if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
       var inv=(v.inventario||{}).estado||'—', am=v.ambarx||'pendiente';
       return '<tr><td><span style="white-space:nowrap">'+esc(v.guia)+'</span><div class="sub">'+esc([v.origen,v.transitario].filter(Boolean).join(' · '))+'</div></td><td>'+esc(v.semana||'')+'</td><td>'+num(v.cajas)+'</td><td>'+num(fob)+'</td><td>'+(inv==='DEFINITIVO'?chip('ok','definitivo'):chip('warn',String(inv).toLowerCase()))+'</td><td>'+(am==='completo'?chip('ok','completo'):am==='anterior'?'<span class="sub">anterior</span>':chip('bad',am))+'</td></tr>';
