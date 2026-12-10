@@ -762,9 +762,9 @@ oir('buscaflor/vuelos','vuelos', function(v){return v||{};});
 oir('buscaflor/pedidosClientes','pedidos', function(v){return v||{};});
 oir('buscaflor/etiquetas/documentos','etiq', function(v){return v||{};});
 // 10-12-2026: antes se bajaba todo buscaflor/reparto (12 MB con firmas y PDF) y la app tardaba mucho en abrir.
-// Ahora: los documentos solo de los 4 últimos días (lo anterior ya está en las ventas de AmbarX) y un resumen ligero de las entregas.
+// Ahora: los documentos solo del día (el repartidor solo reparte lo del día; Javier 10-12-2026) (lo anterior ya está en las ventas de AmbarX) y un resumen ligero de las entregas.
 D.reparto={};
-(function(){ for(var i=0;i<4;i++){ (function(f){ db.ref('buscaflor/reparto/'+f+'/docs').on('value', function(s){ var v=s.val(); if(v){ D.reparto[f]={docs:v}; } else delete D.reparto[f]; luego(); }); })(hoyISO(new Date(Date.now()-i*864e5))); } })();
+(function(){ for(var i=0;i<1;i++){ (function(f){ db.ref('buscaflor/reparto/'+f+'/docs').on('value', function(s){ var v=s.val(); if(v){ D.reparto[f]={docs:v}; } else delete D.reparto[f]; luego(); }); })(hoyISO(new Date(Date.now()-i*864e5))); } })();
 oir('buscaflor/repartoResumen','repRes', function(v){return v||{};});
 
 function fd(f){ return f? f.slice(8,10)+'/'+f.slice(5,7) : ''; }
