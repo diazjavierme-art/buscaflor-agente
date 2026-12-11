@@ -115,7 +115,8 @@ function lectorDoc_(blobFn, ctx) {
     const mimeIA = /pdf/.test(mime) ? 'application/pdf' : /jpe?g/.test(mime) ? 'image/jpeg' : /png/.test(mime) ? 'image/png' : '';
     if (!mimeIA) return (r = null);                             // HEIC, Excel…: la IA no lo puede leer
     r = iaJson_('Documento (PDF o foto) recibido por una empresa española. Responde SOLO JSON: ' +
-      '{"tipo":"FACTURA|ESTADO_CUENTA|JUSTIFICANTE|OTRO","fecha":"AAAA-MM-DD","emisor":"","cliente":"","para_buscaflor":true|false,"de_buscaflor":true|false,"inmueble":""}. ' +
+      '{"tipo":"FACTURA|ESTADO_CUENTA|JUSTIFICANTE|OTRO","fecha":"AAAA-MM-DD","emisor":"","cliente":"","para_buscaflor":true|false,"de_buscaflor":true|false,"inmueble":"","moneda":"EUR|USD|…","pais_emisor":"ES|EC|CO|…"}. ' +
+      'moneda = moneda del total; pais_emisor = país de quien emite (código ISO de 2 letras). ' +
       'JUSTIFICANTE = justificante o detalle de UN pago o cargo bancario concreto (transferencia, recibo domiciliado, pago de tributos o impuestos, ' +
       '"detalle del movimiento" del banco); no es un extracto con muchos movimientos. ' +
       'inmueble = si el documento es de un inmueble concreto (IBI, comunidad de propietarios, agua, luz, basura, seguro de hogar, alquiler, notaría…), ' +
@@ -1618,7 +1619,16 @@ function guardarAdjuntos_(msg, tipo, proveedor, from, asunto, cuerpo, fecha, ctx
     }
     const esEecc = !awb && esEstadoCuenta_(nombre, asunto, tipo, leer, cuerpo);
     // Proveedores españoles: se archiva (carpeta y nombre) con la fecha de la FACTURA, no la del correo
-    const tipoArch = tipoDeArchivo_(tipo, nombre, asunto, esEecc, leer);     // OTROS con factura a nombre de Buscaflor → gasto España
+    let tipoArch = tipoDeArchivo_(tipo, nombre, asunto, esEecc, leer);     // OTROS con factura a nombre de Buscaflor → gasto España
+    // 11-12-2026 (Floranrosa 1039559 corregida acabó en gastos de España): una factura en USD o de un emisor de fuera de España
+    // que llega por un remitente ESPAÑA/OTROS no es un gasto nacional: si trae guía aérea, va a su vuelo como factura de finca.
+    if (!awb && !esEecc && tipoArch === 'ESPAÑA' && /\.pdf$/i.test(nombre)) {
+      const rx = leer();
+      if (rx && (String(rx.moneda || '').toUpperCase() === 'USD' || /^(EC|CO)$/i.test(String(rx.pais_emisor || '')))) {
+        const a = geminiAwbDeFactura_(att.copyBlob(), 'application/pdf');
+        if (a) { awb = a; tipoArch = 'FINCA'; Logger.log('Factura extranjera ' + nombre + ' (' + (rx.emisor || '') + '): no es gasto de España, va al vuelo ' + a); }
+      }
+    }
     const fechaDoc = (esEecc || esAlbaran_(nombre, asunto)) ? fecha : fechaFactura_(nombre, fecha, tipoArch, leer);
     if (!awb && !esEecc && (tipo === 'FINCA' || tipo === 'TRANSITARIO') && /\.pdf$/i.test(nombre) && ctx.llamadasGemini < CONFIG.MAX_GEMINI_CALLS) {
       ctx.llamadasGemini++;
@@ -2582,6 +2592,12 @@ function recolocarSinVuelo_(ctx, t0) {
             !EECC_REGEX.test(file.getName()) && ctx.llamadasGemini < CONFIG.MAX_GEMINI_CALLS) {
           ctx.llamadasGemini++;
           awb = geminiAwbDeFactura_(file.getBlob(), 'application/pdf');
+          props.setProperty(clave, awb || 'SIN AWB');
+        }
+        // 11-12-2026 (Thanks Flowers 100.xlsx): las facturas en Excel también traen la guía; se busca en su texto (una vez)
+        if (!awb && /spreadsheet|ms-excel/i.test(file.getMimeType()) && !props.getProperty(clave) && typeof excelATexto_ === 'function') {
+          const a = extraerAwbs_(excelATexto_(file) || '');
+          awb = a.length === 1 ? a[0] : '';
           props.setProperty(clave, awb || 'SIN AWB');
         }
         if (!awb) continue;
