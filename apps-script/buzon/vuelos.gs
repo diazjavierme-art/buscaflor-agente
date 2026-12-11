@@ -710,8 +710,14 @@ function filasAlerta_(mios) {
  * HAWB de la Final Alert que no tienen factura. Manda el HAWB: una factura con HAWB solo cubre el suyo. Una factura SIN HAWB
  * cubre una fila de su misma finca (y, en un grupo, de su misma empresa: Cantiza Growers ≠ Valthomig).
  */
+// Envíos (HAWB) de la Final Alert que Javier da por cubiertos aunque no haya factura a su nombre: p. ej. muestras que
+// otra exportadora factura a 0 $ en una sola factura para varias fincas (Thanks Flowers 100: Chaskaroses y Páramo Roses).
+const HAWB_CUBIERTOS = { '075-69149231': ['L02526463', 'L02526471'] };   // 11-12-2026
 function faltanPorAlerta_(mios, fincas) {
-  const filas = filasAlerta_(mios);
+  let filas = filasAlerta_(mios);
+  const awbV = ((mios || []).find(d => d && d.awb) || {}).awb;
+  const cubiertos = (HAWB_CUBIERTOS[awbV] || []).map(normHawb_);
+  if (cubiertos.length) filas = filas.filter(a => cubiertos.indexOf(normHawb_(a.hawb)) < 0);
   if (!filas.length) return [];
   const libres = fincas.filter(f => normHawb_(f.hawb).length < 5);
   return filas.filter(a => {
