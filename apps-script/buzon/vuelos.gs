@@ -669,7 +669,11 @@ function reubicarPorHawb_(docs, vuelos) {
     try {
       if (DriveApp.getFileById(id).isTrashed()) return;                   // la borraste: no se mueve
       moverFacturaDeVuelo_(id, d, d.awb, otros[0], vuelos);
-    } catch (e) { Logger.log('No se pudo pasar de vuelo ' + (d.nombre || id) + ': ' + e); }
+    } catch (e) {
+      Logger.log('No se pudo pasar de vuelo ' + (d.nombre || id) + ': ' + e);
+      // 11-12-2026: si el archivo ya no existe, se anula su lectura para que no se reintente en cada pasada
+      if (/encontrar ning|not found/i.test(String(e))) anularDocIA_(id, d, 'archivo no encontrado');
+    }
   });
 }
 
@@ -814,6 +818,16 @@ function totalFactura_(d) {
   return Math.round((flete + suma) * 100) / 100;
 }
 
+function anularDocIA_(id, d, motivo) {
+  try {
+    const sh = hojaDocs_();
+    if (sh.getLastRow() < 2) return;
+    const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues();
+    for (let i = 0; i < ids.length; i++) if (ids[i][0] === id && !/^ANULADA/.test(String(ids[i][1])))
+      sh.getRange(i + 2, 2).setValue('ANULADA ' + ids[i][1] + ' (' + motivo + ')');
+    d.awb = '';
+  } catch (e) { Logger.log('Anular ' + id + ': ' + e); }
+}
 function moverFacturaDeVuelo_(id, d, deAwb, aAwb, vuelos) {
   const destino = vuelos.find(v => v.awb === aAwb);
   if (!destino) return;                                                   // el vuelo correcto aún no tiene carpeta
@@ -2117,9 +2131,11 @@ function guardarPrecios_(p) {
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
   if (vals.length) sh.getRange(2, 1, vals.length, 3).setValues(vals);
 }
+const MAX_ERRORES_LECTURA = 6;   // 11-12-2026: un documento que falla 6 veces (p. ej. PDF vacío) deja de reintentarse cada hora
 function cargarDocs_() {
-  const sh = hojaDocs_(), out = {};
+  const sh = hojaDocs_(), out = {}, errores = {};
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(r => {
+    if (r[0] && r[2] === 'ERROR') { const e = errores[r[0]] = errores[r[0]] || { n: 0, awb: r[1], nombre: String(r[3] || '') }; e.n++; }
     if (!r[0] || r[2] === 'ERROR') return;          // los errores se reintentan en la siguiente pasada
     let data = {}; try { data = JSON.parse(r[4]); } catch (e) {}
     const tipo = (r[2] !== 'ERROR' && esPreAlert_(r[3])) ? 'PREALERT' : r[2];
@@ -2134,6 +2150,10 @@ function cargarDocs_() {
       if (e) data.finca = e.toUpperCase();
     }
     out[r[0]] = { awb: r[1], tipo: tipo, data: data, nombre: String(r[3] || '') };
+  });
+  // Errores repetidos: se da el documento por leído (tipo ERROR) para no llamar a la IA cada hora con él
+  Object.keys(errores).forEach(id => {
+    if (!out[id] && errores[id].n >= MAX_ERRORES_LECTURA) out[id] = { awb: errores[id].awb, tipo: 'ERROR', data: {}, nombre: errores[id].nombre };
   });
   return out;
 }
