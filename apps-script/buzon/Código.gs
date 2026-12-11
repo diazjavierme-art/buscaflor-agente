@@ -2186,7 +2186,7 @@ function geminiAwbDeFactura_(blob, mime) {
 // Usa CLAUDE_API_KEY si existe en Propiedades del script; si no, GEMINI_API_KEY.
 function iaDisponible_() {
   const p = PropertiesService.getScriptProperties();
-  return !!(p.getProperty('CLAUDE_API_KEY') || p.getProperty('GEMINI_API_KEY'));
+  return !!p.getProperty('CLAUDE_API_KEY');
 }
 
 let iaUltimoError_ = '';   // motivo del último fallo de lectura (lo enseña el resumen de Gastos)
@@ -2195,7 +2195,6 @@ function iaJson_(prompt, blob, mime, maxTokens, modelo) {
   iaUltimoError_ = '';
   const p = PropertiesService.getScriptProperties();
   const claude = p.getProperty('CLAUDE_API_KEY');
-  const gemini = p.getProperty('GEMINI_API_KEY');
   const leer = txt => {
     if (!txt) return null;
     try {
@@ -2209,8 +2208,8 @@ function iaJson_(prompt, blob, mime, maxTokens, modelo) {
   if (claude && modelo) r = leer(llamarClaude_(claude, prompt, blob, mime, Math.max(16000, maxTokens || 0), modelo));
   // 2) modelo de siempre (o si el potente falla / responde vacío)
   if (!r && claude) r = leer(llamarClaude_(claude, prompt, blob, mime, maxTokens));
-  // 3) Gemini de respaldo
-  if (!r && gemini) r = leer(llamarGemini_(gemini, prompt, blob, mime));
+  // 3) Respaldo (11-12-2026, Javier: sin Gemini, solo Claude): otra vez Claude con el doble de margen por si la respuesta salió cortada
+  if (!r && claude && !/vac|empty/i.test(iaUltimoError_ || '')) r = leer(llamarClaude_(claude, prompt, blob, mime, Math.max(8000, (maxTokens || 300) * 2)));
   return r;
 }
 
