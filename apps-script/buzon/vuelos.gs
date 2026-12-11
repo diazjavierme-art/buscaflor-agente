@@ -136,6 +136,8 @@ function revisarVuelos() {
           docs[f.getId()] = { awb: awb, tipo: r ? r._tipo : 'ERROR', data: r || {}, nombre: f.getName() };
           guardarDoc_(f, awb, docs[f.getId()]);
           crearAccesoPago_(f, docs[f.getId()]);
+          if (r && r._tipo === 'FINCA') sustituirFacturaRepetida_(docs, f.getId(), awb);
+          if (!r && tipo === 'DOC') avisarLecturaFallida_(awb, f);
         }
       }
       try { reubicarPorHawb_(docs, vuelosRecientes); } catch (e) { Logger.log('Reubicar por HAWB: ' + e); }
@@ -826,6 +828,31 @@ function totalFactura_(d) {
   return Math.round((flete + suma) * 100) / 100;
 }
 
+// 11-12-2026: la finca manda la factura corregida con el MISMO número (Floranrosa 1039559: 962,50 → 1.167 USD):
+// vale la última leída; la anterior se anula para que no cuente dos veces.
+function sustituirFacturaRepetida_(docs, idNuevo, awb) {
+  const n = docs[idNuevo], num = String((n.data || {}).numero || '').replace(/^0+/, '');
+  if (!num) return;
+  Object.keys(docs).forEach(id => {
+    const d = docs[id];
+    if (id === idNuevo || d.tipo !== 'FINCA' || d.awb !== awb) return;
+    if (String((d.data || {}).numero || '').replace(/^0+/, '') !== num || !mismaFinca_((d.data || {}).finca, (n.data || {}).finca)) return;
+    anularDocIA_(id, d, 'sustituida por ' + n.nombre);
+    d.tipo = 'ANULADA';
+    Logger.log('Factura ' + num + ' de ' + (n.data.finca || '') + ': vale ' + n.nombre + ', se anula ' + d.nombre);
+  });
+}
+// 11-12-2026: si la IA no puede leer un documento del vuelo (guía, Master…), un aviso por correo (una vez por archivo)
+function avisarLecturaFallida_(awb, f) {
+  try {
+    const p = PropertiesService.getScriptProperties(), k = 'AVL_' + f.getId();
+    if (p.getProperty(k)) return;
+    p.setProperty(k, '1');
+    MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] No se ha podido leer un documento del vuelo ' + awb,
+      'El documento "' + f.getName() + '" del vuelo ' + awb + ' no se ha podido leer con la IA (' + (iaUltimoError_ || 'sin respuesta') +
+      '). Mientras no se lea, el inventario de ese vuelo puede quedarse parado. Se reintenta en cada pasada.');
+  } catch (e) { Logger.log('Aviso lectura ' + awb + ': ' + e); }
+}
 function anularDocIA_(id, d, motivo) {
   try {
     const sh = hojaDocs_();
