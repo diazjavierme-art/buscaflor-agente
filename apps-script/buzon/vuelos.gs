@@ -195,7 +195,7 @@ function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
       '(finca = nombre del EMBARCADOR, piezas = total de piezas del embarcador, kg = su PESO REAL total en kg, sumando todas sus líneas ' +
       'o usando su fila de total; NO uses el peso volumen ni las medidas de la caja en cm). La suma de kg debe dar el peso total del recibo. ' +
       'OTRO = cualquier otro documento.',
-      blob, 'application/pdf', 3000);
+      blob, 'application/pdf', 8000);   // 11-12-2026: 3000 cortaba la Master con muchas fincas (Logike, 14 fincas)
     if (!r) return null;
     r._tipo = ['MASTER', 'FLETE', 'GUIA', 'PESOS'].indexOf(r.tipo_doc) >= 0 ? r.tipo_doc : 'DOC';
     if (r._tipo === 'MASTER' && blob) completarKgMaster_(r, blob);
