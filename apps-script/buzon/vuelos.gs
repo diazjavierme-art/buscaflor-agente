@@ -502,7 +502,9 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     return ok;
   };
   ponerHawbAlerta_(m.fincas || [], mios);                 // HAWB de cada finca de la Master sacado de la Final Alert
-  const faltan = (m.fincas || []).filter(mf => !cubierta_(mf, fincas) && !casiCubierta(mf) && !porCajas(mf));
+  const cubHawb = (HAWB_CUBIERTOS[awb] || []).map(normHawb_);   // muestras sin factura propia que Javier da por cubiertas
+  const faltan = (m.fincas || []).filter(mf => cubHawb.indexOf(normHawb_(mf.hawb)) < 0 &&
+    !cubierta_(mf, fincas) && !casiCubierta(mf) && !porCajas(mf));
   // …y lo que la Final Alert dice que vuela y no tiene factura (aunque la Master lo dé por cubierto con otra del grupo)
   faltanAlerta.forEach(a => {
     if (!faltan.some(f => normHawb_(f.hawb) === normHawb_(a.hawb))) faltan.push({ finca: a.finca, hawb: a.hawb, piezas: a.piezas });
@@ -2143,6 +2145,7 @@ function cargarDocs_() {
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(r => {
     if (r[0] && r[2] === 'ERROR') { const e = errores[r[0]] = errores[r[0]] || { n: 0, awb: r[1], nombre: String(r[3] || '') }; e.n++; }
     if (!r[0] || r[2] === 'ERROR') return;          // los errores se reintentan en la siguiente pasada
+    if (/^ANULADA/i.test(String(r[1] || ''))) { out[r[0]] = { awb: '', tipo: 'ANULADA', data: {}, nombre: String(r[3] || '') }; return; }   // 11-12-2026: lectura anulada: ni cuenta ni se reintenta
     let data = {}; try { data = JSON.parse(r[4]); } catch (e) {}
     const tipo = (r[2] !== 'ERROR' && esPreAlert_(r[3])) ? 'PREALERT' : r[2];
     // La IA a veces pone como finca al CLIENTE (Rosas de Buscaflor): se usa el proveedor del nombre del archivo
