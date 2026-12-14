@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.45
+// @version      0.9.46
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.45';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.46';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -30,7 +30,7 @@
   const RUTA_REP = 'buscaflor/reparto';                // /<YYYY-MM-DD>/docs/<nº>
   const STOCK_DIA_MIN = 30;                            // stock automático cada 30 min (10-12-2026, antes 5: Querry dice que tantas llamadas colapsaban AmbarX)
   const STOCK_TARDE_MIN = 30;                          // también por la tarde cada 30 min
-  const REP_AUTO_MIN = 10;                             // de 6:30 a 15:00 refresca el reparto cada 10 min (10-12-2026, antes 1)
+  const REP_AUTO_MIN = 5;                              // de 6:30 a 15:00 refresca el reparto cada 5 min (14-12-2026, Javier; antes 10, y antes 1)
 
   const pad = n => String(n).padStart(2, '0');
   const ahoraISO = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
