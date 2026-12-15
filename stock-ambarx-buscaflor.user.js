@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.47
+// @version      0.9.48
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.47';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.48';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -802,13 +802,16 @@
   }
 
   const DIAS_ENTREGAS = 3; // hoy y los 2 días anteriores
+  // 15-12-2026 (Javier): repasar todo el mes para escribir las observaciones que no se guardaron; en esos días solo se hace ese paso
+  const OBS_DESDE = '2026-12-01';
   async function pasarEntregas() {
     if (ocupado) return;
     // Repasa hoy y los 2 días anteriores (3 días): si el servidor estuvo parado, las entregas firmadas que quedaron
     // sin pasar a AmbarX se terminan al volver. Va día a día (primero hoy); el resto en las vueltas siguientes.
-    let f = '', ent = {}, pend = [];
+    let f = '', ent = {}, pend = [], soloObs = false;
     // Cada paso (firma, cobro, PDF) va por su lado: si uno falla, los demás se hacen igual (3 intentos cada uno)
     const pasos = e => { const a = e.ambarx || {}, c = e.cobro || {}, n = a.n || {};
+      if (soloObs) return { obs: OBS_AMBARX && e.estado === 'entregado' && (!a.obs || !a.obsV) && (n.obs || 0) < 3 };
       return {
         firma: !!e.firma && !a.firma && (n.firma || 0) < 3,
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
@@ -818,9 +821,12 @@
         recibi: !!e.firma && !!e.emailDirecto && !a.recibi && (n.recibi || 0) < 3   // 10-12-2026: el recibí queda adjunto al documento en AmbarX
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
-    for (let atras = 0; atras < DIAS_ENTREGAS; atras++) {
+    const diasObs = Math.max(DIAS_ENTREGAS, Math.floor((Date.now() - new Date(OBS_DESDE + 'T00:00:00').getTime()) / 864e5) + 1);
+    for (let atras = 0; atras < diasObs; atras++) {
+      soloObs = atras >= DIAS_ENTREGAS;
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
+      if (fd < OBS_DESDE) break;
       const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
       const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs || p.recibi; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
