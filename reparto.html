@@ -727,16 +727,19 @@ function hojaRutaPdfExterno(c){
   var docs=ordenar(lista().filter(function(d){ return comDe(d)===c; }), c), doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'landscape'}), par=[], idx={};
   docs.forEach(function(d){ var en=entrega(d), key=(d.cliCod||d.cliente)+'|'+en.direccion+'|'+en.poblacion;
     if(idx[key]!=null){ par[idx[key]].docs.push(d.num); return; }
-    idx[key]=par.length; par.push({ cliente:d.cliente, nombre:en.nombre, dir:en.direccion, pob:en.poblacion, tel:en.tel||'', docs:[d.num] }); });
+    idx[key]=par.length; par.push({ cliente:d.cliente, nombre:en.nombre, dir:en.direccion, pob:en.poblacion, tel:en.tel||'', docs:[d.num], c:coordDe(d) }); });
+  // Km aproximados (Javier, 15-12-2026): línea recta × 1,3 desde la nave, acumulados por parada, y total con la vuelta a la nave
+  var pos=ALM, acum=0, sinUbicar=0; par.forEach(function(p){ if(!p.c){ p.km=''; sinUbicar++; return; } acum+=km(pos,p.c)*1.3; pos=p.c; p.km=String(Math.round(acum)); });
+  var kmTotal=Math.round(acum+(pos===ALM?0:km(pos,ALM)*1.3));
   var pueblos=[]; par.forEach(function(p){ var x=String(p.pob||'').split(',')[0].trim(); if(x && pueblos.indexOf(x)<0) pueblos.push(x); });
   doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.text('Hoja de ruta '+nombreRep(c)+' · '+fechaLarga(S.fecha).replace(/^Hoy · /,''),10,14);
   doc.setFont('helvetica','normal'); doc.setFontSize(9);
-  doc.text('Rosas de Buscaflor La Mejor S.L. · Salida desde la nave'+(pueblos.length?' · Ruta: '+pueblos.join(', '):'')+' · '+par.length+' entregas',10,20);
-  doc.autoTable({ startY:25, head:[['Nº','Cliente','Dirección','Teléfono','Documento','Cajas','Nota','Recibe / firma']],
-    body:par.map(function(p,i){ return [i+1, p.cliente+(p.nombre?'\n'+p.nombre:''), [p.dir,p.pob].filter(Boolean).join(' · ')||'(llamar para la dirección)', p.tel, p.docs.join(' · '), '', '', '']; })
-      .concat([[{content:'TOTAL',colSpan:5,styles:{fontStyle:'bold',halign:'right'}},'','','']]),
+  doc.text('Rosas de Buscaflor La Mejor S.L. · Salida desde la nave'+(pueblos.length?' · Ruta: '+pueblos.join(', '):'')+' · '+par.length+' entregas · unos '+kmTotal+' km con la vuelta'+(sinUbicar?' ('+sinUbicar+' sin ubicar, no cuentan)':''),10,20);
+  doc.autoTable({ startY:25, head:[['Nº','Km','Cliente','Dirección','Teléfono','Documento','Cajas','Nota','Recibe / firma']],
+    body:par.map(function(p,i){ return [i+1, p.km, p.cliente+(p.nombre?'\n'+p.nombre:''), [p.dir,p.pob].filter(Boolean).join(' · ')||'(llamar para la dirección)', p.tel, p.docs.join(' · '), '', '', '']; })
+      .concat([[{content:'TOTAL',colSpan:6,styles:{fontStyle:'bold',halign:'right'}},'','','']]),
     margin:{left:10,right:10}, theme:'grid', styles:{fontSize:8.5,textColor:0,lineColor:120,lineWidth:0.1,minCellHeight:11,valign:'middle'}, headStyles:{fillColor:false,fontStyle:'bold'},
-    columnStyles:{0:{cellWidth:9},1:{cellWidth:50},2:{cellWidth:62},3:{cellWidth:30},4:{cellWidth:30},5:{cellWidth:15},6:{cellWidth:30},7:{cellWidth:42}} });
+    columnStyles:{0:{cellWidth:9},1:{cellWidth:11,halign:'right'},2:{cellWidth:48},3:{cellWidth:58},4:{cellWidth:30},5:{cellWidth:30},6:{cellWidth:15},7:{cellWidth:30},8:{cellWidth:37}} });
   var y=Math.min(doc.lastAutoTable.finalY+12, 200); doc.setFontSize(9);
   doc.text('Firma del transportista: ______________________________     Hora de salida: __________     Cajas cargadas: __________',10,y);
   compartirPdf(doc,'Hoja_ruta_'+nombreRep(c).replace(/\s+/g,'_')+'_'+S.fecha+'.pdf','Hoja de ruta '+nombreRep(c));
