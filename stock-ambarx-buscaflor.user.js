@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.48
+// @version      0.9.49
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.48';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.49';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -669,7 +669,8 @@
   // Observaciones de la entrega en la pestaña «Observaciones» del documento (Javier, 10-12-2026: hora, quién recibe, repartidor, cobro y nota)
   async function anotarEnAmbarx(doc, texto) {
     const W = doc.defaultView;
-    const tab = await hastaQue(() => hondo(doc, 'vaadin-tab').find(t => /^Observaciones$/i.test((t.textContent || '').trim())), 40000);
+    // 15-12-2026: si el documento ya tiene observaciones, AmbarX pone el número delante («1Observaciones»)
+    const tab = await hastaQue(() => hondo(doc, 'vaadin-tab').find(t => /^\d*\s*Observaciones$/i.test((t.textContent || '').trim())), 40000);
     if (!tab) throw new Error('No encuentro la pestaña «Observaciones» del documento');
     tab.click(); await espera(1200);
     const ta = await hastaQue(() => hondo(doc, 'vaadin-text-area').find(x => x.getBoundingClientRect().width > 0), 10000);
@@ -810,14 +811,17 @@
     // sin pasar a AmbarX se terminan al volver. Va día a día (primero hoy); el resto en las vueltas siguientes.
     let f = '', ent = {}, pend = [], soloObs = false;
     // Cada paso (firma, cobro, PDF) va por su lado: si uno falla, los demás se hacen igual (3 intentos cada uno)
+    // Observaciones pendientes: sin la marca obsV (guardadas de verdad). Las que dieron error una vez se reintentan (obsReint),
+    // porque hasta 0.9.49 fallaban las de documentos que ya tenían alguna observación (15-12-2026)
+    const obsPend = (e, a, n) => OBS_AMBARX && e.estado === 'entregado' && !a.obsV && (a.obs === 'error' ? !a.obsReint : (n.obs || 0) < 3);
     const pasos = e => { const a = e.ambarx || {}, c = e.cobro || {}, n = a.n || {};
-      if (soloObs) return { obs: OBS_AMBARX && e.estado === 'entregado' && (!a.obs || !a.obsV) && (n.obs || 0) < 3 };
+      if (soloObs) return { obs: obsPend(e, a, n) };
       return {
         firma: !!e.firma && !a.firma && (n.firma || 0) < 3,
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
         email: ((a.firma === 'adjunto' && !a.email || reenvioAmbarx(a)) && (n.email || 0) < 3) || (a.email === 'sinConfirmar' && a.cco === true && !a.reintento),
         pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma),
-        obs: OBS_AMBARX && e.estado === 'entregado' && (!a.obs || !a.obsV) && (n.obs || 0) < 3,   // 15-12-2026: obsV marca las guardadas con forma de pago; las «ok» de antes no se guardaron y se repiten
+        obs: obsPend(e, a, n),   // 15-12-2026: obsV marca las guardadas con forma de pago; las «ok» de antes no se guardaron y se repiten
         recibi: !!e.firma && !!e.emailDirecto && !a.recibi && (n.recibi || 0) < 3   // 10-12-2026: el recibí queda adjunto al documento en AmbarX
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
@@ -942,6 +946,7 @@
           a.pdf = 'ok'; a.pdfHora = ahoraISO();
         });
         p = pasos(Object.assign({}, e, { ambarx: a }));
+        if (p.obs && a.obs === 'error') { a.obsReint = 1; a.n.obs = 0; delete a.obs; }
         if (p.obs) await paso('obs', async () => {
           const h = String(e.hora || ''), co = e.cobro || {};
           const cob = co.forma && co.forma !== 'pendiente' ? co.forma.charAt(0).toUpperCase() + co.forma.slice(1) + ' ' + String((+co.importe || 0).toFixed(2)).replace('.', ',') + ' €' : 'Sin cobrar';
