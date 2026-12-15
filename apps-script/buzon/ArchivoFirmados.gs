@@ -44,7 +44,8 @@ function af_limpio(s) {
 }
 
 function archivarEntregasFirmadas(dias) {
-  dias = dias || 3;
+  // 15-12-2026: el activador pasa un objeto de evento, no un número; con él el bucle no se ejecutaba y no se archivaba nada desde el 03-12
+  dias = (typeof dias === 'number' && dias > 0) ? dias : 3;
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(2000)) return;
   try {
