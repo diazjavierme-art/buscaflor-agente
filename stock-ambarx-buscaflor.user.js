@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.46
+// @version      0.9.47
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.46';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.47';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -642,6 +642,30 @@
     return 'ok';
   }
 
+  // Forma de pago del documento: si está vacía, escribe el código (PE) en el campo y AmbarX lo resuelve a «PE - Pendiente»
+  const FORMA_PAGO_FIJA = 'PE';
+  async function ponerFormaPago(doc, codigo) {
+    const W = doc.defaultView;
+    const cf = hondo(doc, 'vaadin-custom-field').find(c => { const l = c.querySelector(':scope > label'); return l && /^Forma pago/i.test((l.textContent || '').trim()) && c.getBoundingClientRect().width > 0; });
+    if (!cf) return 'sinCampo';
+    const tf = hondo(cf, 'vaadin-text-field')[0];
+    if (!tf) return 'sinCampo';
+    if (String(tf.value || '').trim()) return 'yaTenia';
+    tf.focus(); tf.value = codigo;
+    tf.dispatchEvent(new W.CustomEvent('input', { bubbles: true })); tf.dispatchEvent(new W.CustomEvent('change', { bubbles: true }));
+    // AmbarX resuelve el código al salir del campo; en el marco oculto no hay foco real, así que se manda el evento a mano,
+    // después de dejarle un momento para recibir el valor (si se manda enseguida, no lo resuelve)
+    const resuelto = () => new RegExp('^' + codigo + '\\b', 'i').test(String(tf.value || '')) && / - /.test(String(tf.value || ''));
+    await espera(1000);
+    let ok = false;
+    for (let i = 0; i < 4 && !ok; i++) {
+      tf.blur(); tf.dispatchEvent(new W.FocusEvent('blur')); tf.dispatchEvent(new W.FocusEvent('focusout', { bubbles: true, composed: true }));
+      ok = !!(await hastaQue(resuelto, 1500));
+    }
+    if (!ok) throw new Error('No he podido poner la forma de pago ' + codigo + ' en AmbarX');
+    return 'puesta';
+  }
+
   // Observaciones de la entrega en la pestaña «Observaciones» del documento (Javier, 10-12-2026: hora, quién recibe, repartidor, cobro y nota)
   async function anotarEnAmbarx(doc, texto) {
     const W = doc.defaultView;
@@ -655,11 +679,24 @@
     ta.value = (ta.value ? String(ta.value).replace(/\s+$/, '') + '\n' : '') + texto;
     ta.dispatchEvent(new W.CustomEvent('input', { bubbles: true })); ta.dispatchEvent(new W.CustomEvent('change', { bubbles: true }));
     await espera(600);
+    // 15-12-2026: AmbarX no guarda el documento si la «Forma pago» está vacía (campo obligatorio) y no avisa;
+    // las observaciones no se guardaban desde el 10-12. Si está vacía se pone la fija PE (Pendiente), decisión de Javier.
+    // No cambia el cobro: el cobro real lo sigue grabando el robot en «Gestión de cobros».
+    await ponerFormaPago(doc, FORMA_PAGO_FIJA);
     const g = hondo(doc, 'vaadin-button').find(b => { const i = b.querySelector('vaadin-icon'); return i && /vaadin:(check|disc)/.test(i.getAttribute('icon') || '') && b.offsetParent !== null && !b.disabled; }) || boton(doc, /^Guardar$/i);
     if (!g) throw new Error('No encuentro «Guardar» en el documento');
     g.click(); await espera(2500);
     if (/error/i.test(hondo(doc, 'vaadin-notification-card').map(n => n.textContent || '').join(' '))) throw new Error('AmbarX ha dado un error al guardar las observaciones');
-    return 'ok';
+    // Al guardar una factura AmbarX pregunta si imprimirla: se cancela
+    const imp = await hastaQue(() => hondo(doc, 'vaadin-dialog-overlay').find(o => /imprimir/i.test(o.textContent || '')), 4000);
+    if (imp) { const c = hondo(imp, 'vaadin-button').find(b => /^Cancelar$/i.test((b.textContent || '').trim())); if (c) { c.click(); await espera(800); } }
+    // Si queda algún campo obligatorio en rojo, AmbarX no ha guardado: se da como error en vez de «ok»
+    const malos = hondo(doc, '[invalid]').filter(e => e.getBoundingClientRect().width > 0);
+    if (malos.length) {
+      const nombres = malos.map(e => { const l = e.querySelector && e.querySelector(':scope > label'); return (e.label || (l && l.textContent) || e.tagName).trim(); });
+      throw new Error('AmbarX no ha guardado las observaciones: campo obligatorio vacío (' + [...new Set(nombres)].join(', ') + ')');
+    }
+    return imp ? 'ok' : 'okSinConfirmar';
   }
 
   // «Enviar por email» del documento, cambiando el PDF sin firmar por el firmado
@@ -777,7 +814,7 @@
         cobro: !!FORMA_AMBARX[c.forma] && (+c.importe || 0) > 0 && !a.cobro && (n.cobro || 0) < 3,
         email: ((a.firma === 'adjunto' && !a.email || reenvioAmbarx(a)) && (n.email || 0) < 3) || (a.email === 'sinConfirmar' && a.cco === true && !a.reintento),
         pdf: !a.pdf && (n.pdf || 0) < 3 && (a.firma === 'firmado' || a.firma === 'error' || !e.firma),
-        obs: OBS_AMBARX && e.estado === 'entregado' && !a.obs && (n.obs || 0) < 3,
+        obs: OBS_AMBARX && e.estado === 'entregado' && (!a.obs || !a.obsV) && (n.obs || 0) < 3,   // 15-12-2026: obsV marca las guardadas con forma de pago; las «ok» de antes no se guardaron y se repiten
         recibi: !!e.firma && !!e.emailDirecto && !a.recibi && (n.recibi || 0) < 3   // 10-12-2026: el recibí queda adjunto al documento en AmbarX
       }; };
     const yaPasados = new Set(); // documentos que ya se firmaron en AmbarX desde un día posterior: no se repiten (ni firma ni email)
@@ -906,7 +943,7 @@
             (e.recibe ? ' · Recibe: ' + e.recibe : '') + ' · Cobro: ' + cob + (e.firma ? ' · Firmado' : ' · Sin firma') + (e.nota ? ' · Nota: ' + e.nota : '');
           fase = 'Observaciones de ' + num + ' en AmbarX…'; pintar();
           a.obs = await conMarco(doc => anotarEnAmbarx(doc, texto.slice(0, 500)), ruta);
-          a.obsHora = ahoraISO();
+          a.obsHora = ahoraISO(); a.obsV = 2;
         });
         p = pasos(Object.assign({}, e, { ambarx: a }));
         if (p.recibi) await paso('recibi', async () => {
