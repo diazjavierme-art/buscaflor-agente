@@ -690,7 +690,7 @@ function mensajeRuta(c, par){
   par.forEach(function(p,i){
     m+='*'+(i+1)+'. '+String(p.cliente).toUpperCase()+'*'+(p.nombre?' ('+p.nombre+')':'')+(horaLlegada(p.docs[0])?' · ~'+horaLlegada(p.docs[0]):'')+'\n';
     m+=(p.t||'(sin dirección: llamar)')+(p.tel?' · 📞 '+p.tel:'')+'\n';
-    m+=p.docs.map(function(d){ return (d.tipo==='factura'?'Factura ':'Albarán ')+d.num+' · '+eur(d.total); }).join(' / ')+'\n';
+    m+=p.docs.map(function(d){ return (d.tipo==='factura'?'Factura ':'Albarán ')+d.num+(esExterno(c)?'':' · '+eur(d.total)); }).join(' / ')+'\n';
     if(p.q) m+='▶️ '+urlNav(p.q)+'\n';
     m+='\n';
   });
@@ -721,7 +721,28 @@ function copiarRuta(){ var t=document.getElementById('msgRuta'); if(!t) return;
   var ok=function(){ toast('Mensaje copiado'); };
   if(navigator.clipboard) navigator.clipboard.writeText(t.value).then(ok,function(){ t.select(); document.execCommand('copy'); ok(); });
   else { t.select(); document.execCommand('copy'); ok(); } }
+// Transportistas externos (Cecotrans y Cecotrans Sevilla): hoja de ruta SIN importes, una fila por parada (Javier, 15-12-2026)
+function esExterno(c){ return /cecotrans/i.test(nombreRep(c)); }
+function hojaRutaPdfExterno(c){
+  var docs=ordenar(lista().filter(function(d){ return comDe(d)===c; }), c), doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'landscape'}), par=[], idx={};
+  docs.forEach(function(d){ var en=entrega(d), key=(d.cliCod||d.cliente)+'|'+en.direccion+'|'+en.poblacion;
+    if(idx[key]!=null){ par[idx[key]].docs.push(d.num); return; }
+    idx[key]=par.length; par.push({ cliente:d.cliente, nombre:en.nombre, dir:en.direccion, pob:en.poblacion, tel:en.tel||'', docs:[d.num] }); });
+  var pueblos=[]; par.forEach(function(p){ var x=String(p.pob||'').split(',')[0].trim(); if(x && pueblos.indexOf(x)<0) pueblos.push(x); });
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.text('Hoja de ruta '+nombreRep(c)+' · '+fechaLarga(S.fecha).replace(/^Hoy · /,''),10,14);
+  doc.setFont('helvetica','normal'); doc.setFontSize(9);
+  doc.text('Rosas de Buscaflor La Mejor S.L. · Salida desde la nave'+(pueblos.length?' · Ruta: '+pueblos.join(', '):'')+' · '+par.length+' entregas',10,20);
+  doc.autoTable({ startY:25, head:[['Nº','Cliente','Dirección','Teléfono','Documento','Cajas','Nota','Recibe / firma']],
+    body:par.map(function(p,i){ return [i+1, p.cliente+(p.nombre?'\n'+p.nombre:''), [p.dir,p.pob].filter(Boolean).join(' · ')||'(llamar para la dirección)', p.tel, p.docs.join(' · '), '', '', '']; })
+      .concat([[{content:'TOTAL',colSpan:5,styles:{fontStyle:'bold',halign:'right'}},'','','']]),
+    margin:{left:10,right:10}, theme:'grid', styles:{fontSize:8.5,textColor:0,lineColor:120,lineWidth:0.1,minCellHeight:11,valign:'middle'}, headStyles:{fillColor:false,fontStyle:'bold'},
+    columnStyles:{0:{cellWidth:9},1:{cellWidth:50},2:{cellWidth:62},3:{cellWidth:30},4:{cellWidth:30},5:{cellWidth:15},6:{cellWidth:30},7:{cellWidth:42}} });
+  var y=Math.min(doc.lastAutoTable.finalY+12, 200); doc.setFontSize(9);
+  doc.text('Firma del transportista: ______________________________     Hora de salida: __________     Cajas cargadas: __________',10,y);
+  compartirPdf(doc,'Hoja_ruta_'+nombreRep(c).replace(/\s+/g,'_')+'_'+S.fecha+'.pdf','Hoja de ruta '+nombreRep(c));
+}
 function hojaRutaPdf(c){
+  if(esExterno(c)){ if(!window.jspdf){ toast('No se ha cargado el generador de PDF'); return; } return hojaRutaPdfExterno(c); }
   var docs=ordenar(lista().filter(function(d){ return comDe(d)===c; }), c), doc=nuevoPdf(); if(!doc) return;
   doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.text('Hoja de ruta · '+nombreRep(c),14,15);
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text(fechaLarga(S.fecha)+' · '+docs.length+' entregas · Rosas de Buscaflor',14,20);
