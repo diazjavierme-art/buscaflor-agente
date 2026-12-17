@@ -579,18 +579,22 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     const malas = fincas.map(f => {
       const c = cuadreFactura_(f);
       const sinLineas = !(f.lineas || []).length && (Number(f.tallos) > 0 || Number(f.total_usd) > 0);
-      return (sinLineas || !c.ok) ? { f: f, c: c, sinLineas: sinLineas } : null;
+      // 17-12-2026 (Javier): paniculata leída como rosa (Much Flowers 90465211 "XLENCE … GYPSOPHILA" como ROSAS 80 cm) también para
+      const pani = (f.lineas || []).filter(l => String(l.tipo || 'ROSAS').toUpperCase() === 'ROSAS' && /PANICUL|GYPSO|GIPSO/i.test(String(l.variedad || '')))
+        .map(l => String(l.variedad || ''));
+      return (sinLineas || !c.ok || pani.length) ? { f: f, c: c, sinLineas: sinLineas, mal: !c.ok, pani: pani } : null;
     }).filter(Boolean);
     if (malas.length) {
       const r2 = x => Math.round(x * 100) / 100;
       const lineas = malas.map(x => '· ' + x.f.finca + ' — factura ' + (x.f.numero || '?') + (x.f.hawb ? ', HAWB ' + x.f.hawb : '') + ': ' +
         (x.sinLineas ? 'no se ha leído ninguna línea de flor.' :
-          'las líneas suman ' + x.c.tallos + ' tallos y ' + r2(x.c.usd) + ' USD, pero la factura dice ' + (x.f.tallos || '?') +
-          ' tallos y ' + (x.f.total_usd || '?') + ' USD.'));
+          [x.mal ? 'las líneas suman ' + x.c.tallos + ' tallos y ' + r2(x.c.usd) + ' USD, pero la factura dice ' + (x.f.tallos || '?') +
+            ' tallos y ' + (x.f.total_usd || '?') + ' USD.' : '',
+           x.pani.length ? 'paniculata leída como ROSAS (' + x.pani.join('; ') + ').' : ''].filter(Boolean).join(' ')));
       lineas.push('Revisa esas facturas. Si la lectura está mal, pide que se vuelvan a leer; si la factura es así de verdad, ' +
         'dilo y se pone aceptarTallos en el vuelo para que salga el inventario.');
       firebaseVuelo_(awb, { inventario: { estado: 'BLOQUEADO' }, avisos: malas.map(x => ({ nivel: 'bad',
-        texto: corto_(x.f.finca) + ' ' + (x.f.numero || '') + ': las líneas no cuadran con el total de la factura' })) });
+        texto: corto_(x.f.finca) + ' ' + (x.f.numero || '') + ': ' + (x.pani.length && !x.mal && !x.sinLineas ? 'paniculata leída como rosa' : 'las líneas no cuadran con el total de la factura') })) });
       avisarFaltan_(hv, fila, awb, semana, 'LÍNEAS NO CUADRAN: ' + malas.map(x => corto_(x.f.finca) + ' ' + (x.f.numero || '')).join(', '),
         lineas, guiaLlegada, 'LINEAS:');
       return;
@@ -785,7 +789,7 @@ function avisarFaltan_(hv, fila, awb, semana, estado, lineas, guia, prefijo) {
   const lin = prefijo === 'LINEAS:';                     // 17-12-2026: facturas leídas cuyas líneas no cuadran
   MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] ' + (lin ? 'Facturas que no cuadran, sin inventario' : 'Ha llegado la guía y faltan facturas') + ': AWB ' + awb,
     'Ha llegado la guía del vuelo ' + awb + ' (' + semana + ') y ' +
-    (lin ? 'estas facturas están mal leídas o no cuadran (sus líneas no suman el total):' : 'faltan estas facturas:') + '\n\n' + lineas.join('\n') +
+    (lin ? 'estas facturas están mal leídas (sus líneas no suman el total o el tipo de flor está mal):' : 'faltan estas facturas:') + '\n\n' + lineas.join('\n') +
     (lin ? '\n\nNo hago inventario hasta que cuadren (no hay inventarios provisionales). Si la finca manda la factura corregida, ' +
       'súbela a "Facturas fincas" de la carpeta del vuelo o reenvíala a facturasbuscaflor@. '
     : '\n\nNo hago inventario hasta que estén todas (no hay inventarios provisionales). Súbelas a "Facturas fincas" (o ' +
