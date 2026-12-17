@@ -162,6 +162,7 @@ function enviarEntregasSinAmbarx() {
       });
     }
   } finally { lock.releaseLock(); }
+  try { af_reorganizarUnaVez(); } catch (e) { Logger.log('Reorganizar: ' + e); }   // 17-12-2026: una sola vez, recibís por cliente y mes
 }
 
 function ee_enviar(d, e, k, para) {

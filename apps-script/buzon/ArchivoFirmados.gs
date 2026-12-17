@@ -102,7 +102,8 @@ function archivarEntregasFirmadas(dias) {
  * El cliente sale del nombre del fichero (AAAA-MM-DD_Cliente_A-12345[_recibi].pdf). Lo que no encaja se queda donde está
  * y se apunta en el registro. Si se corta por tiempo, se vuelve a ejecutar y sigue.
  */
-function reorganizarFirmadosPorCliente() {
+function reorganizarFirmadosPorCliente(maxMs) {
+  maxMs = (typeof maxMs === 'number' && maxMs > 0) ? maxMs : 5 * 60000;
   var base = af_base(), t0 = Date.now(), movidos = 0, raros = 0;
   var meses = base.getFolders();
   while (meses.hasNext()) {
@@ -110,7 +111,7 @@ function reorganizarFirmadosPorCliente() {
     if (!/^\d{4}-\d{2}$/.test(mes.getName())) continue;
     var fs = mes.getFiles();
     while (fs.hasNext()) {
-      if (Date.now() - t0 > 5 * 60000) { Logger.log('Corte por tiempo: ' + movidos + ' movidos. Vuelve a ejecutarlo.'); return; }
+      if (Date.now() - t0 > maxMs) { Logger.log('Corte por tiempo: ' + movidos + ' movidos. Vuelve a ejecutarlo.'); return false; }
       var f = fs.next(), m = /^(\d{4}-\d{2})-\d{2}_(.+)_[A-Z]{1,3}-\d+(_recibi|_justificante)?\.pdf$/i.exec(f.getName());
       if (!m) { raros++; Logger.log('Sin mover (nombre raro): ' + f.getName()); continue; }
       f.moveTo(af_sub(af_sub(base, af_limpio(m[2]) || 'Sin cliente'), m[1]));
@@ -118,6 +119,14 @@ function reorganizarFirmadosPorCliente() {
     }
   }
   Logger.log('Hecho: ' + movidos + ' movidos, ' + raros + ' sin mover. Las carpetas AAAA-MM vacías se pueden borrar a mano.');
+  return true;
+}
+// Lo lanza solo el envío de entregas (cada 5 min) hasta terminar, en tandas de 2 min; luego deja la marca y no vuelve a hacerlo
+function af_reorganizarUnaVez() {
+  var pr = PropertiesService.getScriptProperties();
+  if (pr.getProperty('AF_REORG_CLIENTE') === 'hecho') return;
+  try { if (reorganizarFirmadosPorCliente(2 * 60000)) pr.setProperty('AF_REORG_CLIENTE', 'hecho'); }
+  catch (e) { Logger.log('Reorganizar firmados: ' + e); }
 }
 
 /** Ejecutar a mano para buscar: buscarAlbaranFirmado('A-12345') o buscarAlbaranFirmado('Ludiflora') → escribe los enlaces en el registro. */
