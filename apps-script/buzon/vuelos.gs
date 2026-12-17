@@ -1306,6 +1306,11 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
     }
     const st = Number(l.paquetes || 0) * Number(l.tallos_paquete || 1), usd = Number(l.usd_tallo || 0);
     if (tipo === 'CLAVEL' && /BENCHMARK/i.test(String(f.finca || ''))) clavelBenchmark_(bm, variedadFactura, st, usd, f.numero, avisos);
+    // 17-12-2026 (Javier): paniculata leída como rosa (Much Flowers 90465211: "XLENCE … GYPSOPHILA" salió como ROSAS 80 cm)
+    if (tipo === 'ROSAS' && /PANICUL|GYPSO|GIPSO/i.test(String(l.variedad || ''))) {
+      const a = 'Tipo de flor: ' + provFactura_(f) + ' ' + (f.numero || '') + ' "' + String(l.variedad || '') + '" está como ROSAS y parece PANICULATA. Corrígelo.';
+      if (avisos.indexOf(a) < 0) avisos.push(a);
+    }
     // Clavel e hortensia se venden por TALLO (la hortensia viene en cajas "QBx25", pero no en ramos)
     const tp = VUELOS.POR_TALLO.indexOf(tipo) >= 0 ? 1 : (VUELOS.UNIDAD[tipo] || Number(l.tallos_paquete || 1));
     const k = tipo + '|' + variedad + '|' + medida;
