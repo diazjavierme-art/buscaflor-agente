@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.49
+// @version      0.9.50
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.49';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.50';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -949,7 +949,7 @@
         if (p.obs && a.obs === 'error') { a.obsReint = 1; a.n.obs = 0; delete a.obs; }
         if (p.obs) await paso('obs', async () => {
           const h = String(e.hora || ''), co = e.cobro || {};
-          const cob = co.forma && co.forma !== 'pendiente' ? co.forma.charAt(0).toUpperCase() + co.forma.slice(1) + ' ' + String((+co.importe || 0).toFixed(2)).replace('.', ',') + ' €' : 'Sin cobrar';
+          const cob = co.forma === 'aCuenta' ? 'Sin cobrar · Entrega a cuenta ' + String((+co.importe || 0).toFixed(2)).replace('.', ',') + ' € (no aplicada)' : co.forma && co.forma !== 'pendiente' ? co.forma.charAt(0).toUpperCase() + co.forma.slice(1) + ' ' + String((+co.importe || 0).toFixed(2)).replace('.', ',') + ' €' : 'Sin cobrar';
           const texto = 'Entregado ' + h.slice(8, 10) + '/' + h.slice(5, 7) + '/' + h.slice(0, 4) + ' ' + h.slice(11, 16) + (e.por ? ' por ' + e.por : '') +
             (e.recibe ? ' · Recibe: ' + e.recibe : '') + ' · Cobro: ' + cob + (e.firma ? ' · Firmado' : ' · Sin firma') + (e.nota ? ' · Nota: ' + e.nota : '');
           fase = 'Observaciones de ' + num + ' en AmbarX…'; pintar();
@@ -970,6 +970,71 @@
       ultimo = { hora: ahoraISO(), n: pend.length, que: 'entregas a AmbarX' };
     } catch (e) { ultimoErr = 'Entregas: ' + String(e.message || e); }
     finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
+  }
+
+  // ---------------- «Sale el reparto» (17-12-2026, Javier: como Verdnatura) ----------------
+  // La app de reparto escribe reparto/<fecha>/salidas/<comercial> {pedido, por, estado: 'pedido'} al pulsar «Sale el reparto».
+  // Aquí se relee AmbarX, se apuntan en salidas/<com>/docs los documentos de ese repartidor que aún no se han entregado ni
+  // enviado (o que han cambiado de importe desde que se enviaron) y de cada uno se saca el PDF oficial (solo la hoja ORIGINAL)
+  // a originales/<nº>. Cuando está, se marca salidas/<com>/hechos/<nº> y el buzón (Envioentregas.gs) lo manda al cliente.
+  // Si no se puede sacar el PDF queda en salidas/<com>/fallos/<nº> y ese documento sale por email al firmar, como antes.
+  const envioDeSal = d => { const t = (d.lineas || []).map(l => String(l.d || l.c || '')).join(' ').toUpperCase(); return /TIPSA/.test(t) ? 'T' : /AUTOB[UÚ]S/.test(t) ? 'B' : ''; };
+  async function fbClaves(ruta) {   // solo las claves (sin bajar firmas ni PDF)
+    const tk = await token(); if (!tk) throw new Error('Sin sesión de Firebase');
+    const r = await fetch(`${DB}/${ruta}.json?shallow=true&auth=${encodeURIComponent(tk)}`);
+    if (!r.ok) throw new Error('Firebase HTTP ' + r.status);
+    return Object.keys((await r.json()) || {});
+  }
+  async function pasarSalidas() {
+    if (ocupado) return false;
+    const f = ahoraISO().slice(0, 10);
+    const sal = (await fb('GET', RUTA_REP + '/' + f + '/salidas')) || {};
+    const com = Object.keys(sal).find(c => { const s = sal[c] || {}; return s.estado === 'pedido' || (s.estado === 'enCurso' && Date.now() - new Date(s.empezado || 0).getTime() > 20 * 60000); });
+    if (com == null) return false;
+    const rutaS = RUTA_REP + '/' + f + '/salidas/' + com, pedido = sal[com].pedido;
+    await fb('PATCH', rutaS, { estado: 'enCurso', empezado: ahoraISO(), error: null });
+    await subirReparto(f, null, false);   // lo último de AmbarX antes de sacar los PDF (pedidos de última hora)
+    if (ocupado || !cogerCerrojo()) { await fb('PATCH', rutaS, { estado: 'pedido' }); return true; }
+    if (!(await cerrojoComun())) { soltarCerrojo(); await fb('PATCH', rutaS, { estado: 'pedido' }); return true; }
+    ocupado = true; ultimoErr = ''; fase = 'Sale el reparto: preparando…'; pintar();
+    try {
+      const base = RUTA_REP + '/' + f + '/';
+      const docs = (await fb('GET', base + 'docs')) || {}, asig = (await fb('GET', base + 'asignar')) || {};
+      const env = (await fb('GET', base + 'enviosSalida')) || {}, entregadas = new Set(await fbClaves(base + 'entregas'));
+      const lista = {};
+      for (const k of Object.keys(docs)) {
+        const d = docs[k] || {};
+        if (d.tipo === 'factura' && d.origen && !/directa/i.test(d.origen)) continue;   // facturas de albaranes: no se entregan
+        const c = asig[k] != null ? String(asig[k]) : (envioDeSal(d) || String(d.comercial || ''));
+        if (c !== String(com) || entregadas.has(k)) continue;
+        const e0 = env[k];
+        if (e0 && e0.estado === 'enviado' && Math.abs((+e0.total || 0) - (+d.total || 0)) < 0.005) continue;   // ya enviado y sin cambios
+        lista[k] = +d.total || 0;
+      }
+      await fb('PATCH', rutaS, { docs: Object.keys(lista).length ? lista : null });
+      for (const k of Object.keys(lista)) {
+        if ((await fb('GET', rutaS + '/pedido')) !== pedido) break;   // se ha vuelto a pulsar: la nueva petición lo hace
+        const d = docs[k], num = d.num || k;
+        const ruta = (d.tipo === 'factura' ? 'ventas/facturas' : 'ventas/albaranes') + '/editar/' + encodeURIComponent(num);
+        let ok = false, err = '';
+        for (let i = 0; i < 2 && !ok; i++) {
+          try {
+            fase = 'Sale el reparto: PDF de ' + num + '…'; pintar();
+            const pdf = await conMarco(doc => pdfOficial(doc), ruta);
+            await fb('PUT', base + 'originales/' + k, await soloOriginal(pdf));
+            await fb('PUT', rutaS + '/hechos/' + k, ahoraISO());
+            ok = true;
+          } catch (e) { err = String(e.message || e); console.error('[bf-reparto] salida ' + num, e); }
+        }
+        if (!ok) await fb('PUT', rutaS + '/fallos/' + k, err.slice(0, 300));
+      }
+      if ((await fb('GET', rutaS + '/pedido')) === pedido) await fb('PATCH', rutaS, { estado: 'hecho', hecho: ahoraISO() });
+      ultimo = { hora: ahoraISO(), n: Object.keys(lista).length, que: 'PDF de salida' };
+    } catch (e) {
+      ultimoErr = 'Salida: ' + String(e.message || e);
+      try { await fb('PATCH', rutaS, { estado: 'error', error: ultimoErr, hecho: ahoraISO() }); } catch (e2) {}
+    } finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
+    return true;
   }
 
   let ultimoAutoRep = 0;
@@ -1397,6 +1462,7 @@
       if (p && p.pedido && p.estado === 'pedido' && (!p.atendido || p.pedido > p.atendido)) { await subirStock(p.pedido); return; }
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
+      if (await pasarSalidas()) return;   // «Sale el reparto»: se atiende aunque AmbarX vaya lento
       if (Date.now() < frenoHasta) { pintar(); return; }   // AmbarX lento: solo se atienden peticiones de stock y reparto
       await pasarEntregas(); if (ocupado) return;
       { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'), exv = await fb('GET', RUTA_EXP + '/version').catch(() => '0.9.31'); if ((ex === null || ex === 'pedido' || exv !== '0.9.31') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }

@@ -179,7 +179,7 @@ var REP_DEF = {
 };
 
 // ---------- estado ----------
-var S = { dirs: {}, fecha: hoyISO(), docs: {}, ent: {}, asig: {}, orden: {}, salida: {}, coords: {}, eta: {}, leido: '', pet: null, rep: {}, yo: null, miCom: null, vista: 'lista', filtroCom: null };
+var S = { dirs: {}, fecha: hoyISO(), docs: {}, ent: {}, asig: {}, orden: {}, salida: {}, salidas: {}, envS: {}, coords: {}, eta: {}, leido: '', pet: null, rep: {}, yo: null, miCom: null, vista: 'lista', filtroCom: null };
 var refs = [];
 
 var DOM_REP='@reparto.rosasdebuscaflor.com';
@@ -291,7 +291,7 @@ function escuchar(){
   refs.forEach(function(r){ r.off(); }); refs=[];
   document.getElementById('fDia').textContent = fechaLarga(S.fecha);
   var base='buscaflor/reparto/'+S.fecha+'/';
-  [['docs','docs'],['entregas','ent'],['asignar','asig'],['orden','orden'],['salida','salida'],['leido','leido']].forEach(function(x){
+  [['docs','docs'],['entregas','ent'],['asignar','asig'],['orden','orden'],['salida','salida'],['salidas','salidas'],['enviosSalida','envS'],['leido','leido']].forEach(function(x){
     var r=db.ref(base+x[0]); refs.push(r);
     r.on('value',function(s){ S[x[1]] = s.val() || (x[1]==='leido'?'':{}); if(x[0]==='docs') asegurarCoords(); pintar(); }, function(e){ pintarError(e); });
   });
@@ -311,8 +311,8 @@ function pintar(){
 }
 
 function totalesDe(docs){
-  var t={n:docs.length, hechas:0, efectivo:0, tarjeta:0, transferencia:0, pendiente:0, inc:0};
-  docs.forEach(function(d){ var e=S.ent[d.k]; if(!e) return; if(e.estado==='incidencia'){t.inc++;return;} t.hechas++; var c=e.cobro||{}; var f=c.forma||'pendiente'; if(f==='efectivo'||f==='tarjeta'||f==='transferencia') t[f]+= +c.importe||0; else t.pendiente += +d.total||0; });
+  var t={n:docs.length, hechas:0, efectivo:0, tarjeta:0, transferencia:0, aCuenta:0, pendiente:0, inc:0};
+  docs.forEach(function(d){ var e=S.ent[d.k]; if(!e) return; if(e.estado==='incidencia'){t.inc++;return;} t.hechas++; var c=e.cobro||{}; var f=c.forma||'pendiente'; if(f==='efectivo'||f==='tarjeta'||f==='transferencia') t[f]+= +c.importe||0; else { t.pendiente += +d.total||0; if(f==='aCuenta') t.aCuenta += +c.importe||0; } });
   return t;
 }
 
@@ -327,7 +327,7 @@ function tarjeta(d){
     : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span><span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+estadoAmbarx(e);
   return '<div class="'+cls+'"><div class="top" onclick="abrir(\''+d.k+'\')"><div><div class="cli">'+esc(d.cliente)+'</div>'+
     '<div class="dir">'+esc(dir||'(sin dirección en AmbarX)')+'</div>'+
-    '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+estado+'</div></div>'+
+    '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+estado+'</div></div>'+
     '<div class="imp">'+eur(d.total)+'</div></div>'+
     (!esOficina() && !e ? '<div class="acc">'+(q?'<a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination='+q+'" target="_blank">'+ico('pin')+' Cómo llegar</a>':'')+
       (tel?'<a class="btn peq" href="tel:'+esc(tel)+'">'+ico('tel')+' Llamar</a>':'')+
@@ -341,18 +341,20 @@ function estadoAmbarx(e){
   if(e.firma) t += a.firma==='adjunto'||a.firma==='firmado'||a.firma==='yaFirmado' ? '<span class="tag ok">Firmado y guardado en AmbarX</span>' : a.firma==='error' ? '<span class="tag mal">Firma: error en AmbarX</span>' : '<span class="tag">Firma → AmbarX…</span>';
   var fc=(e.cobro||{}).forma;
   if((fc==='efectivo'||fc==='tarjeta') && (+(e.cobro||{}).importe||0)>0) t += a.cobro==='cobrado'||a.cobro==='yaCobrado' ? '<span class="tag ok">Cobrado en AmbarX</span>' : a.cobro==='error' ? '<span class="tag mal">Cobro: error en AmbarX</span>' : '<span class="tag">Cobro → AmbarX…</span>';
-  if(e.emailDirecto&&e.emailDirecto.estado==='enviado') t += '<span class="tag ok">'+(e.emailDirecto.tipo==='recibi'?((e.tipo==='factura')?'Factura':'Albarán')+' y recibí enviados por email':'Email enviado desde el buzón')+'</span>';
+  if(e.emailDirecto&&e.emailDirecto.estado==='alSalir') t += '<span class="tag ok">'+((e.tipo==='factura')?'Factura':'Albarán')+' enviado por email al salir'+(e.emailDirecto.envio?' ('+esc(String(e.emailDirecto.envio).slice(11,16))+')':'')+'</span>';
+  else if(e.emailDirecto&&e.emailDirecto.estado==='enviado') t += '<span class="tag ok">'+(e.emailDirecto.tipo==='recibi'?((e.tipo==='factura')?'Factura':'Albarán')+' y recibí enviados por email':'Email enviado desde el buzón')+'</span>';
   else if(e.emailDirecto&&e.emailDirecto.estado==='sinEmail') t += '<span class="tag mal">Cliente sin email: mándale el recibí por WhatsApp</span>';
   else if(e.firma&&e.estado==='entregado') t += '<span class="tag">Recibí → email del cliente…</span>';
   if(a.firma==='adjunto' && a.email!=='directo') t += a.email==='enviado' ? '<span class="tag ok">Email enviado</span>' : a.email==='sinEmail' ? '<span class="tag mal">Cliente sin email</span>' : a.email==='error' ? '<span class="tag mal">Email: error</span>' : '<span class="tag">Email → cliente…</span>';
   return t;
 }
-function textoCobro(c){ c=c||{}; var f=c.forma||'pendiente'; return f==='efectivo'?'Efectivo '+eur(c.importe):f==='tarjeta'?'Tarjeta '+eur(c.importe):f==='transferencia'?'Transferencia '+eur(c.importe):'Sin cobrar'; }
+function textoCobro(c){ c=c||{}; var f=c.forma||'pendiente'; return f==='efectivo'?'Efectivo '+eur(c.importe):f==='tarjeta'?'Tarjeta '+eur(c.importe):f==='transferencia'?'Transferencia '+eur(c.importe):f==='aCuenta'?'Entrega a cuenta '+eur(c.importe)+' (no se aplica a este documento)':'Sin cobrar'; }
 
 function pintarRepartidor(app, docs){
   var mios=ordenar(docs.filter(function(d){ return comDe(d)===String(S.miCom); }), String(S.miCom));
   var t=totalesDe(mios);
   var h='<div class="resumen"><div><b>'+t.hechas+'/'+t.n+'</b><span>entregas</span></div><div><b>'+num(t.efectivo)+'</b><span>€ efectivo</span></div><div><b>'+num(t.tarjeta)+'</b><span>€ tarjeta</span></div></div>';
+  if (mios.length && S.fecha===hoyISO()) h+=bloqueSalida(String(S.miCom));
   if (!mios.length) h+='<div class="vacio">No tienes entregas para este día.<br><br>'+(S.leido?'Última lectura de AmbarX: '+esc(S.leido.slice(11,16)):'Todavía no se han leído los albaranes de AmbarX.')+'</div>';
   // Las entregas ya firmadas se quitan de la lista para que el repartidor no se lie; se pueden ver con el botón de abajo
   var pend=mios.filter(function(d){ var e=S.ent[d.k]; return !(e && e.estado==='entregado'); });
@@ -383,11 +385,58 @@ function pintarOficina(app, docs){
   Object.keys(grupos).sort(function(a,b){ if(a===''||b==='') return a===''?-1:1; var na=isNaN(+a), nb=isNaN(+b); return na!==nb?(na?1:-1):na?a.localeCompare(b):(+a)-(+b); }).forEach(function(c){
     var g=ordenar(grupos[c], c), tg=totalesDe(g), ab=S.filtroCom===c;
     h+='<h2><span onclick="S.filtroCom=S.filtroCom===\''+c+'\'?null:\''+c+'\';pintar()">'+(ab?'▾ ':'▸ ')+esc(nombreRep(c))+' · '+tg.hechas+'/'+tg.n+'</span>'+
-      '<span><button class="btn peq" onclick="hojaRuta(\''+c+'\')">Hoja de ruta</button></span></h2>';
-    h+='<div class="nota">Total '+eur(g.reduce(function(s,d){return s+(+d.total||0);},0))+' · efectivo '+eur(tg.efectivo)+' · tarjeta '+eur(tg.tarjeta)+(tg.transferencia?' · transf. '+eur(tg.transferencia):'')+(tg.inc?' · <b style="color:var(--rojo)">'+tg.inc+' sin entregar</b>':'')+'</div>';
+      '<span>'+(puedeSalir(c)?'<button class="btn peq'+((S.salidas||{})[c]?'':' primario')+'" onclick="saleReparto(\''+c+'\')">'+((S.salidas||{})[c]?'Mandar nuevos':'Sale el reparto')+'</button> ':'')+'<button class="btn peq" onclick="hojaRuta(\''+c+'\')">Hoja de ruta</button></span></h2>';
+    h+='<div class="nota">Total '+eur(g.reduce(function(s,d){return s+(+d.total||0);},0))+' · efectivo '+eur(tg.efectivo)+' · tarjeta '+eur(tg.tarjeta)+(tg.transferencia?' · transf. '+eur(tg.transferencia):'')+(tg.aCuenta?' · a cuenta '+eur(tg.aCuenta):'')+(tg.inc?' · <b style="color:var(--rojo)">'+tg.inc+' sin entregar</b>':'')+'</div>'+(textoSalida(c)?'<div class="nota">'+textoSalida(c)+'</div>':'');
     if (ab) h+=g.map(tarjeta).join('');
   });
   app.innerHTML=h;
+}
+
+// ---------- «Sale el reparto» (17-12-2026, Javier; como Verdnatura) ----------
+// Al salir la ruta, cada cliente recibe por email su albarán o factura oficial de AmbarX (lo saca el ordenador de AmbarX
+// y lo manda el buzón). En la entrega se firma el recibí y se apunta el cobro como siempre; ya no sale otro email.
+function puedeSalir(c){ return S.fecha===hoyISO() && c!=='' && c!=='0'; }
+function envioHecho(d){ var x=(S.envS||{})[d.k]; return x && x.estado==='enviado' && Math.abs((+x.total||0)-(+d.total||0))<0.005; }
+function porSalir(c){ return lista().filter(function(d){ return comDe(d)===String(c) && !S.ent[d.k] && !envioHecho(d); }); }
+function tagSalida(d){ var x=(S.envS||{})[d.k]; if(!x) return '';
+  if(envioHecho(d)) return '<span class="tag ok">Enviado por email '+esc(String(x.hora||'').slice(11,16))+'</span>';
+  if(x.estado==='enviado') return '<span class="tag">Ha cambiado: se envía al firmar</span>';
+  if(x.estado==='sinEmail') return '<span class="tag mal">Cliente sin email</span>';
+  return ''; }
+function textoSalida(c){
+  var s=(S.salidas||{})[c]; if(!s) return '';
+  var ks=Object.keys(s.docs||{}), env=0, sin=0, err=0;
+  ks.forEach(function(k){ var x=(S.envS||{})[k]; if(!x||x.salida!==s.pedido) return; if(x.estado==='enviado') env++; else if(x.estado==='sinEmail') sin++; else err++; });
+  var fallos=Object.keys(s.fallos||{}).length;
+  var t='Salió a las '+esc(String(s.pedido||'').slice(11,16))+(s.por?' ('+esc(s.por)+')':'');
+  if(s.estado==='pedido') t+=' · esperando al ordenador de AmbarX…';
+  else if(s.estado==='enCurso') t+=' · sacando los PDF de AmbarX…';
+  else if(s.estado==='error') t+=' · <b style="color:var(--rojo)">'+esc(s.error||'error')+'</b>';
+  if(ks.length) t+=' · '+env+'/'+ks.length+' enviados por email'; else if(s.estado==='hecho') t+=' · no había nada nuevo que enviar';
+  if(sin) t+=' · '+sin+' sin email (solo papel)';
+  if(fallos+err) t+=' · <b style="color:var(--rojo)">'+(fallos+err)+' no se pudieron enviar: irán al firmar</b>';
+  return t;
+}
+function bloqueSalida(c){
+  var s=(S.salidas||{})[c], n=porSalir(c).length;
+  if(!s) return '<div class="fila-btn"><button class="btn primario" onclick="saleReparto(\''+c+'\')">Sale el reparto</button></div><div class="nota">Púlsalo al salir de la nave: cada cliente recibe por email su albarán o factura.</div>';
+  return '<div class="nota">'+textoSalida(c)+'</div>'+(n?'<div class="fila-btn"><button class="btn" onclick="saleReparto(\''+c+'\')">Mandar los nuevos o cambiados ('+n+')</button></div>':'');
+}
+function saleReparto(c){
+  var ds=porSalir(c), sinEmail=ds.filter(function(d){ return !(d.emails||[]).filter(Boolean).length; }).length;
+  if(!ds.length){ toast('No hay albaranes ni facturas nuevos que enviar'); return; }
+  velo('<h3>Sale el reparto</h3><div class="nota">'+esc(nombreRep(c))+'</div>'+
+    '<p>Se manda ahora por email a cada cliente su albarán o factura de AmbarX: <b>'+ds.length+' documento'+(ds.length===1?'':'s')+'</b>'+
+    (sinEmail?' ('+sinEmail+' sin email: esos solo en papel)':'')+'.</p>'+
+    '<div class="nota">En cada entrega se firma el recibí y se apunta el cobro como siempre. Si un documento cambia antes de entregarlo, el nuevo se manda al firmar.</div>'+
+    '<div class="fila-btn"><button class="btn primario" onclick="confirmarSalida(\''+c+'\')">Sí, sale ahora</button><button class="btn" onclick="cerrarVelo()">Cancelar</button></div>');
+}
+function confirmarSalida(c){
+  var base='buscaflor/reparto/'+S.fecha+'/', h=ahora();
+  db.ref(base+'salidas/'+c).set({ pedido: h, por: nombreYo(), estado: 'pedido' }).then(function(){
+    db.ref(base+'salida/'+c).set(h.slice(11,16));   // la hora real de salida, para las horas de llegada
+    cerrarVelo(); toast('Sale el reparto: los clientes reciben el email en unos minutos');
+  }, function(e){ toast('Error: '+e.message); });
 }
 
 // ---------- acciones ----------
@@ -508,10 +557,11 @@ function entregar(k){
     '<div class="doc-cab"><div><div class="t">'+(d.tipo==='factura'?'Factura':'Albarán')+'</div><div style="font-weight:600">'+esc(d.num)+'</div></div><div style="text-align:right"><div class="t">Total con IVA</div><div class="v">'+eur(d.total)+'</div></div></div>'+
     '<details style="margin:8px 0"><summary class="nota">Ver lo que lleva ('+(d.lineas||[]).length+' líneas)</summary>'+tablaLineas(d)+'</details>'+
     '<div class="paso"><i>1</i>Cobro</div><div class="chips" id="chCobro">'+
-      [['efectivo',ico('efe')+' Efectivo'],['tarjeta',ico('tar')+' Tarjeta'],['transferencia',ico('ban')+' Transferencia'],['pendiente',ico('no')+' No cobra']].map(function(x){ return '<button data-f="'+x[0]+'"'+(x[0]==='pendiente'?' class="sel"':'')+'>'+x[1]+'</button>'; }).join('')+'</div>'+
-    '<div id="cajaImp" style="display:none"><label>Importe cobrado</label><input id="imp" type="number" inputmode="decimal" step="0.01" value="'+(+d.total||0).toFixed(2)+'"></div>'+
+      [['efectivo',ico('efe')+' Efectivo'],['tarjeta',ico('tar')+' Tarjeta'],['aCuenta',ico('efe')+' Entrega a cuenta'],['pendiente',ico('no')+' No cobra']].map(function(x){ return '<button data-f="'+x[0]+'"'+(x[0]==='pendiente'?' class="sel"':'')+'>'+x[1]+'</button>'; }).join('')+'</div>'+
+    '<div id="cajaImp" style="display:none"><label id="impLbl">Importe cobrado</label><input id="imp" type="number" inputmode="decimal" step="0.01" value="'+(+d.total||0).toFixed(2)+'">'+
+      '<div class="nota" id="impNota" style="display:none">Dinero que el cliente entrega a cuenta de facturas anteriores. No se aplica a este '+(d.tipo==='factura'?'documento':'albarán')+', que queda sin cobrar.</div></div>'+
     '<div class="paso"><i>2</i>Firma del cliente</div><div id="cajaFirma" onclick="abrirPad()">'+ico('firma')+'<span>Toca para que firme el cliente</span></div>'+
-    '<div class="nota" style="margin-top:6px">Al guardar, el '+(d.tipo==='factura'?'documento':'albarán')+' firmado se guarda en AmbarX y se le envía al cliente por email.</div>'+
+    '<div class="nota" style="margin-top:6px">'+(envioHecho(Object.assign({k:k},d))?'El '+(d.tipo==='factura'?'documento':'albarán')+' ya le llegó por email al salir el reparto. El recibí firmado se guarda en AmbarX.':'Al guardar, el recibí firmado se guarda en AmbarX y se le envía al cliente por email con el '+(d.tipo==='factura'?'documento':'albarán')+'.')+'</div>'+
     '<div class="paso"><i>3</i>Datos de la entrega</div><label style="margin-top:4px">Nombre de quien recibe (opcional)</label><input id="recibe" autocomplete="off">'+
     '<label>Nota (opcional)</label><input id="notaE" autocomplete="off" placeholder="Ej.: dejado en la trastienda">'+
     '<div class="fila-btn" style="margin-top:20px"><button class="btn verde" style="min-height:52px;font-size:16px" onclick="guardarEntrega()">'+ico('ok')+' Guardar entrega</button></div>'+
@@ -520,6 +570,11 @@ function entregar(k){
   document.querySelectorAll('#chCobro button').forEach(function(b){ b.onclick=function(){
     F.forma=b.dataset.f; document.querySelectorAll('#chCobro button').forEach(function(x){ x.classList.toggle('sel', x===b); });
     document.getElementById('cajaImp').style.display = F.forma==='pendiente' ? 'none' : 'block';
+    var ac=F.forma==='aCuenta', im=document.getElementById('imp');
+    document.getElementById('impLbl').textContent = ac ? 'Importe entregado a cuenta' : 'Importe cobrado';
+    document.getElementById('impNota').style.display = ac ? 'block' : 'none';
+    if(ac && F.prev!=='aCuenta') im.value=''; else if(!ac && F.prev==='aCuenta') im.value=(+d.total||0).toFixed(2);
+    F.prev=F.forma;
   }; });
 }
 // Firma a pantalla completa: el repartidor da la vuelta al móvil y el cliente firma con el dedo
@@ -568,18 +623,19 @@ function guardarEntrega(){
   if(!F.forma){ toast('Marca cómo cobra (o «No cobra»)'); return; }
   if(!F.firma){ if(!confirm('No hay firma. ¿Guardar la entrega sin firma?')) return; }
   var imp = F.forma==='pendiente' ? 0 : +(document.getElementById('imp').value||0);
+  if(F.forma==='aCuenta' && !(imp>0)){ toast('Pon el importe que entrega a cuenta'); return; }
   var e={ estado:'entregado', hora:ahora(), firma: F.firma||null, tipo:d.tipo, recibe:document.getElementById('recibe').value.trim(), nota:document.getElementById('notaE').value.trim(),
     cobro:{ forma:F.forma, importe:imp }, por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 };
   db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+F.k).set(e).then(function(){
     var k=F.k; cerrarVelo(); toast('Entrega guardada');
-    if (imp && Math.abs(imp-(+d.total||0))>0.01 && F.forma!=='pendiente') toast('Ojo: cobrado '+eur(imp)+' de '+eur(d.total));
+    if (imp && Math.abs(imp-(+d.total||0))>0.01 && F.forma!=='pendiente' && F.forma!=='aCuenta') toast('Ojo: cobrado '+eur(imp)+' de '+eur(d.total));
     ofrecerPdf(k, e);
   }, function(err){ toast('No se ha guardado: '+err.message); });
 }
 function ofrecerPdf(k, e0){
   var d=S.docs[k];
   var e=e0||S.ent[k]||{};
-  velo('<h3>'+ico('ok')+' Entrega guardada</h3><div class="nota">'+esc(d.cliente)+' · '+esc(d.num)+'</div>'+(e.firma?'<div class="alerta ok">En unos minutos le llega al cliente por email el recibí firmado. El '+(d.tipo==='factura'?'documento':'albarán')+' ya se lo manda la oficina desde AmbarX.</div>':'')+
+  velo('<h3>'+ico('ok')+' Entrega guardada</h3><div class="nota">'+esc(d.cliente)+' · '+esc(d.num)+'</div>'+(e.firma&&!envioHecho(Object.assign({k:k},d))?'<div class="alerta ok">En unos minutos le llega al cliente por email '+(d.tipo==='factura'?'la factura':'el albarán')+' con el recibí firmado.</div>':'')+
     '<div class="nota">Si el cliente lo quiere por WhatsApp:</div><div class="fila-btn"><button class="btn verde" onclick="pdfRecibi(\''+k+'\')">'+ico('doc')+' Recibí por WhatsApp</button><button class="btn" onclick="pdfEntrega(\''+k+'\')">Copia del '+(d.tipo==='factura'?'documento':'albarán')+'</button></div>'+
     '<div class="fila-btn"><button class="btn" onclick="cerrarVelo()">Seguir con el reparto</button></div>');
 }
@@ -768,11 +824,11 @@ function menu(){
 }
 function caja(){
   var docs=lista(), grupos={}; docs.forEach(function(d){ var c=comDe(d); (grupos[c]=grupos[c]||[]).push(d); });
-  var filas=Object.keys(grupos).sort(function(a,b){return a-b;}).map(function(c){ var t=totalesDe(grupos[c]); return [nombreRep(c), t.hechas+'/'+t.n, t.efectivo, t.tarjeta, t.transferencia, t.pendiente]; });
+  var filas=Object.keys(grupos).sort(function(a,b){return a-b;}).map(function(c){ var t=totalesDe(grupos[c]); return [nombreRep(c), t.hechas+'/'+t.n, t.efectivo, t.tarjeta, t.aCuenta+t.transferencia, t.pendiente]; });
   var tot=filas.reduce(function(s,f){ return [s[0],s[1],s[2]+f[2],s[3]+f[3],s[4]+f[4],s[5]+f[5]]; },['Total','',0,0,0,0]);
-  var h='<h3>Caja · '+esc(fechaLarga(S.fecha))+'</h3><table><tr><th>Repartidor</th><th>Entr.</th><th>Efectivo</th><th>Tarjeta</th><th>Transf.</th><th>Sin cobrar</th></tr>'+
+  var h='<h3>Caja · '+esc(fechaLarga(S.fecha))+'</h3><table><tr><th>Repartidor</th><th>Entr.</th><th>Efectivo</th><th>Tarjeta</th><th>A cuenta</th><th>Sin cobrar</th></tr>'+
     filas.concat([tot]).map(function(f,i){ var b=i===filas.length; return '<tr>'+'<td class="txt">'+(b?'<b>':'')+esc(f[0])+(b?'</b>':'')+'</td><td>'+f[1]+'</td><td>'+num(f[2])+'</td><td>'+num(f[3])+'</td><td>'+num(f[4])+'</td><td>'+num(f[5])+'</td></tr>'; }).join('')+'</table>'+
-    '<div class="nota">«Sin cobrar» suma lo entregado sin cobro. Lo no entregado no cuenta.</div><div class="fila-btn"><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
+    '<div class="nota">«Sin cobrar» suma lo entregado sin cobro. «A cuenta» es dinero entregado para facturas anteriores: no se aplica a ningún documento. Lo no entregado no cuenta.</div><div class="fila-btn"><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
 }
 function verRepartidores(){
