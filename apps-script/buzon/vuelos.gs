@@ -269,7 +269,9 @@ function cuadreFactura_(r) {
   let tallos = 0, usd = 0;
   (r.lineas || []).forEach(l => {
     const st = Number(l.paquetes || 0) * Number(l.tallos_paquete || 1);
-    tallos += st; usd += st * Number(l.usd_tallo || 0);
+    // 17-12-2026: los cargos (OTROS) suman al importe pero no son tallos (la factura tampoco los cuenta)
+    if (!/OTROS/i.test(String(l.tipo || ''))) tallos += st;
+    usd += st * Number(l.usd_tallo || 0);
   });
   const T = Number(r.tallos) || 0, U = Number(r.total_usd) || 0;
   const eT = T ? Math.abs(tallos - T) / T : 0, eU = U ? Math.abs(usd - U) / U : 0;
@@ -405,7 +407,7 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   let fincas = mios.filter(d => d.tipo === 'FINCA').map(d => d.data).reverse().filter(f => {
     const n = String(f.numero || '').replace(/\D/g, '').replace(/^0+/, '');
     if (!n) return true;
-    const k = nombreProveedor_(f.finca) + '|' + n + '|' + String(f.hawb || '').toUpperCase();   // con HAWB: Quimbiamba pone siempre 001005
+    const k = nombreProveedor_(f.finca) + '|' + n + '|' + normHawb_(f.hawb);   // con HAWB: Quimbiamba pone siempre 001005
     if (vistas[k]) return false;
     return (vistas[k] = true);
   }).reverse();
@@ -531,14 +533,14 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   // tallo de la guía en sus facturas (o no tiene factura), NO hay inventario y se avisa con una propuesta de email y
   // WhatsApp. El importe no para nada: si difiere más de un 5 %, sale como aviso en el inventario.
   // Javier puede darlo por bueno poniendo buscaflor/vuelos/<guía>/aceptarTallos = true en Firebase.
-  if (!notaMaster && !sinMaster && !aceptaTallos_(awb)) {
+  const acepta = aceptaTallos_(awb);
+  if (!notaMaster && !sinMaster && !acepta) {
     const cortas = gruposMaster_(m, fincas).map(gm => {
-      const t = gm.suyas.reduce((a, f) => a + (Number(f.tallos) || 0), 0);
+      // 17-12-2026: una factura sin el total de tallos leído cuenta con los tallos de sus líneas (antes no bloqueaba)
+      const t = gm.suyas.reduce((a, f) => a + (Number(f.tallos) > 0 ? Number(f.tallos) : cuadreFactura_(f).tallos), 0);
       const u = gm.suyas.reduce((a, f) => a + (Number(f.total_usd) || 0), 0);
       const dT = gm.T - t, dU = gm.U - u;
       if (!gm.T) return null;
-      // Una factura sin el total de tallos leído no se puede contar: no se bloquea por ella (sale como aviso).
-      if (gm.suyas.length && gm.suyas.some(f => !(Number(f.tallos) > 0))) return null;
       // Para si FALTA aunque sea un tallo (Javier, 08-12-2026). Si sobran, el inventario sale y va como aviso.
       if (dT <= 0) return null;
       return { prov: gm.prov, T: gm.T, U: gm.U, t: t, u: u, dT: dT, dU: dU,
@@ -566,6 +568,31 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
         texto: c.prov + ': la guía dice ' + c.T + ' tallos y las facturas ' + c.t + ' (' + (c.dT > 0 ? 'falta factura' : 'revisar facturas') + ')' })) });
       avisarFaltan_(hv, fila, awb, semana, 'NO CUADRAN LOS TALLOS: ' + cortas.map(c => corto_(c.prov) + ' ' + (c.dT > 0 ? '-' : '+') + Math.abs(c.dT)).join(', '),
         lineas, guiaLlegada, 'TALLOS:');
+      return;
+    }
+  }
+
+  // LÍNEAS QUE NO CUADRAN (Javier, 17-12-2026): si las líneas de una factura no suman su total de tallos o de USD (o la
+  // factura no tiene líneas), la lectura está mal y el stock saldría mal: NO hay inventario y se avisa (una vez por guía)
+  // con las facturas a revisar. Se da por bueno igual que los tallos: buscaflor/vuelos/<guía>/aceptarTallos = true.
+  if (!acepta) {
+    const malas = fincas.map(f => {
+      const c = cuadreFactura_(f);
+      const sinLineas = !(f.lineas || []).length && (Number(f.tallos) > 0 || Number(f.total_usd) > 0);
+      return (sinLineas || !c.ok) ? { f: f, c: c, sinLineas: sinLineas } : null;
+    }).filter(Boolean);
+    if (malas.length) {
+      const r2 = x => Math.round(x * 100) / 100;
+      const lineas = malas.map(x => '· ' + x.f.finca + ' — factura ' + (x.f.numero || '?') + (x.f.hawb ? ', HAWB ' + x.f.hawb : '') + ': ' +
+        (x.sinLineas ? 'no se ha leído ninguna línea de flor.' :
+          'las líneas suman ' + x.c.tallos + ' tallos y ' + r2(x.c.usd) + ' USD, pero la factura dice ' + (x.f.tallos || '?') +
+          ' tallos y ' + (x.f.total_usd || '?') + ' USD.'));
+      lineas.push('Revisa esas facturas. Si la lectura está mal, pide que se vuelvan a leer; si la factura es así de verdad, ' +
+        'dilo y se pone aceptarTallos en el vuelo para que salga el inventario.');
+      firebaseVuelo_(awb, { inventario: { estado: 'BLOQUEADO' }, avisos: malas.map(x => ({ nivel: 'bad',
+        texto: corto_(x.f.finca) + ' ' + (x.f.numero || '') + ': las líneas no cuadran con el total de la factura' })) });
+      avisarFaltan_(hv, fila, awb, semana, 'LÍNEAS NO CUADRAN: ' + malas.map(x => corto_(x.f.finca) + ' ' + (x.f.numero || '')).join(', '),
+        lineas, guiaLlegada, 'LINEAS:');
       return;
     }
   }
@@ -755,10 +782,14 @@ function avisarFaltan_(hv, fila, awb, semana, estado, lineas, guia, prefijo) {
   const clave = (prefijo || '') + (guia ? guia.id : '');
   const previo = fila ? String(hv.getRange(fila, 5).getValue()) : '';
   if (!guia || previo === clave) { actualizarVuelo_(hv, fila, awb, estado, '', ''); return; }
-  MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] Ha llegado la guía y faltan facturas: AWB ' + awb,
-    'Ha llegado la guía del vuelo ' + awb + ' (' + semana + ') y faltan estas facturas:\n\n' + lineas.join('\n') +
-    '\n\nNo hago inventario hasta que estén todas (no hay inventarios provisionales). Súbelas a "Facturas fincas" (o ' +
-    '"Documentos vuelo" la del flete) de la carpeta del vuelo, o reenvíalas a facturasbuscaflor@. ' +
+  const lin = prefijo === 'LINEAS:';                     // 17-12-2026: facturas leídas cuyas líneas no cuadran
+  MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] ' + (lin ? 'Facturas que no cuadran, sin inventario' : 'Ha llegado la guía y faltan facturas') + ': AWB ' + awb,
+    'Ha llegado la guía del vuelo ' + awb + ' (' + semana + ') y ' +
+    (lin ? 'estas facturas están mal leídas o no cuadran (sus líneas no suman el total):' : 'faltan estas facturas:') + '\n\n' + lineas.join('\n') +
+    (lin ? '\n\nNo hago inventario hasta que cuadren (no hay inventarios provisionales). Si la finca manda la factura corregida, ' +
+      'súbela a "Facturas fincas" de la carpeta del vuelo o reenvíala a facturasbuscaflor@. '
+    : '\n\nNo hago inventario hasta que estén todas (no hay inventarios provisionales). Súbelas a "Facturas fincas" (o ' +
+      '"Documentos vuelo" la del flete) de la carpeta del vuelo, o reenvíalas a facturasbuscaflor@. ') +
     'No volveré a avisarte: te escribiré cuando el inventario esté listo.');
   actualizarVuelo_(hv, fila, awb, estado, '', '', clave);
 }
@@ -837,6 +868,13 @@ function sustituirFacturaRepetida_(docs, idNuevo, awb) {
     const d = docs[id];
     if (id === idNuevo || d.tipo !== 'FINCA' || d.awb !== awb) return;
     if (String((d.data || {}).numero || '').replace(/^0+/, '') !== num || !mismaFinca_((d.data || {}).finca, (n.data || {}).finca)) return;
+    // 17-12-2026 (Javier): el número y la finca no bastan (Quimbiamba repite "001005"). Además tiene que coincidir el HAWB
+    // (si las dos lo traen) o, si alguna no lo trae, el importe. Con HAWB distinto son dos facturas: cuentan las dos.
+    const hA = normHawb_((d.data || {}).hawb), hB = normHawb_((n.data || {}).hawb);
+    const uA = Number((d.data || {}).total_usd) || 0, uB = Number((n.data || {}).total_usd) || 0;
+    const mismoHawb = hA.length >= 5 && hB.length >= 5 && hA === hB;
+    const mismoImporte = uA > 0 && uB > 0 && Math.abs(uA - uB) <= Math.max(0.5, 0.01 * uA);
+    if (!(hA.length >= 5 && hB.length >= 5 ? mismoHawb : mismoImporte)) return;
     anularDocIA_(id, d, 'sustituida por ' + n.nombre);
     d.tipo = 'ANULADA';
     Logger.log('Factura ' + num + ' de ' + (n.data.finca || '') + ': vale ' + n.nombre + ', se anula ' + d.nombre);
@@ -1108,7 +1146,6 @@ function prepararFincas_(m, fincas) {
   });
   gruposMaster_(m, fincas).forEach(gm => {
     const t = gm.suyas.reduce((a, f) => a + tallos(f), 0);
-    const u = gm.suyas.reduce((a, f) => a + Number(f.total_usd || 0), 0);
     // Si las líneas de la factura ya suman los tallos que la propia factura declara, la factura manda:
     // el error está en la lectura de la Master, no se toca el stock (solo se avisa).
     const declarados = gm.suyas.reduce((a, f) => a + (Number(f.tallos) || 0), 0);
@@ -1116,14 +1153,9 @@ function prepararFincas_(m, fincas) {
       if (Math.abs(t - gm.T) > 0.01 * gm.T) out.push(gm.prov + ': la Master dice ' + gm.T + ' tallos y la factura ' + t + '; se usa la factura.');
       return;
     }
-    if (gm.T && gm.U && t && Math.abs(u - gm.U) <= Math.max(0.5, 0.01 * gm.U) && Math.abs(t - gm.T) > 0.01 * gm.T) {
-      const k = gm.T / t;
-      gm.suyas.forEach(f => (f.lineas || []).forEach(l => {
-        l.paquetes = Math.round(Number(l.paquetes || 0) * k * 100) / 100;
-        l.usd_tallo = Number(l.usd_tallo || 0) / k;
-      }));
-      out.push(gm.prov + ': tallos corregidos con la Master (' + t + ' → ' + gm.T + '); comprueba la factura.');
-    }
+    // 17-12-2026 (Javier): ya NO se ajustan los paquetes con la Master (salían paquetes con decimales). Se usan las
+    // líneas de la factura tal cual; la diferencia sale como aviso en el inventario (crearInventario_) y, si faltan
+    // tallos o las líneas no cuadran con la factura, evaluarVuelo_ ya ha parado el inventario antes.
   });
   return out;
 }
