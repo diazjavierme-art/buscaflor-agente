@@ -440,7 +440,10 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   const estadoPrevio = fila ? String(hv.getRange(fila, 4).getValue()) : '';
   // 17-12-2026: un vuelo con inventario definitivo y sin documentos nuevos no se vuelve a revisar (los controles nuevos
   // volvían a bloquear vuelos ya terminados, como la 075-69149846)
-  if (estadoPrevio === 'INVENTARIO DEFINITIVO' && fila && String(hv.getRange(fila, 6).getValue()) === mios.map(d => d.id).sort().join(',')) return;
+  // Rehacer UNA vez los vuelos de REHACER_UNA_VEZ (p. ej. tras corregir un cálculo), aunque no tengan documentos nuevos
+  const rehacer = REHACER_UNA_VEZ.indexOf(awb) >= 0 && !PropertiesService.getScriptProperties().getProperty('REHECHO_' + REHACER_TAG + '_' + awb);
+  if (rehacer) { PropertiesService.getScriptProperties().setProperty('REHECHO_' + REHACER_TAG + '_' + awb, '1'); if (fila) hv.getRange(fila, 6).setValue(''); }
+  if (!rehacer && estadoPrevio === 'INVENTARIO DEFINITIVO' && fila && String(hv.getRange(fila, 6).getValue()) === mios.map(d => d.id).sort().join(',')) return;
 
   // Nombre de la carpeta con el transitario ("AWB 075-68009852 · Kuehne+Nagel") en cuanto se sabe por la Master o la guía
   ponerTransitarioCarpeta_(carpeta, awb, mios);
@@ -870,6 +873,10 @@ function totalFactura_(d) {
   if (!cargos.length) return flete;
   const suma = cargos.reduce((a, c) => a + Number(c.usd), 0);
   if (Math.abs(suma - flete) <= Math.max(1, 0.01 * flete)) return flete;              // los cargos ya son el desglose del total
+  // 17-12-2026 (regla de Javier): si kg × tarifa + cargos = flete_usd, ese flete_usd YA es el total (Saftec 7633101:
+  // 407 × 3,12 + 232,05 = 1.501,89); no se suman los cargos otra vez.
+  const kg = Number((d || {}).kg) || 0, tarifa = Number((d || {}).tarifa_kg) || 0;
+  if (kg > 0 && tarifa > 0 && Math.abs(kg * tarifa + suma - flete) <= Math.max(1, 0.01 * flete)) return flete;
   const traeFlete = cargos.some(c => /^(AWB|AFR|FRT|FREIGHT|FLETE|AIR)/i.test(String(c.codigo || '')) || Math.abs(Number(c.usd) - flete) < 0.01 * flete);
   if (traeFlete) return Math.max(flete, suma);
   return Math.round((flete + suma) * 100) / 100;
@@ -2130,6 +2137,9 @@ function releerVuelo() {
  * valores actuales de VUELOS (p. ej. el palet a 100 €). No vuelve a leer ninguna factura: solo borra la firma del vuelo
  * para que revisarVuelos genere el Excel otra vez. Después ejecuta revisarVuelos (o espera a la siguiente pasada).
  */
+// Vuelos a rehacer una sola vez en la próxima pasada (cambia REHACER_TAG para volver a usar la lista)
+const REHACER_UNA_VEZ = ['075-69149846'];   // 17-12-2026: flete contado dos veces (1.733,94 en vez de 1.501,89 USD)
+const REHACER_TAG = '20261217';
 const REHACER_SEMANAS = 1;
 const REHACER_RELEER_MASTER = false;   // true: vuelve a leer la Master de esos vuelos (para el peso por finca de Ecuador)
 function rehacerInventariosRecientes() {
