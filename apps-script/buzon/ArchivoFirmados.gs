@@ -3,7 +3,9 @@
  *
  * Cada entrega firmada en la app de reparto se guarda en Drive para poder demostrar,
  * meses después, que se entregó y quién la firmó:
- *   Buscaflor (carpeta raíz del buzón) / 05 Ventas y clientes / Albaranes firmados / AAAA-MM /
+ *   Buscaflor (carpeta raíz del buzón) / 05 Ventas y clientes / Albaranes firmados / <Cliente> / AAAA-MM /
+ *   (17-12-2026, Javier: por cliente y por mes, para cruzar a final de mes que todos los albaranes de la factura están firmados;
+ *    lo guardado antes en «AAAA-MM» se pasa con reorganizarFirmadosPorCliente(), una vez)
  *     AAAA-MM-DD_Cliente_A-12345.pdf               → el albarán/factura firmado: PDF oficial de AmbarX (el que deja el robot)
  * La descripción de cada fichero lleva cliente, número, hora, quién entrega y recibe, y el cobro,
  * así que se encuentra con el buscador de Drive por cliente, número o fecha.
@@ -11,7 +13,7 @@
  * Deja la marca reparto/<fecha>/entregas/<nº>/archivo en Firebase y no repite lo ya guardado.
  * Espera a que el robot deje el PDF oficial (hasta 90 min desde la entrega); pasado ese tiempo
  * guarda en su lugar el justificante propio (AAAA-MM-DD_Cliente_A-12345_justificante.pdf), para no perder la entrega.
- * El justificante («recibí») NO se guarda junto al oficial (decisión de Javier, 03-12-2026).
+ * Junto al oficial se guarda el recibí firmado (AAAA-MM-DD_Cliente_A-12345_recibi.pdf, desde el 10-12-2026).
  * Necesita Envioentregas.gs (ee_fb, ee_pdf), FirebaseClave.gs y CONFIG.ROOT_FOLDER_ID de Código.gs.
  *
  * Instalar: pegar este archivo en el proyecto del buzón y ejecutar una vez instalarArchivoFirmados()
@@ -66,7 +68,7 @@ function archivarEntregasFirmadas(dias) {
         try {
           var num = e.num || d.num || k;
           var hora = String(e.hora || (f + 'T00:00:00'));
-          var carpeta = af_sub(base, hora.slice(0, 7));
+          var carpeta = af_sub(af_sub(base, af_limpio(d.cliente || d.nombreFiscal || 'Sin cliente') || 'Sin cliente'), hora.slice(0, 7));
           var nombre = hora.slice(0, 10) + '_' + af_limpio(d.cliente || d.nombreFiscal || 'cliente') + '_' + af_limpio(num);
           var desc = (e.tipo || d.tipo) === 'factura' ? 'Factura ' : 'Albarán ';
           desc += num + ' · ' + (d.nombreFiscal || d.cliente || '') + ' · entregado ' + hora.slice(8, 10) + '/' + hora.slice(5, 7) + '/' + hora.slice(0, 4) + ' ' + hora.slice(11, 16) +
@@ -93,6 +95,29 @@ function archivarEntregasFirmadas(dias) {
       });
     }
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * Una vez (17-12-2026): pasa lo archivado en «Albaranes firmados / AAAA-MM» a «Albaranes firmados / <Cliente> / AAAA-MM».
+ * El cliente sale del nombre del fichero (AAAA-MM-DD_Cliente_A-12345[_recibi].pdf). Lo que no encaja se queda donde está
+ * y se apunta en el registro. Si se corta por tiempo, se vuelve a ejecutar y sigue.
+ */
+function reorganizarFirmadosPorCliente() {
+  var base = af_base(), t0 = Date.now(), movidos = 0, raros = 0;
+  var meses = base.getFolders();
+  while (meses.hasNext()) {
+    var mes = meses.next();
+    if (!/^\d{4}-\d{2}$/.test(mes.getName())) continue;
+    var fs = mes.getFiles();
+    while (fs.hasNext()) {
+      if (Date.now() - t0 > 5 * 60000) { Logger.log('Corte por tiempo: ' + movidos + ' movidos. Vuelve a ejecutarlo.'); return; }
+      var f = fs.next(), m = /^(\d{4}-\d{2})-\d{2}_(.+)_[A-Z]{1,3}-\d+(_recibi|_justificante)?\.pdf$/i.exec(f.getName());
+      if (!m) { raros++; Logger.log('Sin mover (nombre raro): ' + f.getName()); continue; }
+      f.moveTo(af_sub(af_sub(base, af_limpio(m[2]) || 'Sin cliente'), m[1]));
+      movidos++;
+    }
+  }
+  Logger.log('Hecho: ' + movidos + ' movidos, ' + raros + ' sin mover. Las carpetas AAAA-MM vacías se pueden borrar a mano.');
 }
 
 /** Ejecutar a mano para buscar: buscarAlbaranFirmado('A-12345') o buscarAlbaranFirmado('Ludiflora') → escribe los enlaces en el registro. */

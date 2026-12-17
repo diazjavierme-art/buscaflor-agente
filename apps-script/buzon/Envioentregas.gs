@@ -14,6 +14,12 @@
  * Además atiende el botón «Reenviar email» de la oficina (entregas/<nº>/reenviar):
  * manda el mismo justificante a los emails que se pongan allí.
  *
+ * «Sale el reparto» (17-12-2026, Javier; como Verdnatura): al pulsarlo en la app, el robot saca de AmbarX el PDF oficial
+ * de cada documento de esa ruta (salidas/<com>/hechos/<nº>) y desde aquí se manda al cliente en ese momento
+ * (enviosSalida/<nº>). Al firmar ya no sale otro email con el documento: el recibí se guarda y se adjunta en AmbarX.
+ * Si el documento cambió de importe después de salir, o no se pudo enviar al salir, al firmar sale como antes
+ * (documento + recibí).
+ *
  * Instalar: pegar este archivo en el proyecto del buzón y ejecutar una vez
  * instalarEnvioEntregas() (crea el activador de cada 5 minutos).
  */
@@ -23,6 +29,7 @@ var EE_MINUTOS = 30;      // sin pasar a AmbarX en este tiempo → envío direct
 var EE_RECIBI = true;     // 10-12-2026 (Javier): al firmar, el cliente recibe un email con el albarán o la factura (PDF de AmbarX) y el RECIBÍ
 var EE_DIAS = 3;          // repasa hoy y los 2 días anteriores
 var EE_ZONA = 'Europe/Madrid';
+var EE_RECIBI_TRAS_SALIDA = false;   // 17-12-2026: si el documento ya salió por email con el reparto, al firmar no se manda nada más (true = mandar también el recibí solo)
 
 function instalarEnvioEntregas() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
@@ -63,6 +70,9 @@ function enviarEntregasSinAmbarx() {
       // 10-12-2026: resumen ligero de las entregas para el cuadro de mando (sin firmas ni PDF), en buscaflor/repartoResumen/<fecha>
       try { var rs = {}; Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', forma: c.forma || '', importe: +c.importe || 0 }; });
         if (Object.keys(rs).length) ee_fbRaiz('PUT', 'repartoResumen/' + f, rs); } catch (e) { Logger.log('resumen reparto ' + f + ': ' + e); }
+      // «Sale el reparto»: el albarán o la factura oficial de AmbarX a cada cliente al salir la ruta
+      var envS = {};
+      try { envS = ee_salidas(f, ent) || {}; } catch (e) { Logger.log('Salidas ' + f + ': ' + e); }
       // Envíos pedidos desde la oficina (documento sin firmar, cuando quiera la oficina)
       var envs = ee_fb('GET', f + '/envios') || {};
       Object.keys(envs).forEach(function (k) {
@@ -102,6 +112,18 @@ function enviarEntregasSinAmbarx() {
           docs = docs || (ee_fb('GET', f + '/docs') || {});
           var dr = docs[k] || {};
           var pr2 = (dr.emails || []).filter(function (x) { return x && /@/.test(x); });
+          // 17-12-2026: el documento ya le llegó al salir el reparto y no ha cambiado → no se repite el email
+          var es = envS[k], cambiado = es && Math.abs((+es.total || 0) - (+dr.total || 0)) >= 0.005;
+          if (es && es.estado === 'enviado' && !cambiado) {
+            var rec = ee_pdfRecibi(dr, e, k);
+            ee_guardarRecibi(f, k, rec);   // el robot lo adjunta al documento en AmbarX y el archivo lo guarda en Drive
+            var marca = { estado: 'alSalir', hora: ee_ahora(), tipo: 'recibi', envio: es.hora || '', para: es.para || [] };
+            if (EE_RECIBI_TRAS_SALIDA && pr2.length) {
+              try { ee_enviarSoloRecibi(dr, e, k, pr2, rec); marca.recibiEnviado = ee_ahora(); } catch (err) { marca.recibiError = String(err && err.message || err); }
+            }
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', marca);
+            return;
+          }
           if (!pr2.length) {
             ee_guardarRecibi(f, k, ee_pdfRecibi(dr, e, k));   // aunque no tenga email, el recibí se adjunta en AmbarX
             ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'sinEmail', hora: ee_ahora(), tipo: 'recibi' }); return;
@@ -113,6 +135,8 @@ function enviarEntregasSinAmbarx() {
           // 10-12-2026 (Javier): siempre el albarán o la factura OFICIAL de AmbarX. Se espera hasta 3 h a que el robot lo saque
           // (reintenta cada 10 min); solo si en 3 h no lo consigue sale el documento hecho por el buzón.
           if (!pdfOf && espera < 180) return;
+          // Si cambió después de salir, el original guardado al salir es el viejo: se espera al que saca el robot al firmar
+          if (cambiado && (e.ambarx || {}).firma !== 'adjunto' && espera < 180) return;
           try {
             var via = ee_enviarRecibi(dr, e, k, pr2, pdfOf, f);
             ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: pr2, tipo: 'recibi', documento: via });
@@ -170,6 +194,50 @@ function ee_enviarFirmado(d, e, k, f) {
   ee_fb('PATCH', f + '/entregas/' + k + '/ambarx', { email: 'enviado', emailHora: hora, emailVia: 'buzon', para: para });
 }
 
+// «Sale el reparto» (17-12-2026): manda el PDF oficial de cada documento que el robot ha dejado listo al salir la ruta.
+// Devuelve enviosSalida/<nº> ya actualizado para que el paso de firma sepa qué ya se mandó.
+function ee_salidas(f, ent) {
+  var sal = ee_fb('GET', f + '/salidas');
+  var envS = ee_fb('GET', f + '/enviosSalida') || {};
+  if (!sal) return envS;
+  var docs = null;
+  Object.keys(sal).forEach(function (c) {
+    var s = sal[c] || {}, hechos = s.hechos || {};
+    Object.keys(hechos).forEach(function (k) {
+      var prev = envS[k];
+      if (prev && prev.salida === s.pedido) return;      // ya atendido en esta salida
+      if (ent[k]) return;                                  // ya entregado (o intentado): lo lleva el paso de firma
+      docs = docs || (ee_fb('GET', f + '/docs') || {});
+      var d = docs[k] || {}, num = d.num || k, fact = d.tipo === 'factura';
+      var reg = { salida: s.pedido || '', com: c, num: num, total: +d.total || 0, hora: ee_ahora() };
+      var para = (d.emails || []).filter(function (x) { return x && /@/.test(x); });
+      try {
+        if (!para.length) { reg.estado = 'sinEmail'; }
+        else {
+          var pdf = ee_fb('GET', f + '/originales/' + k);
+          if (!pdf) throw new Error('el robot no ha dejado el PDF');
+          var blob = Utilities.newBlob(Utilities.base64Decode(String(pdf).split(',').pop()), 'application/pdf', (fact ? 'FV-' : 'AV-') + String(num).replace('-', '') + '.pdf');
+          GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + (fact ? 'Factura ' : 'Albarán ') + num,
+            'Buenos días:\n\nLe adjuntamos ' + (fact ? 'la factura ' : 'el albarán ') + num + ' de su pedido de hoy, que acaba de salir en el reparto. ' +
+            'Con la entrega le llevamos también la copia en papel.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
+            { attachments: [blob], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+          reg.estado = 'enviado'; reg.para = para;
+        }
+      } catch (err) { reg.estado = 'error'; reg.error = String(err && err.message || err); }
+      ee_fb('PUT', f + '/enviosSalida/' + k, reg);
+      envS[k] = reg;
+    });
+  });
+  return envS;
+}
+function ee_enviarSoloRecibi(d, e, k, para, rec) {
+  var fact = (e.tipo || d.tipo) === 'factura', num = e.num || d.num || k;
+  var fechaE = String(e.hora || '').slice(0, 10).split('-').reverse().join('/');
+  GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · Recibí de la entrega ' + (fact ? 'de la factura ' : 'del albarán ') + num,
+    'Buenos días:\n\nLe adjuntamos el recibí firmado de la entrega del ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
+    '.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.', { attachments: [rec], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+}
+
 // Documento sin firmar que manda la oficina (09-12-2026)
 function ee_enviarDoc(d, k, para) {
   var tipo = d.tipo === 'factura' ? 'Factura' : 'Albarán', num = d.num || k;
@@ -202,7 +270,7 @@ function ee_enviarRecibi(d, e, k, para, pdfOf, f) {
 function ee_pdfRecibi(d, e, k) {
   var tipo = (e.tipo || d.tipo) === 'factura' ? 'Factura' : 'Albarán', num = e.num || d.num || k;
   var c = e.cobro || {}, fo = c.forma || 'pendiente';
-  var cobro = fo === 'efectivo' ? 'Efectivo ' + ee_eur(c.importe) : fo === 'tarjeta' ? 'Tarjeta ' + ee_eur(c.importe) : fo === 'transferencia' ? 'Transferencia ' + ee_eur(c.importe) : 'Sin cobrar en la entrega';
+  var cobro = fo === 'efectivo' ? 'Efectivo ' + ee_eur(c.importe) : fo === 'tarjeta' ? 'Tarjeta ' + ee_eur(c.importe) : fo === 'transferencia' ? 'Transferencia ' + ee_eur(c.importe) : fo === 'aCuenta' ? 'Sin cobrar · entrega a cuenta de ' + ee_eur(c.importe) + ' para facturas anteriores' : 'Sin cobrar en la entrega';
   var h = String(e.hora || ''), fdoc = String(d.fecha || '').split('-').reverse().join('/');
   var cli = d.nombreFiscal || d.cliente || '';
   var html = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt;color:#000;margin:32px}h1{font-size:14pt;margin:0}' +
@@ -229,7 +297,7 @@ function ee_pdf(d, e, k) {
       '</td><td class="r">' + ee_num(l.iva) + '</td><td class="r">' + ee_num(l.t) + '</td></tr>';
   }).join('');
   var c = e.cobro || {}, f = c.forma || 'pendiente';
-  var cobro = f === 'efectivo' ? 'Efectivo ' + ee_eur(c.importe) : f === 'tarjeta' ? 'Tarjeta ' + ee_eur(c.importe) : f === 'transferencia' ? 'Transferencia ' + ee_eur(c.importe) : 'Sin cobrar en la entrega';
+  var cobro = f === 'efectivo' ? 'Efectivo ' + ee_eur(c.importe) : f === 'tarjeta' ? 'Tarjeta ' + ee_eur(c.importe) : f === 'transferencia' ? 'Transferencia ' + ee_eur(c.importe) : f === 'aCuenta' ? 'Sin cobrar · entrega a cuenta de ' + ee_eur(c.importe) + ' para facturas anteriores' : 'Sin cobrar en la entrega';
   var h = String(e.hora || '');
   var html = '<html><head><meta charset="utf-8"><style>' +
     'body{font-family:Arial,sans-serif;font-size:10pt;color:#000;margin:24px}h1{font-size:14pt;margin:0}' +
