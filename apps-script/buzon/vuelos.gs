@@ -288,6 +288,15 @@ function cuadreFactura_(r) {
 // Línea de flor que la IA marcó como OTROS (Solpacific 001246069: "MONDIAL 40 · 12 ramos x25" como OTROS): los cargos sueltos
 // van con 1 paquete de 1 tallo; si trae ramos de varios tallos es flor → el tipo de la factura (o ROSAS).
 function corregirTipoOtros_(r) {
+  // 17-12-2026: paniculata leída como rosa (Much Flowers 90465211: "XLENCE 80CM 750GR 25ST PMUCHM GYPSOPHILA" como ROSAS 80 cm)
+  // → PANICULATA, variedad = el nombre (XLENCE) y medida = los gramos del ramo (750 GR), como en el resto de inventarios.
+  (r.lineas || []).forEach(l => {
+    const v = String(l.variedad || '').toUpperCase();
+    if (String(l.tipo || 'ROSAS').toUpperCase() !== 'ROSAS' || !/PANICUL|GYPSO|GIPSO/.test(v)) return;
+    const nombre = v.split(/\s+/).filter(w => w && !/\d|PANICUL|GYPSO|GIPSO/.test(w))[0] || 'PANICULATA';
+    const gr = v.match(/(\d{3,4})\s*GR/);
+    l.tipo = 'PANICULATA'; l.variedad = nombre; l.medida = gr ? gr[1] + ' GR' : '';
+  });
   const tipos = (r.lineas || []).map(l => String(l.tipo || '').toUpperCase()).filter(t => t && t !== 'OTROS');
   const tipoFactura = tipos.length ? tipos.sort((a, b) => tipos.filter(x => x === b).length - tipos.filter(x => x === a).length)[0] : 'ROSAS';
   (r.lineas || []).forEach(l => {
@@ -429,6 +438,9 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   const hv = hojaVuelos_();
   const fila = filaVuelo_(hv, awb);
   const estadoPrevio = fila ? String(hv.getRange(fila, 4).getValue()) : '';
+  // 17-12-2026: un vuelo con inventario definitivo y sin documentos nuevos no se vuelve a revisar (los controles nuevos
+  // volvían a bloquear vuelos ya terminados, como la 075-69149846)
+  if (estadoPrevio === 'INVENTARIO DEFINITIVO' && fila && String(hv.getRange(fila, 6).getValue()) === mios.map(d => d.id).sort().join(',')) return;
 
   // Nombre de la carpeta con el transitario ("AWB 075-68009852 · Kuehne+Nagel") en cuanto se sabe por la Master o la guía
   ponerTransitarioCarpeta_(carpeta, awb, mios);
