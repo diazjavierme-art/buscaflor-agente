@@ -744,6 +744,7 @@ function procesarBuzon() {
     try { gastosMirarPeticion_(); } catch (e) { Logger.log('Petición de gastos: ' + e); }
     try { procesarPagosExterior_(t0, 90 * 1000); } catch (e) { Logger.log('Pagos exterior: ' + e); }
     try { procesarPagosEspana_(t0, 60 * 1000); } catch (e) { Logger.log('Pagos España: ' + e); }
+    try { procesarPedidosDrive_(); } catch (e) { Logger.log('Pedidos desde Drive: ' + e); }
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
     try { corregirPagosPorImporte0912_(false); } catch (e) { Logger.log('Corrección pagos 09-12: ' + e); }
     try { aplicarPagosPorImporte_(false); } catch (e) { Logger.log('Pagos por importe: ' + e); }

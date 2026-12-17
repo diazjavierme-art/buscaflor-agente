@@ -22,3 +22,7 @@ Si alguien cambia algo en el editor, se perderá en la siguiente subida.
 
 - PagosEspana.gs: justificantes de transferencias a proveedores españoles soltados en
   «04 Gastos España / _Subir pagos aquí» → «04 Gastos España / Pagos / AÑO / Proveedor».
+
+- PedidosDrive.gs: pedidos de clientes que Claude deja en «Buscaflor / 08 Pedidos / _Pedidos para la app»
+  (texto con el formato de «Cargar varios pedidos» de la app). Cada 10 min se meten en la app de pedidos
+  (Firebase buscaflor/pedidosClientes) y el archivo pasa a «Cargados»; si algo no cuadra va a «_Revisar» con aviso.
