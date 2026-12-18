@@ -433,6 +433,35 @@ async function grabarVerdnatura(browser) {
   } finally { await page.close().catch(() => {}); }
 }
 
+// ---------------- Compras nacionales (Flores Miranda, Palacios…) → albarán de compra AC serie E (10-12-2026) ----------------
+// buscaflor/comprasNacionales/<id> = { estado:'pendiente', tipo ('FC' factura por defecto · 'AC' albarán), proveedor (código AmbarX; Flores Miranda = 229, el 114 está de baja), nombre, referencia (nº factura),
+//   fecha 'AAAA-MM-DD', lineas:[{codigo, descripcion, cantidad, precio (sin IVA), iva}], total, driveId }.
+// La deja el buzón (o Claude) al recibir la factura; el robot la graba como AC serie E y apunta el nº.
+async function grabarComprasNacionales(browser) {
+  const todas = (await fbVivo('buscaflor/comprasNacionales').catch(() => null)) || {};
+  const pend = Object.entries(todas).filter(([, c]) => c && (c.estado === 'pendiente' || (c.estado === 'error' && (c.intentos || 0) < 3)));
+  if (!pend.length) return;
+  const page = await browser.newPage();
+  try {
+    for (const [id, c] of pend) {
+      try {
+        const filas = [['DOC', 'TIPO', 'SERIE', 'FECHA', 'CLIENTE', 'PROVEEDOR', 'REFERENCIA', 'FECHA_REFERENCIA', 'ALMACEN', 'OBSERVACIONES', 'ARTICULO', 'DESCRIPCION', 'CANTIDAD', 'PRECIO', 'DTO1', 'DTO2', 'DTO3', 'IVA%', 'LOTE', 'CADUCIDAD']];
+        const [y, mo, d] = String(c.fecha).split('-').map(Number); const fecha = new Date(y, mo - 1, d);
+        for (const l of c.lineas || []) filas.push(['CN-' + id, c.tipo || 'FC', 'E', fecha, null, String(c.proveedor), String(c.referencia), fecha, null, (c.nombre || '') + ' factura ' + c.referencia, String(l.codigo), String(l.descripcion || '').slice(0, 100), Number(l.cantidad), Number(l.precio), null, null, null, l.iva == null ? 10 : Number(l.iva), null, null]);
+        const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
+        const ruta = path.join(dirTmp, 'CN-' + id + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
+        const res = await importarPlantilla(page, ruta);
+        const ac = ((/((?:AC|FC)\s+[A-Z]-\d+)/.exec(res) || [])[1]) || res;
+        await fb('PATCH', 'buscaflor/comprasNacionales/' + id, { estado: 'grabado', ambarx: ac, grabado: ahoraLocal(), por: 'robot', error: null });
+        log('Compras nacionales: ' + (c.nombre || c.proveedor) + ' ' + c.referencia + ' grabada en AmbarX como ' + ac);
+      } catch (e) {
+        log('Compras nacionales: no se pudo grabar ' + id + ': ' + e.message);
+        await fb('PATCH', 'buscaflor/comprasNacionales/' + id, { estado: 'error', error: e.message.slice(0, 300), intentos: (c.intentos || 0) + 1 }).catch(() => {});
+      }
+    }
+  } finally { await page.close().catch(() => {}); }
+}
+
 // ---------------- Facturas de compra de los vuelos (AMBARX_<guía>.xlsx) → AmbarX ----------------
 // La tarea de Claude de las 18:00 prepara y comprueba el Excel y lo deja en buscaflor/importacionesPendientes/<guía>
 // {guia, archivo, driveId, sha256, b64, docs:[{doc, proveedor, referencia, total, lineas}], llegadaPrevista, estado:'listo'}.
@@ -853,6 +882,11 @@ async function explorarInformeVentas(browser) {
       gen.click();
       const pdf = await hasta(() => hondo(document, 'a[href*="dynamic/resource"]').find(a => !antes.has(a.href)) || (hondo(document,'*').some(e => e.childElementCount === 0 && /Ha ocurrido un error/i.test(e.textContent || '')) ? 'error' : null), 150000);
       if (!pdf || pdf === 'error') return { opciones, antesValor, error: 'no genera: ' + pdf };
+      if (pet.pdf) {   // 10-12-2026: el PDF del informe tal cual, para mandarlo a la gestoría
+        const buf = await fetch(pdf.href, { credentials: 'include' }).then(r => r.arrayBuffer());
+        let bin = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 32768) bin += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+        return { opciones, pdf64: btoa(bin), bytes: u.length };
+      }
       const tt = hondo(document, 'vaadin-tooltip').find(t => /Descargar como HTML/i.test(t.text || t.textContent || ''));
       const bH = tt && (tt.target || (tt.getAttribute('for') && document.getElementById(tt.getAttribute('for'))));
       if (!bH) return { opciones, error: 'sin boton html' };
@@ -863,7 +897,7 @@ async function explorarInformeVentas(browser) {
       const txt = await fetch(h.href, { credentials: 'include' }).then(r => r.text());
       const d = new DOMParser().parseFromString(txt, 'text/html');
       const filas = [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr')).map(tr => [...tr.children].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()).filter(x => x !== '')).filter(r => r.length);
-      return { opciones, antesValor, n: filas.length, filas: filas.slice(0, 40).map(r => r.length + ': ' + r.join(' | ').slice(0, 300)), largo: txt.length, inicio: txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 1500) };
+      return { opciones, antesValor, n: filas.length, filas: filas.slice(0, pet.todas ? 8000 : 40).map(r => (pet.todas ? '' : r.length + ': ') + r.join(' | ').slice(0, 300)), largo: txt.length, inicio: txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 1500) };
     })();`), pet);
     await fb('PUT', 'buscaflor/exploraciones/informe', { hora: ahoraLocal(), pet, ...r });
     await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {});
@@ -960,6 +994,7 @@ async function sesion() {
       // 10-12-2026: los vuelos ANTES de lanzar cobros. vigilarCobros pone cobOcupado=true al instante (no se espera), así que
       // con el orden anterior grabarVuelos no llegaba a ejecutarse nunca.
       if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
+      if (!VISIBLE && !cobOcupado) await grabarComprasNacionales(browser).catch(e => log('Compras nacionales:', e.message));
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
