@@ -836,7 +836,7 @@ oirUna('buscaflor/peticiones/facturacionMes','factMes');
   firebase.auth().onAuthStateChanged(function(u){
     if (u && /@reparto\.rosasdebuscaflor\.com$/i.test(u.email||'')) { location.replace('reparto.html'); return; }
     if (u) { try{ var _sr=/^facturasbuscaflor@gmail\.com$/i.test(u.email||''); localStorage.setItem('bf_sin_resumen', _sr?'1':''); if(window.top!==window.self) window.parent.postMessage({bf:'usuario', sinResumen:_sr}, '*'); }catch(e){}
-      if (/^facturasbuscaflor@gmail\.com$/i.test(u.email||'')) { caja.style.display='none'; document.body.innerHTML='<div style="padding:40px 24px;font-family:system-ui,sans-serif;color:#444">Este usuario no tiene acceso al resumen.</div>'; return; }
+      if (/^facturasbuscaflor@gmail\.com$/i.test(u.email||'')) { caja.style.display='none'; if (window.top===window.self) { location.replace('reparto.html'); return; } document.body.innerHTML='<div style="padding:40px 24px;font-family:system-ui,sans-serif;color:#444">Esta cuenta es solo para el reparto.</div>'; return; }
       caja.style.display='none'; arrancar(); }
     else if (arrancada) { location.reload(); }
     else { caja.style.display='flex'; document.getElementById('bfEmail').focus(); }
