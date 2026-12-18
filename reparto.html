@@ -871,7 +871,7 @@ function guardarRep(c){
   // 18-12-2026: Firebase solo deja entrar a las cuentas apuntadas en configPedidos/accesos/<uid> (eso solo lo escribe Javier).
   var app2 = firebase.apps.find(function(a){ return a.name==='alta'; }) || firebase.initializeApp(CFG,'alta');
   app2.auth().createUserWithEmailAndPassword(em, pin)
-    .catch(function(e){ if(e.code==='auth/email-already-in-use'){ yaTenia=true; return app2.auth().signInWithEmailAndPassword(em, pin); } throw e; })
+    .catch(function(e){ if(e.code==='auth/email-already-in-use' || e.code==='auth/admin-restricted-operation'){ yaTenia=true; return app2.auth().signInWithEmailAndPassword(em, pin); } throw e; })
     .then(function(cred){ uid=cred.user.uid; return app2.auth().signOut(); })
     .then(function(){ var up={}; if(antes && antes!==uid) up['buscaflor/configPedidos/accesos/'+antes]=null;
       up['buscaflor/configPedidos/accesos/'+uid]=permisos;
@@ -880,7 +880,7 @@ function guardarRep(c){
       up['buscaflor/configPedidos/repartidores/'+c+'/equipo']=eq; up['buscaflor/configPedidos/repartidores/'+c+'/oficina']=of;
       return db.ref().update(up); })
     .then(function(){ toast(yaTenia?'Acceso activado para '+mov+' (ya tenía cuenta con ese PIN)':'Acceso creado: '+mov); verRepartidores(); },
-      function(e){ var k=e&&e.code||''; toast(/wrong-password|invalid-credential|invalid-login/.test(k)?'Ese móvil ya tiene cuenta con otro PIN: pon el PIN que tenía':(e.message||String(e))); });
+      function(e){ var k=e&&e.code||''; toast(/wrong-password|invalid-credential|invalid-login|user-not-found/.test(k)?'Primero crea la cuenta en Firebase › Authentication › Añadir usuario: '+em+' con este PIN como contraseña. Luego vuelve a Guardar.':(e.message||String(e))); });
 }
 function quitarRep(c){
   if(!confirm('¿Quitar el acceso a '+reps()[c].nombre+'? Dejará de poder entrar.')) return;
