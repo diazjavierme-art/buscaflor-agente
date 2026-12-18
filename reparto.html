@@ -142,8 +142,8 @@ details summary{cursor:pointer;}
   <form id="bfLoginForm" style="background:#fff;border:1px solid #ccc;border-radius:8px;padding:24px;width:min(320px,90vw)">
     <div style="width:44px;height:44px;border-radius:11px;background:#36547F;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:21px;margin-bottom:14px">B</div><div style="font-size:19px;font-weight:600;color:#16202B;margin-bottom:4px">Reparto · Rosas de Buscaflor</div>
     <div style="color:#666;font-size:13px;margin-bottom:16px">Inicia sesión para entrar</div>
-    <input id="bfEmail" type="text" inputmode="email" autocomplete="username" placeholder="móvil (o email en la oficina)" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
-    <input id="bfPass" type="password" autocomplete="current-password" placeholder="PIN (repartidores: déjalo vacío)" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
+    <input id="bfEmail" type="text" inputmode="email" autocomplete="username" placeholder="Email" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
+    <input id="bfPass" type="password" autocomplete="current-password" placeholder="Contraseña" style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
     <div id="bInstalarLogin" style="font-size:12px;color:#555;margin-bottom:10px"></div>
     <div id="bfLoginMsg" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:8px"></div>
     <button type="submit" style="width:100%;padding:10px;font-size:15px;background:#222;color:#fff;border:0;border-radius:4px;cursor:pointer">Entrar</button>
@@ -184,8 +184,7 @@ var refs = [];
 
 var DOM_REP='@reparto.rosasdebuscaflor.com';
 function soloMovil(t){ var n=String(t||'').replace(/[\s.\-()]/g,'').replace(/^(\+34|0034)/,''); return /^[67]\d{8}$/.test(n) ? n : null; }
-// Mientras dura la prueba los repartidores pueden entrar solo con el móvil (sin PIN)
-function claveSinPin(m){ return 'bf-rep-'+m+'-sinpin'; }
+// 18-12-2026: se quita la entrada sin PIN (la contraseña se podía deducir del código). Siempre hace falta contraseña o PIN.
 function emailDeLogin(t){ var m=soloMovil(t); return m ? m+DOM_REP : String(t||'').trim(); }
 // Modo prueba: sin usuario ni contraseña. Cada móvil elige quién es (se recuerda en el móvil).
 function quien(){ try{ return localStorage.getItem('bf_rep_quien'); }catch(e){ return null; } }
@@ -217,6 +216,8 @@ function entrega(d){
 function envioDe(d){ var t=(d.lineas||[]).map(function(l){ return String(l.d||l.c||''); }).join(' ').toUpperCase(); return /TIPSA/.test(t) ? 'T' : /AUTOB[UÚ]S/.test(t) ? 'B' : ''; }
 function comDe(d){ return S.asig[d.k] != null ? String(S.asig[d.k]) : (envioDe(d) || String(d.comercial||'')); }
 function esOficina(){ return S.miCom == null && !S.bloqueado; }
+// Cuenta compartida de los repartidores: Firebase solo le deja el reparto (18-12-2026)
+function soloReparto(){ var u=firebase.auth().currentUser; return !!(u && /^facturasbuscaflor@gmail\.com$/i.test(u.email||'')); }
 
 // Documentos que cuentan para el reparto: albaranes y facturas directas (las facturas de albaranes no se entregan)
 function lista(){
@@ -817,7 +818,7 @@ function hojaRutaPdf(c){
 function menu(){
   var h='<h3>'+esc(nombreYo())+'</h3><div class="fila-btn" style="flex-direction:column">'+
     (S.esRep?'':'<button class="btn primario" onclick="elegirQuien()">Ver como repartidor</button>')+
-    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button><button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html">Ir a la app de pedidos</a>':'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
+    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html">Ir a la app de pedidos</a>'):'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
     (esApp()?'':'<button class="btn" onclick="try{localStorage.removeItem(\'bf_rep_noinst\')}catch(e){};cerrarVelo();pintarInstalar()">Instalar como app</button>')+
     '<button class="btn peligro" onclick="firebase.auth().signOut()">Cerrar sesión</button><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
@@ -835,7 +836,7 @@ function verRepartidores(){
   var r=reps();
   var h='<h3>Repartidores</h3><div class="nota">El número es el «Comercial» de AmbarX. Cada repartidor entra con su móvil y un PIN de 6 cifras, y solo ve sus entregas. Los transportistas externos pueden tener acceso o usar la hoja de ruta en papel.</div>'+
     Object.keys(r).sort(function(a,b){return a-b;}).map(function(c){ var x=r[c]; return '<div class="card" style="border-left-color:var(--navy)"><b class="mono">'+esc(c)+'</b> · '+esc(x.nombre)+(x.externo?' <span class="tag">externo</span>':'')+(x.nave?' <span class="tag">nave</span>':'')+
-      '<div class="nota">'+(x.email?'Entra con '+esc(x.movil||x.email)+(x.sinPin?' (sin PIN)':' + PIN'):'Sin acceso')+'</div>'+'<button class="btn peq" onclick="editarRep(\''+c+'\')">'+(x.email?'Cambiar acceso':'Dar acceso')+'</button>'+'</div>'; }).join('')+
+      '<div class="nota">'+(x.email?'Entra con '+esc(x.movil||x.email)+(x.sinPin?' (sin PIN: ya no puede entrar, ponle un PIN)':' + PIN'):'Sin acceso')+'</div>'+'<button class="btn peq" onclick="editarRep(\''+c+'\')">'+(x.email?'Cambiar acceso':'Dar acceso')+'</button>'+'</div>'; }).join('')+
     '<div class="fila-btn"><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
 }
@@ -843,28 +844,37 @@ function editarRep(c){
   var x=reps()[c];
   velo('<h3>Acceso de '+esc(x.nombre)+'</h3>'+(x.email?'<div class="nota">Ahora entra con '+esc(x.movil||x.email)+'</div>':'')+
     '<label>Móvil del repartidor</label><input id="rMov" type="tel" inputmode="numeric" placeholder="600123456" value="'+esc(x.movil||'')+'">'+
-    '<label>PIN de 6 cifras (opcional)</label><input id="rPin" type="tel" inputmode="numeric" maxlength="6" placeholder="Déjalo vacío para entrar solo con el móvil" autocomplete="off">'+
-    '<div class="nota">Sin PIN, el repartidor entra solo con su número de móvil (para la prueba). Con PIN, tendrá que escribirlo la primera vez.</div>'+
+    '<label>PIN de 6 cifras</label><input id="rPin" type="tel" inputmode="numeric" maxlength="6" placeholder="6 cifras" autocomplete="off">'+
+    '<div class="nota">El repartidor escribe su móvil y este PIN la primera vez.</div>'+
     '<div class="fila-btn"><button class="btn primario" onclick="guardarRep(\''+c+'\')">Dar acceso</button><button class="btn" onclick="verRepartidores()">Volver</button></div>'+
     (x.email?'<div class="fila-btn"><button class="btn peligro" onclick="quitarRep(\''+c+'\')">Quitar acceso</button></div>':''));
 }
 function guardarRep(c){
   var mov=soloMovil(document.getElementById('rMov').value), pin=document.getElementById('rPin').value.trim();
   if(!mov){ toast('Pon un móvil español de 9 cifras'); return; }
-  if(pin && !/^\d{6}$/.test(pin)){ toast('El PIN tiene que ser de 6 cifras (o déjalo vacío)'); return; }
-  if(pin && /^(\d)\1{5}$|^123456$|^654321$/.test(pin)){ toast('Ese PIN es demasiado fácil'); return; }
-  var clave = pin || claveSinPin(mov), yaTenia=false;
-  var em=mov+DOM_REP;
-  // Crea la cuenta con una segunda conexión para no cerrar la sesión de la oficina
+  if(!/^\d{6}$/.test(pin)){ toast('El PIN tiene que ser de 6 cifras'); return; }
+  if(/^(\d)\1{5}$|^123456$|^654321$/.test(pin)){ toast('Ese PIN es demasiado fácil'); return; }
+  var em=mov+DOM_REP, yaTenia=false, uid=null, antes=(reps()[c]||{}).uid||null;
+  // Crea la cuenta con una segunda conexión para no cerrar la sesión de la oficina.
+  // 18-12-2026: Firebase solo deja entrar a las cuentas apuntadas en configPedidos/accesoReparto/<uid> (eso solo lo escribe Javier).
   var app2 = firebase.apps.find(function(a){ return a.name==='alta'; }) || firebase.initializeApp(CFG,'alta');
-  app2.auth().createUserWithEmailAndPassword(em, clave).then(function(){ return app2.auth().signOut(); })
-    .catch(function(e){ if(e.code==='auth/email-already-in-use'){ yaTenia=true; return; } throw e; })
-    .then(function(){ return db.ref('buscaflor/configPedidos/repartidores/'+c).update({ email: em, movil: mov, sinPin: !pin, nombre: reps()[c].nombre }); })
-    .then(function(){ toast(yaTenia?'Ese móvil ya tenía cuenta: entra como la primera vez (con su PIN si se lo pusiste)':'Acceso creado: '+mov); verRepartidores(); }, function(e){ toast(e.message||String(e)); });
+  app2.auth().createUserWithEmailAndPassword(em, pin)
+    .catch(function(e){ if(e.code==='auth/email-already-in-use'){ yaTenia=true; return app2.auth().signInWithEmailAndPassword(em, pin); } throw e; })
+    .then(function(cred){ uid=cred.user.uid; return app2.auth().signOut(); })
+    .then(function(){ var up={}; if(antes && antes!==uid) up['buscaflor/configPedidos/accesoReparto/'+antes]=null;
+      up['buscaflor/configPedidos/accesoReparto/'+uid]=c;
+      up['buscaflor/configPedidos/repartidores/'+c+'/email']=em; up['buscaflor/configPedidos/repartidores/'+c+'/movil']=mov;
+      up['buscaflor/configPedidos/repartidores/'+c+'/uid']=uid; up['buscaflor/configPedidos/repartidores/'+c+'/sinPin']=false;
+      return db.ref().update(up); })
+    .then(function(){ toast(yaTenia?'Acceso activado para '+mov+' (ya tenía cuenta con ese PIN)':'Acceso creado: '+mov); verRepartidores(); },
+      function(e){ var k=e&&e.code||''; toast(/wrong-password|invalid-credential|invalid-login/.test(k)?'Ese móvil ya tiene cuenta con otro PIN: pon el PIN que tenía':(e.message||String(e))); });
 }
 function quitarRep(c){
-  if(!confirm('¿Quitar el acceso a '+reps()[c].nombre+'? Dejará de ver sus entregas.')) return;
-  db.ref('buscaflor/configPedidos/repartidores/'+c).update({ email: null, movil: null }).then(function(){ toast('Acceso quitado'); verRepartidores(); });
+  if(!confirm('¿Quitar el acceso a '+reps()[c].nombre+'? Dejará de poder entrar.')) return;
+  var up={}, uid=(reps()[c]||{}).uid;
+  if(uid) up['buscaflor/configPedidos/accesoReparto/'+uid]=null;
+  up['buscaflor/configPedidos/repartidores/'+c+'/email']=null; up['buscaflor/configPedidos/repartidores/'+c+'/movil']=null; up['buscaflor/configPedidos/repartidores/'+c+'/uid']=null;
+  db.ref().update(up).then(function(){ toast('Acceso quitado'); verRepartidores(); });
 }
 
 // ---------- app instalable ----------
@@ -937,8 +947,8 @@ firebase.auth().onAuthStateChanged(function(u){
 document.getElementById('bfLoginForm').onsubmit=function(e){
   e.preventDefault(); var m=document.getElementById('bfLoginMsg'); m.textContent='Entrando…';
   (function(){ var v=document.getElementById('bfEmail').value, pw=document.getElementById('bfPass').value, mv=soloMovil(v);
-    if(!pw && !mv) return Promise.reject({code:'falta-clave'});
-    return firebase.auth().signInWithEmailAndPassword(emailDeLogin(v), pw || claveSinPin(mv)); })()
+    if(!pw) return Promise.reject({code:'falta-clave'});
+    return firebase.auth().signInWithEmailAndPassword(emailDeLogin(v), pw); })()
     .then(function(){ m.textContent=''; }, function(err){ var c=err&&err.code||''; m.textContent=c==='falta-clave'?'Escribe la contraseña':/invalid|wrong-password|user-not-found/.test(c)?'Ese móvil no tiene acceso (o el PIN no es correcto). Pide acceso en la oficina.':c==='auth/too-many-requests'?'Demasiados intentos; espera un poco':'Error: '+(err.message||c); });
 };
 </script>
