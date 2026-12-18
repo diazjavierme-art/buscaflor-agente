@@ -65,7 +65,7 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
   setInterval(mirarNovedades, 5*60000); setTimeout(mirarNovedades, 3000);
   function ir(t){
     var b=botones.filter(function(x){return x.dataset.t===t;})[0]||botones[0]; t=b.dataset.t;
-    botones.forEach(function(x){x.classList.toggle('on',x===b);});
+    [].slice.call(document.querySelectorAll('nav button')).forEach(function(x){x.classList.toggle('on',x===b);});
     if(!abiertos[t]){ var f=document.createElement('iframe'); f.src=fresca(b.dataset.src); f.title=b.textContent.trim(); f.setAttribute('allow','clipboard-write; camera; microphone; geolocation'); marcos.appendChild(f); abiertos[t]=f; }
     Object.keys(abiertos).forEach(function(k){abiertos[k].classList.toggle('on',k===t);});
     try{ localStorage.setItem('bf_app_tab',t); }catch(e){}
@@ -73,20 +73,24 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
     document.title='Buscaflor · '+b.textContent.trim();
   }
   botones.forEach(function(b){ b.onclick=function(){ if(b.classList.contains('on') && abiertos[b.dataset.t]){ abiertos[b.dataset.t].src=fresca(b.dataset.src); } else ir(b.dataset.t); }; });
-  // Cuenta compartida de los repartidores (facturasbuscaflor@gmail.com): ve Pedidos, Reparto y Equipo; el Resumen solo Javier.
-  var SOLO_JAVIER=['dashboard'];
-  var bRes=botones.filter(function(x){return x.dataset.t==='dashboard';})[0];
-  function sinResumen(si){
-    botones.forEach(function(b){ if(SOLO_JAVIER.indexOf(b.dataset.t)>=0) b.style.display=si?'none':''; });
-    if(si){ botones=botones.filter(function(x){return SOLO_JAVIER.indexOf(x.dataset.t)<0;});
-      var cerrar=false; SOLO_JAVIER.forEach(function(t){ if(abiertos[t]){ abiertos[t].remove(); delete abiertos[t]; cerrar=true; } });
-      if(cerrar) ir('pedidos'); }
+  // Qué pestañas ve cada cuenta (acceso.js, 18-12-2026): Resumen y Pedidos solo Javier;
+  // repartidores: Reparto y, si Javier se lo marca, Equipo. La página que carga avisa con los permisos.
+  var CLAVE={dashboard:'resumen', pedidos:'pedidos', reparto:'reparto', equipo:'equipo'}, todos=botones.slice();
+  function aplicar(p){
+    if(!p) return;
+    botones=todos.filter(function(b){ return p[CLAVE[b.dataset.t]]!==false; });
+    todos.forEach(function(b){ b.style.display=botones.indexOf(b)>=0?'':'none'; });
+    var cerrar=false; todos.forEach(function(b){ var t=b.dataset.t; if(botones.indexOf(b)<0 && abiertos[t]){ var activo=abiertos[t].classList.contains('on'); abiertos[t].remove(); delete abiertos[t]; if(activo) cerrar=true; } });
+    var on=todos.filter(function(b){ return b.classList.contains('on'); })[0];
+    if((cerrar || !on || botones.indexOf(on)<0) && botones.length) ir((botones.filter(function(b){return b.dataset.t==='reparto';})[0]||botones[0]).dataset.t);
   }
-  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf==='usuario'){ if(d.sinResumen) sinResumen(true); else if(bRes.style.display==='none'){ location.reload(); } } });
-  var oculto=false; try{ oculto=localStorage.getItem('bf_sin_resumen')==='1'; }catch(e){}
-  if(oculto) sinResumen(true);
-  var ini=(location.hash||'').slice(1); try{ ini=ini||localStorage.getItem('bf_app_tab')||(oculto?'pedidos':'dashboard'); }catch(e){ ini=ini||'dashboard'; }
-  if(oculto && SOLO_JAVIER.indexOf(ini)>=0) ini='pedidos';
+  var previo=null; try{ previo=JSON.parse(localStorage.getItem('bf_permisos')||'null'); }catch(e){}
+  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='usuario') return;
+    if(d.permisos){ var antes=JSON.stringify(previo); previo=d.permisos; if(d.permisos.javier && antes!==JSON.stringify(d.permisos) && todos.some(function(b){return b.style.display==='none';})) { location.reload(); return; } aplicar(d.permisos); }
+    else if(d.sinResumen) aplicar({resumen:false}); });
+  if(previo && !previo.javier) aplicar(previo);
+  var ini=(location.hash||'').slice(1); try{ ini=ini||localStorage.getItem('bf_app_tab')||(previo&&!previo.javier?'reparto':'dashboard'); }catch(e){ ini=ini||'dashboard'; }
+  if(botones.filter(function(b){return b.dataset.t===ini;}).length===0) ini=(botones.filter(function(b){return b.dataset.t==='reparto';})[0]||botones[0]).dataset.t;
   ir(ini);
 })();
 </script>
