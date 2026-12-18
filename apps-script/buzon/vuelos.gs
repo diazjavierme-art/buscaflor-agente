@@ -475,15 +475,19 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     const cajasGuia = g0 ? Number(g0.data.total_piezas) : 0;
     const cajasFact = Math.round(fincas.reduce((a, f) => a + (Number(f.piezas) || 0), 0) * 100) / 100;
     const faltanCajas = cajasGuia && fincas.length ? Math.round((cajasGuia - cajasFact) * 100) / 100 : 0;
-    if (!cajasGuia || !fincas.length || faltanCajas < -0.01) {
+    if (!cajasGuia || !fincas.length) {
       actualizarVuelo_(hv, fila, awb, 'SIN MASTER INVOICE' + (cajasGuia ? ' (facturas: ' + cajasFact + ' de ' + cajasGuia + ' cajas de la guía)' : ''), '', '');
       return;
     }
+    // 18-12-2026 (Javier): si la guía no cuadra, avisar con el nombre y las cajas de cada finca, también cuando SOBRAN cajas
+    if (faltanCajas < -0.01) {
+      avisarFaltan_(hv, fila, awb, semana, 'SOBRAN CAJAS (facturas: ' + cajasFact + ' de ' + cajasGuia + ' cajas de la guía)',
+        detalleCajas_(mios, fincas, cajasGuia, cajasFact, []), guiaLlegada, 'SOBRAN:');
+      return;
+    }
     if (faltanCajas > 0.01 || faltanAlerta.length) {
-      const lineas = faltanAlerta.length
-        ? faltanAlerta.map(f => '· ' + f.finca + ' — HAWB ' + f.hawb + (f.piezas ? ', ' + f.piezas + ' cajas' : ''))
-        : ['· Facturas de ' + faltanCajas + ' cajas: las fincas suman ' + cajasFact + ' de las ' + cajasGuia + ' cajas de la guía (no hay Master para saber de quién son).'];
-      avisarFaltan_(hv, fila, awb, semana, 'FALTAN FACTURAS (' + cajasFact + ' de ' + cajasGuia + ' cajas)', lineas, guiaLlegada);
+      avisarFaltan_(hv, fila, awb, semana, 'FALTAN FACTURAS (' + cajasFact + ' de ' + cajasGuia + ' cajas)',
+        detalleCajas_(mios, fincas, cajasGuia, cajasFact, faltanAlerta), guiaLlegada);
       return;
     }
     master = { id: 'SIN_MASTER', data: { pais: g0.data.pais, transitario: g0.data.transitario, total_piezas: cajasGuia, sin_master: true,
@@ -810,15 +814,58 @@ function avisarFaltan_(hv, fila, awb, semana, estado, lineas, guia, prefijo) {
   const previo = fila ? String(hv.getRange(fila, 5).getValue()) : '';
   if (!guia || previo === clave) { actualizarVuelo_(hv, fila, awb, estado, '', ''); return; }
   const lin = prefijo === 'LINEAS:';                     // 17-12-2026: facturas leídas cuyas líneas no cuadran
-  MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] ' + (lin ? 'Facturas que no cuadran, sin inventario' : 'Ha llegado la guía y faltan facturas') + ': AWB ' + awb,
+  const sob = prefijo === 'SOBRAN:';                     // 18-12-2026: las facturas suman más cajas que la guía
+  MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] ' + (lin ? 'Facturas que no cuadran, sin inventario' : sob ? 'Las facturas suman más cajas que la guía' : 'Ha llegado la guía y faltan facturas') + ': AWB ' + awb,
     'Ha llegado la guía del vuelo ' + awb + ' (' + semana + ') y ' +
-    (lin ? 'estas facturas están mal leídas (sus líneas no suman el total o el tipo de flor está mal):' : 'faltan estas facturas:') + '\n\n' + lineas.join('\n') +
-    (lin ? '\n\nNo hago inventario hasta que cuadren (no hay inventarios provisionales). Si la finca manda la factura corregida, ' +
+    (lin ? 'estas facturas están mal leídas (sus líneas no suman el total o el tipo de flor está mal):'
+      : sob ? 'las facturas de las fincas suman MÁS cajas que la guía (una factura repetida, mal leída o que no va en este vuelo):'
+      : 'faltan estas facturas:') + '\n\n' + lineas.join('\n') +
+    (sob ? '\n\nNo hago inventario hasta que cuadren. Si sobra una factura, quítala de "Facturas fincas" de la carpeta del vuelo. ' : '') +
+    (sob ? '' : lin ? '\n\nNo hago inventario hasta que cuadren (no hay inventarios provisionales). Si la finca manda la factura corregida, ' +
       'súbela a "Facturas fincas" de la carpeta del vuelo o reenvíala a facturasbuscaflor@. '
     : '\n\nNo hago inventario hasta que estén todas (no hay inventarios provisionales). Súbelas a "Facturas fincas" (o ' +
       '"Documentos vuelo" la del flete) de la carpeta del vuelo, o reenvíalas a facturasbuscaflor@. ') +
     'No volveré a avisarte: te escribiré cuando el inventario esté listo.');
   actualizarVuelo_(hv, fila, awb, estado, '', '', clave);
+}
+/**
+ * 18-12-2026: detalle por finca para los avisos de cajas (vuelo sin Master). Qué fincas faltan (por la Final Alert o el DIM
+ * de pesos, con sus cajas) y qué facturas hay, con su nº, HAWB y cajas, para ver de un vistazo cuál falta o sobra.
+ */
+function detalleCajas_(mios, fincas, cajasGuia, cajasFact, faltanAlerta) {
+  const cj = n => (Number(n) || '?') + (Number(n) === 1 ? ' caja' : ' cajas');
+  const out = ['Guía: ' + cajasGuia + ' cajas · facturas recibidas: ' + cajasFact + ' cajas.', ''];
+  let faltan = (faltanAlerta || []).map(f => ({ finca: f.finca, hawb: f.hawb, piezas: f.piezas }));
+  if (!faltan.length && cajasFact < cajasGuia) {          // sin Final Alert: el DIM de pesos dice qué fincas vuelan
+    const libres = fincas.slice();
+    mios.filter(d => d.tipo === 'PESOS').forEach(d => ((d.data || {}).fincas || []).forEach(p => {
+      const i = libres.findIndex(f => mismaFinca_(p.finca, f.finca));
+      if (i >= 0) libres.splice(i, 1); else faltan.push({ finca: p.finca, hawb: p.hawb || '', piezas: p.piezas });
+    }));
+  }
+  if (faltan.length) {
+    out.push('FALTAN:');
+    faltan.forEach(f => out.push('· ' + f.finca + (f.hawb ? ' — HAWB ' + f.hawb : '') + (f.piezas ? ', ' + cj(f.piezas) : '')));
+    out.push('');
+  }
+  // Repetidas a simple vista: misma finca y mismo HAWB en dos facturas
+  const porHawb = {};
+  fincas.forEach(f => { const h = normHawb_(f.hawb); if (h.length >= 5) (porHawb[h] = porHawb[h] || []).push(f); });
+  const rep = Object.keys(porHawb).filter(h => porHawb[h].length > 1);
+  // Facturas cuyo HAWB no está en la Final Alert (no vuelan en esta guía)
+  const al = filasAlerta_(mios).map(a => normHawb_(a.hawb));
+  const fuera = al.length ? fincas.filter(f => { const h = normHawb_(f.hawb); return h.length >= 5 && al.indexOf(h) < 0; }) : [];
+  if (cajasFact > cajasGuia && (rep.length || fuera.length)) {
+    out.push('POSIBLES SOBRANTES:');
+    rep.forEach(h => out.push('· HAWB ' + h + ' en ' + porHawb[h].length + ' facturas: ' +
+      porHawb[h].map(f => corto_(f.finca) + ' ' + (f.numero || 's/n') + ' (' + cj(f.piezas) + ')').join(' y ')));
+    fuera.forEach(f => out.push('· ' + corto_(f.finca) + ' ' + (f.numero || '') + ' — HAWB ' + f.hawb + ' no está en la Final Alert'));
+    out.push('');
+  }
+  out.push('FACTURAS RECIBIDAS:');
+  fincas.slice().sort((a, b) => String(a.finca).localeCompare(String(b.finca))).forEach(f =>
+    out.push('· ' + corto_(f.finca) + ' — factura ' + (f.numero || 's/n') + (f.hawb ? ', HAWB ' + f.hawb : '') + ', ' + cj(f.piezas)));
+  return out;
 }
 /**
  * Proveedor de una factura o fila tal como sale en el inventario. En un grupo (Grupo Cantiza) es la EMPRESA que emite
