@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.50
+// @version      0.9.51
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.50';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.51';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -67,6 +67,50 @@
     if (!r.ok) throw new Error('Firebase HTTP ' + r.status);
     return r.json();
   }
+
+  // ---------------- Espejos en vivo (18-12-2026: consumo de Firebase) ----------------
+  // Antes, cada 15 s se bajaban enteras las entregas de todo el mes (con las firmas en PNG): decenas de GB a la semana y
+  // aviso de Firebase por pasar el límite del plan gratuito. Ahora se abre una conexión en vivo (EventSource) por ruta:
+  // Firebase manda los datos una vez y después solo lo que cambia. Si la conexión no está lista, se lee como antes.
+  const espejos = {};
+  function ponerEn(raiz, ruta, val) {
+    const partes = String(ruta || '').split('/').filter(Boolean);
+    if (!partes.length) return val === undefined ? null : val;
+    const base = raiz && typeof raiz === 'object' ? raiz : {};
+    const p = partes[0], nuevo = ponerEn(base[p], partes.slice(1).join('/'), val);
+    if (nuevo === null || nuevo === undefined) delete base[p]; else base[p] = nuevo;
+    return Object.keys(base).length ? base : null;
+  }
+  function espejo(ruta) {
+    let e = espejos[ruta];
+    if (e) { e.usado = Date.now(); return e; }
+    e = espejos[ruta] = { listo: false, datos: null, usado: Date.now(), es: null };
+    const cerrar = () => { try { e.es && e.es.close(); } catch (x) {} if (espejos[ruta] === e) delete espejos[ruta]; };
+    e.cerrar = cerrar;
+    token().then(tk => {
+      if (!tk || espejos[ruta] !== e) { cerrar(); return; }
+      const es = e.es = new EventSource(`${DB}/${ruta}.json?auth=${encodeURIComponent(tk)}`);
+      const aplicar = (tipo, ev) => {
+        let m; try { m = JSON.parse(ev.data); } catch (x) { return; }
+        if (!m || typeof m.path !== 'string') return;
+        if (tipo === 'patch') Object.keys(m.data || {}).forEach(k => { e.datos = ponerEn(e.datos, m.path + '/' + k, m.data[k]); });
+        else { e.datos = ponerEn(e.datos, m.path, m.data); if (m.path === '/') e.listo = true; }
+      };
+      es.addEventListener('put', ev => aplicar('put', ev));
+      es.addEventListener('patch', ev => aplicar('patch', ev));
+      es.addEventListener('cancel', cerrar);          // sin permiso
+      es.addEventListener('auth_revoked', cerrar);    // token caducado: la próxima lectura abre otra con token nuevo
+      es.onerror = () => { e.listo = false; if (es.readyState === 2) cerrar(); };   // al reconectar, Firebase vuelve a mandarlo todo
+    }, cerrar);
+    return e;
+  }
+  async function fbVivo(ruta) {
+    const e = espejo(ruta);
+    for (let i = 0; i < 20 && !e.listo && espejos[ruta] === e; i++) await espera(500);
+    if (e.listo) return e.datos == null ? null : JSON.parse(JSON.stringify(e.datos));
+    return fb('GET', ruta);
+  }
+  setInterval(() => { Object.keys(espejos).forEach(r => { if (Date.now() - espejos[r].usado > 15 * 60000) espejos[r].cerrar(); }); }, 5 * 60000);
 
   // ---------------- Leer el «Informe de stocks» de AmbarX ----------------
   // Trabaja sobre un documento de AmbarX ya abierto en /almacen/informestock/stocks (un marco oculto).
@@ -805,6 +849,9 @@
   const DIAS_ENTREGAS = 3; // hoy y los 2 días anteriores
   // 15-12-2026 (Javier): repasar todo el mes para escribir las observaciones que no se guardaron; en esos días solo se hace ese paso
   const OBS_DESDE = '2026-12-01';
+  const LS_OBS_HECHOS = 'bf_obs_hechos';   // días anteriores ya repasados sin nada pendiente (18-12-2026)
+  const obsHechos = new Set((() => { try { return JSON.parse(localStorage.getItem(LS_OBS_HECHOS) || '[]'); } catch (e) { return []; } })());
+  const obsMirado = {};
   async function pasarEntregas() {
     if (ocupado) return;
     // Repasa hoy y los 2 días anteriores (3 días): si el servidor estuvo parado, las entregas firmadas que quedaron
@@ -831,9 +878,14 @@
       const d0 = new Date(); d0.setDate(d0.getDate() - atras);
       const fd = ahoraISO(d0).slice(0, 10);
       if (fd < OBS_DESDE) break;
-      const en = (await fb('GET', RUTA_REP + '/' + fd + '/entregas')) || {};
+      // 18-12-2026: los días ya repasados (solo observaciones) no se vuelven a bajar; los 3 últimos, por espejo en vivo
+      if (soloObs && obsHechos.has(fd)) continue;
+      if (soloObs && Date.now() - (obsMirado[fd] || 0) < 30 * 60000) continue;
+      if (soloObs) obsMirado[fd] = Date.now();
+      const en = (soloObs ? await fb('GET', RUTA_REP + '/' + fd + '/entregas') : await fbVivo(RUTA_REP + '/' + fd + '/entregas')) || {};
       const pe = Object.keys(en).filter(k => { const e = en[k]; if (e.estado !== 'entregado' || yaPasados.has(k)) return false; const rd = (e.ambarx || {}).reintentoDesde; if (rd && Date.now() - new Date(rd).getTime() < 10 * 60000) return false; const p = pasos(e); return p.firma || p.cobro || p.email || p.pdf || p.obs || p.recibi; });
       if (pe.length) { f = fd; ent = en; pend = pe; break; }
+      if (soloObs) { obsHechos.add(fd); try { localStorage.setItem(LS_OBS_HECHOS, JSON.stringify([...obsHechos])); } catch (e) {} }
       for (const k of Object.keys(en)) { const a = en[k].ambarx || {}; if (a.firma || a.email) yaPasados.add(k); }
     }
     if (!pend.length || !cogerCerrojo()) return;
