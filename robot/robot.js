@@ -125,6 +125,58 @@ async function fb(metodo, ruta, datos) {
   if (!r.ok) throw new Error('Firebase ' + r.status);
   return r.json();
 }
+// Espejos en vivo (18-12-2026, consumo de Firebase): en vez de bajar cada 30 s nodos con PDF en base64 (cobros/pdf,
+// cobros/envios, importacionesPendientes), se abre una conexión en vivo (streaming REST): Firebase manda los datos una vez
+// y luego solo los cambios. Si la conexión no está lista, se lee como antes.
+const ESPEJOS = {};
+function ponerEn(raiz, ruta, val) {
+  const partes = String(ruta || '').split('/').filter(Boolean);
+  if (!partes.length) return val === undefined ? null : val;
+  const base = raiz && typeof raiz === 'object' ? raiz : {};
+  const p = partes[0], nuevo = ponerEn(base[p], partes.slice(1).join('/'), val);
+  if (nuevo === null || nuevo === undefined) delete base[p]; else base[p] = nuevo;
+  return Object.keys(base).length ? base : null;
+}
+function espejo(ruta) {
+  if (ESPEJOS[ruta]) return ESPEJOS[ruta];
+  const e = ESPEJOS[ruta] = { listo: false, datos: null };
+  (async () => {
+    for (;;) {
+      try {
+        const k = claveFb();
+        const r = await fetch(DB + '/' + ruta + '.json' + (k ? '?auth=' + encodeURIComponent(k) : ''), { headers: { Accept: 'text/event-stream' } });
+        if (!r.ok || !r.body) throw new Error('Firebase ' + r.status);
+        const dec = new TextDecoder(); let buf = '', ultimo = Date.now();
+        const vigia = setInterval(() => { if (Date.now() - ultimo > 120000) { r.body.cancel().catch(() => {}); } }, 30000);   // Firebase manda keep-alive cada 30 s
+        try {
+          for await (const trozo of r.body) {
+            ultimo = Date.now(); buf += dec.decode(trozo, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n\n')) >= 0) {
+              const bloque = buf.slice(0, i); buf = buf.slice(i + 2);
+              const ev = (/^event: *(.*)$/m.exec(bloque) || [])[1], dat = (/^data: *(.*)$/m.exec(bloque) || [])[1];
+              if (ev === 'cancel' || ev === 'auth_revoked') throw new Error('Firebase: ' + ev);
+              if (ev !== 'put' && ev !== 'patch') continue;
+              let m; try { m = JSON.parse(dat); } catch (x) { continue; }
+              if (!m || typeof m.path !== 'string') continue;
+              if (ev === 'patch') Object.keys(m.data || {}).forEach(c => { e.datos = ponerEn(e.datos, m.path + '/' + c, m.data[c]); });
+              else { e.datos = ponerEn(e.datos, m.path, m.data); if (m.path === '/') e.listo = true; }
+            }
+          }
+        } finally { clearInterval(vigia); }
+      } catch (err) { log('Espejo ' + ruta + ':', err.message); }
+      e.listo = false;
+      await espera(30000);
+    }
+  })();
+  return e;
+}
+async function fbVivo(ruta) {
+  const e = espejo(ruta);
+  for (let i = 0; i < 20 && !e.listo; i++) await espera(500);
+  if (e.listo) return e.datos == null ? null : JSON.parse(JSON.stringify(e.datos));
+  return fb('GET', ruta);
+}
 const ahoraLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19); };
 let vnUltimoDia = '', vnOcupado = false;
 async function leerVerdnatura(browser, motivo) {
@@ -391,7 +443,7 @@ async function grabarVuelos(browser) {
   const h = new Date(), min = h.getHours() * 60 + h.getMinutes();
   if (vuOcupado || h.getDay() === 0 || min < 6 * 60 || min > 21 * 60 || Date.now() - vuUltimo < 10 * 60000) return;
   vuUltimo = Date.now();
-  const pend = (await fb('GET', 'buscaflor/importacionesPendientes').catch(() => null)) || {};
+  const pend = (await fbVivo('buscaflor/importacionesPendientes').catch(() => null)) || {};
   const lista = Object.values(pend).filter(p => p && p.b64 && (p.estado === 'listo' || (p.estado === 'error' && (p.intentos || 0) < 3)));
   if (!lista.length) return;
   log('Vuelos: ' + lista.length + ' pendiente(s) de grabar: ' + lista.map(p => p.guia).join(', '));
@@ -523,8 +575,8 @@ async function vigilarCobros(browser) {
     const h = new Date(), hoy = ahoraLocal().slice(0, 10);
     const pet = await fb('GET', 'buscaflor/peticiones/cobros').catch(() => null);
     const general = (h.getDay() !== 0 && h.getHours() >= 7 && h.getHours() < 10 && cobUltimoDia !== hoy /* 09-12-2026: si a las 7 no pudo, lo intenta hasta las 10 */) || (pet && pet.estado === 'pedida');
-    const envios = (await fb('GET', 'buscaflor/cobros/envios').catch(() => null)) || {};
-    const pdfs = (await fb('GET', 'buscaflor/cobros/pdf').catch(() => null)) || {};
+    const envios = (await fbVivo('buscaflor/cobros/envios').catch(() => null)) || {};
+    const pdfs = (await fbVivo('buscaflor/cobros/pdf').catch(() => null)) || {};
     const pendEnv = Object.entries(envios).filter(([, e]) => e && e.estado === 'pedido');
     const pendPdf = Object.entries(pdfs).filter(([, e]) => e && e.estado === 'pedido');
     if (!general && !pendEnv.length && !pendPdf.length) return;
