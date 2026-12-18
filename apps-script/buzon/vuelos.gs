@@ -428,11 +428,25 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     const k2 = h.length >= 5 && u > 0 ? nombreProveedor_(f.finca) + '|H|' + h + '|' + u.toFixed(2) : '';
     const previa = vistas[k] || (k2 && vistas[k2]);
     if (previa) {
-      if (calidad(f) > calidad(previa)) elegidas[elegidas.indexOf(previa)] = f;
+      const piezas = (previa._piezasCopias || [Number(previa.piezas) || 0]).concat([Number(f.piezas) || 0]);
+      const mejor = calidad(f) > calidad(previa) ? f : previa;
+      if (mejor === f) {
+        elegidas[elegidas.indexOf(previa)] = f;
+        Object.keys(vistas).forEach(x => { if (vistas[x] === previa) vistas[x] = f; });
+      }
+      mejor._piezasCopias = piezas;
       return;
     }
     vistas[k] = f; if (k2) vistas[k2] = f;
     elegidas.push(f);
+  });
+  // 18-12-2026: las cajas de una factura repetida, de la copia que coincide con la Final Alert (la copia bien leída de
+  // Floranrosa traía 4 cajas y la otra 6, que es lo que dice la Final Alert)
+  const alertaCajas = {};
+  filasAlerta_(mios).forEach(a => { alertaCajas[normHawb_(a.hawb)] = Number(a.piezas) || 0; });
+  elegidas.forEach(f => {
+    const c = alertaCajas[normHawb_(f.hawb)];
+    if (f._piezasCopias && c && Number(f.piezas) !== c && f._piezasCopias.indexOf(c) >= 0) f.piezas = c;
   });
   let fincas = elegidas.reverse();
   fincas.forEach(corregirTipoOtros_);                    // también en las facturas ya leídas
@@ -2157,7 +2171,7 @@ function releerVuelo() {
  */
 // Vuelos a rehacer una sola vez en la próxima pasada (cambia REHACER_TAG para volver a usar la lista)
 const REHACER_UNA_VEZ = ['075-69149242'];   // 18-12-2026: Floranrosa salió con la copia mal leída (62 paq «Roses» sin medida)
-const REHACER_TAG = '20261218';
+const REHACER_TAG = '20261218b';
 const REHACER_SEMANAS = 1;
 const REHACER_RELEER_MASTER = false;   // true: vuelve a leer la Master de esos vuelos (para el peso por finca de Ecuador)
 function rehacerInventariosRecientes() {
