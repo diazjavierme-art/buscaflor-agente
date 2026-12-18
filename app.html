@@ -73,21 +73,20 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
     document.title='Buscaflor · '+b.textContent.trim();
   }
   botones.forEach(function(b){ b.onclick=function(){ if(b.classList.contains('on') && abiertos[b.dataset.t]){ abiertos[b.dataset.t].src=fresca(b.dataset.src); } else ir(b.dataset.t); }; });
-  // Cuenta compartida de los repartidores (facturasbuscaflor@gmail.com): desde el 18-12-2026 solo usa Reparto.
-  // Firebase no le deja leer ni el Resumen ni los Pedidos, así que esas pestañas se ocultan.
-  var SOLO_JAVIER=['dashboard','pedidos'];
+  // Cuenta compartida de los repartidores (facturasbuscaflor@gmail.com): ve Pedidos, Reparto y Equipo; el Resumen solo Javier.
+  var SOLO_JAVIER=['dashboard'];
   var bRes=botones.filter(function(x){return x.dataset.t==='dashboard';})[0];
   function sinResumen(si){
     botones.forEach(function(b){ if(SOLO_JAVIER.indexOf(b.dataset.t)>=0) b.style.display=si?'none':''; });
     if(si){ botones=botones.filter(function(x){return SOLO_JAVIER.indexOf(x.dataset.t)<0;});
       var cerrar=false; SOLO_JAVIER.forEach(function(t){ if(abiertos[t]){ abiertos[t].remove(); delete abiertos[t]; cerrar=true; } });
-      if(cerrar) ir('reparto'); }
+      if(cerrar) ir('pedidos'); }
   }
   window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf==='usuario'){ if(d.sinResumen) sinResumen(true); else if(bRes.style.display==='none'){ location.reload(); } } });
   var oculto=false; try{ oculto=localStorage.getItem('bf_sin_resumen')==='1'; }catch(e){}
   if(oculto) sinResumen(true);
-  var ini=(location.hash||'').slice(1); try{ ini=ini||localStorage.getItem('bf_app_tab')||(oculto?'reparto':'dashboard'); }catch(e){ ini=ini||'dashboard'; }
-  if(oculto && SOLO_JAVIER.indexOf(ini)>=0) ini='reparto';
+  var ini=(location.hash||'').slice(1); try{ ini=ini||localStorage.getItem('bf_app_tab')||(oculto?'pedidos':'dashboard'); }catch(e){ ini=ini||'dashboard'; }
+  if(oculto && SOLO_JAVIER.indexOf(ini)>=0) ini='pedidos';
   ir(ini);
 })();
 </script>
