@@ -65,7 +65,7 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
   setInterval(mirarNovedades, 5*60000); setTimeout(mirarNovedades, 3000);
   function ir(t){
     var b=botones.filter(function(x){return x.dataset.t===t;})[0]||botones[0]; t=b.dataset.t;
-    botones.forEach(function(x){x.classList.toggle('on',x===b);});
+    [].slice.call(document.querySelectorAll('nav button')).forEach(function(x){x.classList.toggle('on',x===b);});
     if(!abiertos[t]){ var f=document.createElement('iframe'); f.src=fresca(b.dataset.src); f.title=b.textContent.trim(); f.setAttribute('allow','clipboard-write; camera; microphone; geolocation'); marcos.appendChild(f); abiertos[t]=f; }
     Object.keys(abiertos).forEach(function(k){abiertos[k].classList.toggle('on',k===t);});
     try{ localStorage.setItem('bf_app_tab',t); }catch(e){}

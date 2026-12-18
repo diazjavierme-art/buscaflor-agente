@@ -1631,8 +1631,8 @@ verTab(window.innerWidth>=900 ? 'pantalla' : 'abiertos');
   <form id="bfLoginForm" style="background:#fff;border:1px solid #ccc;border-radius:8px;padding:24px;width:min(320px,90vw)">
     <div style="font-size:18px;font-weight:bold;margin-bottom:4px">Buscaflor</div>
     <div style="color:#666;font-size:13px;margin-bottom:16px">Inicia sesión para entrar</div>
-    <input id="bfEmail" type="email" autocomplete="username" placeholder="email" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
-    <input id="bfPass" type="password" autocomplete="current-password" placeholder="contraseña" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
+    <input id="bfEmail" type="text" inputmode="email" autocomplete="username" placeholder="Email o móvil" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
+    <input id="bfPass" type="password" autocomplete="current-password" placeholder="Contraseña o PIN" required style="width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:15px">
     <div id="bfLoginMsg" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:8px"></div>
     <button type="submit" style="width:100%;padding:10px;font-size:15px;background:#222;color:#fff;border:0;border-radius:4px;cursor:pointer">Entrar</button>
   </form>
@@ -1668,7 +1668,7 @@ verTab(window.innerWidth>=900 ? 'pantalla' : 'abiertos');
   document.getElementById('bfLoginForm').onsubmit = function(e){
     e.preventDefault();
     var m = document.getElementById('bfLoginMsg'); m.textContent = 'Entrando…';
-    firebase.auth().signInWithEmailAndPassword(document.getElementById('bfEmail').value.trim(), document.getElementById('bfPass').value)
+    firebase.auth().signInWithEmailAndPassword(bfEmailDeLogin(document.getElementById('bfEmail').value), document.getElementById('bfPass').value)
       .then(function(){ m.textContent = ''; })
       .catch(function(err){
         var c = err && err.code || '';
