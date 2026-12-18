@@ -11,6 +11,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="acceso.js"></script>
 <style>
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: Coral system, blue signal (by request) · redesign: full
  * nav: sidebar of 9 destinations, a top tab strip under 60rem · signature: the period's lead figure on a navy card · states: loading, empty, full (error kept as the app writes it)
@@ -834,10 +835,9 @@ oirUna('buscaflor/peticiones/facturacionMes','factMes');
   var arrancada=false, caja=document.getElementById('bfLogin');
   function arrancar(){ if(arrancada) return; arrancada=true; var s=document.createElement('script'); s.text=document.getElementById('bfApp').textContent; document.body.appendChild(s); }
   firebase.auth().onAuthStateChanged(function(u){
-    if (u && /@reparto\.rosasdebuscaflor\.com$/i.test(u.email||'')) { location.replace('reparto.html'); return; }
-    if (u) { try{ var _sr=/^facturasbuscaflor@gmail\.com$/i.test(u.email||''); localStorage.setItem('bf_sin_resumen', _sr?'1':''); if(window.top!==window.self) window.parent.postMessage({bf:'usuario', sinResumen:_sr}, '*'); }catch(e){}
-      if (/^facturasbuscaflor@gmail\.com$/i.test(u.email||'')) { caja.style.display='none'; if (window.top===window.self) { location.replace('reparto.html'); return; } document.body.innerHTML='<div style="padding:40px 24px;font-family:system-ui,sans-serif;color:#444">Esta cuenta es solo para el reparto.</div>'; return; }
-      caja.style.display='none'; arrancar(); }
+    if (u) { bfPermisos(u, firebase.database()).then(function(p){ bfAvisarMarco(p);
+      if (!p.resumen) { caja.style.display='none'; bfSinPermiso(); return; }
+      caja.style.display='none'; arrancar(); }); }
     else if (arrancada) { location.reload(); }
     else { caja.style.display='flex'; document.getElementById('bfEmail').focus(); }
   });
