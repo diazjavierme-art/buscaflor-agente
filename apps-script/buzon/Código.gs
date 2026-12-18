@@ -760,7 +760,7 @@ function procesarBuzon() {
       for (const msg of thread.getMessages()) {
         if (Date.now() - t0 > CONFIG.MAX_RUNTIME_MS) return guardarContexto_(ctx);
         const id = msg.getId();
-        if (ctx.procesados[id]) continue;
+        if (ctx.procesados[id] && !reprocesarUnaVez_(id, thread)) continue;
         procesarMensaje_(msg, thread, ctx);
         ctx.procesados[id] = true;
         ctx.nuevosProcesados.push([id, new Date()]);
@@ -1513,7 +1513,7 @@ function cruzarPagosAnteriores() {
 }
 
 function procesarMensaje_(msg, thread, ctx) {
-  const from = extraerEmail_(msg.getFrom());
+  let from = extraerEmail_(msg.getFrom());
   if (from === Session.getActiveUser().getEmail().toLowerCase()) return;
 
   const asunto = msg.getSubject() || '';
@@ -1528,6 +1528,11 @@ function procesarMensaje_(msg, thread, ctx) {
   if (CONFIG.PROPIOS.indexOf(from) >= 0) {
     const awbs = extraerAwbs_(asunto);
     if (awbs.length === 1) { procesarVuelo_(msg, thread, awbs[0], from, fecha, ctx); return; }
+    // 18-12-2026: un correo que Javier REENVÍA desde su dirección (p. ej. facturas de Cantiza que cayeron en spam) se trata
+    // como si viniera del remitente original, si ese remitente ya es conocido (finca, transitario, proveedor…). Antes se
+    // tomaba como gasto de España de "Reenvío expansion" y las facturas de fincas no llegaban a su vuelo.
+    const orig = remitenteReenviado_(msg.getPlainBody());
+    if (orig && CONFIG.PROPIOS.indexOf(orig) < 0 && buscarRemitente_(orig, ctx)) from = orig;
   }
 
   const rem = buscarRemitente_(from, ctx);
@@ -2885,6 +2890,24 @@ function getOrCreateFolder_(parent, name) {
 
 function label_(name) {
   return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+
+/** Remitente original de un correo reenviado ("De: x@y" / "From: x@y" en el cuerpo). '' si no hay. */
+function remitenteReenviado_(cuerpo) {
+  const m = String(cuerpo || '').match(/^[>\s]*(?:De|From)\s*:[^\n]*?([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/im);
+  return m ? m[1].toLowerCase() : '';
+}
+
+// Correos ya procesados que hay que volver a pasar UNA vez (tras un arreglo). 18-12-2026: los reenvíos de Cantiza de la
+// guía 075-69149242, que se habían tomado como gasto de España.
+const REPROCESAR_MSG = ['1a288ea4869a6e52', '1a288ea017e3fd31', '1a288e9ce5fbd976'];
+function reprocesarUnaVez_(id, thread) {
+  if (REPROCESAR_MSG.indexOf(id) < 0) return false;
+  const props = PropertiesService.getScriptProperties(), k = 'REPROCESADO_' + id;
+  if (props.getProperty(k)) return false;
+  props.setProperty(k, '1');
+  try { thread.removeLabel(label_(LABELS['ESPAÑA'])); } catch (e) {}
+  return true;
 }
 
 function extraerEmail_(from) {
