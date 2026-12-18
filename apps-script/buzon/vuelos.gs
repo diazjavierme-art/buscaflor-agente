@@ -1913,7 +1913,10 @@ function nombreProveedor_(finca) {
      // la comercializadora factura con un nombre y el transitario/bodega usa el del cultivo
      ['SINGHA', 'The Farm Direct'], ['FARM DIRECT', 'The Farm Direct'], ['CULTIVOS DEL NORTE', 'Andean Fields'],
      ['OSSIMO', 'Invos Flowers'], ['MONTEROSAS', 'Monterosas'], ['AGUATA', 'Invos Flowers'], ['SUCCESS FLOWERS', 'Invos Flowers'], ['MILONGA', 'Invos Flowers'], ['EXPORTCALAS', 'Much Flowers'],
-     ['BENCHMARK', 'Benchmark Growers']]
+     ['BENCHMARK', 'Benchmark Growers'],
+     // 18-12-2026 (Javier): Thanks Flowers factura las cajas de sus cultivos; en el DIM/recibo salen con el nombre del cultivo
+     ['THANKS FLOWERS', 'Thanks Flowers'], ['CABRERA SOTOMAYOR', 'Thanks Flowers'], ['PACHECO CUNUHAY', 'Thanks Flowers'],
+     ['VECKAS', 'Thanks Flowers'], ['PARAMO ROSES', 'Thanks Flowers']]
       .forEach(a => { if (!_alias.some(x => x[0] === a[0])) _alias.push(a); });
     _alias.sort((a, b) => b[0].length - a[0].length);
   }
@@ -2171,7 +2174,7 @@ function releerVuelo() {
  */
 // Vuelos a rehacer una sola vez en la próxima pasada (cambia REHACER_TAG para volver a usar la lista)
 const REHACER_UNA_VEZ = ['075-69149242'];   // 18-12-2026: Floranrosa salió con la copia mal leída (62 paq «Roses» sin medida)
-const REHACER_TAG = '20261218b';
+const REHACER_TAG = '20261218c';
 const REHACER_SEMANAS = 1;
 const REHACER_RELEER_MASTER = false;   // true: vuelve a leer la Master de esos vuelos (para el peso por finca de Ecuador)
 function rehacerInventariosRecientes() {
