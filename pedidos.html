@@ -1660,9 +1660,6 @@ verTab(window.innerWidth>=900 ? 'pantalla' : 'abiertos');
   }
   firebase.auth().onAuthStateChanged(function(u){
     if (u && /@reparto\.rosasdebuscaflor\.com$/i.test(u.email || '')) { location.replace('reparto.html'); return; }
-    if (u && /^facturasbuscaflor@gmail\.com$/i.test(u.email || '')) { // 18-12-2026: la cuenta de los repartidores solo entra en Reparto
-      try{ localStorage.setItem('bf_sin_resumen','1'); if(window.top!==window.self) window.parent.postMessage({bf:'usuario', sinResumen:true}, '*'); }catch(e){}
-      if (window.top===window.self) { location.replace('reparto.html'); } else { caja.style.display='none'; document.body.innerHTML='<div style="padding:40px 24px;font-family:system-ui,sans-serif;color:#444">Esta cuenta es solo para el reparto.</div>'; } return; }
     if (u) { try{ var _sr=/^facturasbuscaflor@gmail\.com$/i.test(u.email||''); localStorage.setItem('bf_sin_resumen', _sr?'1':''); if(window.top!==window.self) window.parent.postMessage({bf:'usuario', sinResumen:_sr}, '*'); }catch(e){} caja.style.display = 'none'; salir.textContent = 'Salir (' + u.email + ')'; salir.style.display = 'block'; arrancar(); }
     else if (arrancada) { location.reload(); }
     else { caja.style.display = 'flex'; salir.style.display = 'none'; document.getElementById('bfEmail').focus(); }

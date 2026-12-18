@@ -818,7 +818,7 @@ function hojaRutaPdf(c){
 function menu(){
   var h='<h3>'+esc(nombreYo())+'</h3><div class="fila-btn" style="flex-direction:column">'+
     (S.esRep?'':'<button class="btn primario" onclick="elegirQuien()">Ver como repartidor</button>')+
-    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html">Ir a la app de pedidos</a>'):'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
+    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button>')+'<a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html">Ir a la app de pedidos</a>':'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
     (esApp()?'':'<button class="btn" onclick="try{localStorage.removeItem(\'bf_rep_noinst\')}catch(e){};cerrarVelo();pintarInstalar()">Instalar como app</button>')+
     '<button class="btn peligro" onclick="firebase.auth().signOut()">Cerrar sesión</button><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
