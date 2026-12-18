@@ -417,7 +417,12 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     const n = String(f.numero || '').replace(/\D/g, '').replace(/^0+/, '');
     if (!n) return true;
     const k = nombreProveedor_(f.finca) + '|' + n + '|' + normHawb_(f.hawb);   // con HAWB: Quimbiamba pone siempre 001005
-    if (vistas[k]) return false;
+    // 18-12-2026: la misma factura en dos archivos con el nº mal leído en uno (Floranrosa 001039731 y su copia «-2» en la
+    // 075-69149242): misma finca, misma HAWB y mismo importe = repetida (regla de Javier: nº + finca + HAWB o importe)
+    const h = normHawb_(f.hawb), u = Number(f.total_usd) || 0;
+    const k2 = h.length >= 5 && u > 0 ? nombreProveedor_(f.finca) + '|H|' + h + '|' + u.toFixed(2) : '';
+    if (vistas[k] || (k2 && vistas[k2])) return false;
+    if (k2) vistas[k2] = true;
     return (vistas[k] = true);
   }).reverse();
   fincas.forEach(corregirTipoOtros_);                    // también en las facturas ya leídas
@@ -762,7 +767,10 @@ function filasAlerta_(mios) {
  */
 // Envíos (HAWB) de la Final Alert que Javier da por cubiertos aunque no haya factura a su nombre: p. ej. muestras que
 // otra exportadora factura a 0 $ en una sola factura para varias fincas (Thanks Flowers 100: Chaskaroses y Páramo Roses).
-const HAWB_CUBIERTOS = { '075-69149231': ['L02526463', 'L02526471'] };   // 11-12-2026
+const HAWB_CUBIERTOS = {
+  '075-69149231': ['L02526463', 'L02526471'],                 // 11-12-2026
+  '075-69149242': ['L02527412', 'L02527329', 'L02527428']     // 18-12-2026: Thanks Flowers 101 (Cabrera Sotomayor y Pacheco Cunuhay)
+};
 function faltanPorAlerta_(mios, fincas) {
   let filas = filasAlerta_(mios);
   const awbV = ((mios || []).find(d => d && d.awb) || {}).awb;
