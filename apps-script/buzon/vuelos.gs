@@ -413,18 +413,28 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   // importes distintos en cada copia (Plazoleta 179277: 2.016 y 1.961,60). Vale la copia más reciente (el reenvío suele ser
   // la corregida). Mismo proveedor = mismo nombre o alias.
   const vistas = {};
-  let fincas = mios.filter(d => d.tipo === 'FINCA').map(d => d.data).reverse().filter(f => {
+  // 18-12-2026: de dos copias se queda la MEJOR leída (más líneas con variedad y medida); a igualdad, la más reciente.
+  // La copia «-2» de Floranrosa se leyó como una sola línea "ROSES" sin medida y la buena traía todas las variedades.
+  const calidad = f => (f.lineas || []).filter(l => String(l.medida || '').trim() && String(l.medida).trim() !== '?' &&
+    !/^(ROSES?|ROSAS?|FLOWERS?)$/i.test(String(l.variedad || '').trim())).length;
+  const elegidas = [];
+  mios.filter(d => d.tipo === 'FINCA').map(d => d.data).reverse().forEach(f => {
     const n = String(f.numero || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (!n) return true;
+    if (!n) { elegidas.push(f); return; }
     const k = nombreProveedor_(f.finca) + '|' + n + '|' + normHawb_(f.hawb);   // con HAWB: Quimbiamba pone siempre 001005
     // 18-12-2026: la misma factura en dos archivos con el nº mal leído en uno (Floranrosa 001039731 y su copia «-2» en la
     // 075-69149242): misma finca, misma HAWB y mismo importe = repetida (regla de Javier: nº + finca + HAWB o importe)
     const h = normHawb_(f.hawb), u = Number(f.total_usd) || 0;
     const k2 = h.length >= 5 && u > 0 ? nombreProveedor_(f.finca) + '|H|' + h + '|' + u.toFixed(2) : '';
-    if (vistas[k] || (k2 && vistas[k2])) return false;
-    if (k2) vistas[k2] = true;
-    return (vistas[k] = true);
-  }).reverse();
+    const previa = vistas[k] || (k2 && vistas[k2]);
+    if (previa) {
+      if (calidad(f) > calidad(previa)) elegidas[elegidas.indexOf(previa)] = f;
+      return;
+    }
+    vistas[k] = f; if (k2) vistas[k2] = f;
+    elegidas.push(f);
+  });
+  let fincas = elegidas.reverse();
   fincas.forEach(corregirTipoOtros_);                    // también en las facturas ya leídas
   // Facturas que la finca puso en esta guía pero que NO vuelan en ella (no caben, se quedan en el cuarto frío para el siguiente
   // vuelo…): si la Master o la Final Alert traen el HAWB de cada finca y el de la factura no está, la factura no entra en este
@@ -2146,8 +2156,8 @@ function releerVuelo() {
  * para que revisarVuelos genere el Excel otra vez. Después ejecuta revisarVuelos (o espera a la siguiente pasada).
  */
 // Vuelos a rehacer una sola vez en la próxima pasada (cambia REHACER_TAG para volver a usar la lista)
-const REHACER_UNA_VEZ = ['075-69149846'];   // 17-12-2026: flete contado dos veces (1.733,94 en vez de 1.501,89 USD)
-const REHACER_TAG = '20261217';
+const REHACER_UNA_VEZ = ['075-69149242'];   // 18-12-2026: Floranrosa salió con la copia mal leída (62 paq «Roses» sin medida)
+const REHACER_TAG = '20261218';
 const REHACER_SEMANAS = 1;
 const REHACER_RELEER_MASTER = false;   // true: vuelve a leer la Master de esos vuelos (para el peso por finca de Ecuador)
 function rehacerInventariosRecientes() {
