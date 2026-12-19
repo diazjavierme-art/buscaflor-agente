@@ -264,15 +264,16 @@ button:disabled{cursor:not-allowed}
     <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
     <div class="card" id="etqCard" style="display:none"><h3>Etiquetas sin albarán ni factura</h3><div class="sub">Siguen abiertas en la app de etiquetas y reservan stock. Ciérralas con su albarán o factura de AmbarX, o anúlalas si no salieron.</div><div id="etqLista"></div></div>
+    <div class="card" id="dudaCard" style="display:none"><h3>Facturas de compra en duda</h3><div class="sub">No se han pasado a AmbarX porque falta decidir algo. Siguen aquí hasta que se resuelva la duda.</div><div id="dudaLista"></div></div>
+    <div class="card"><h3>Avisos</h3><div id="rAvisos"></div></div><!-- 19-12-2026 (Javier): avisos arriba, antes de «Clientes que más compran» -->
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
     </div>
     <div class="grid2">
       <div class="card" id="rDiasCard"><h3>Venta por día</h3><div class="chart" id="rDias"></div></div>
-      <div class="card"><h3>Avisos</h3><div id="rAvisos"></div></div>
     </div>
-    <div class="ejec"><h3>Resumen ejecutivo</h3><ul id="rTexto"></ul></div>
+    <div class="ejec" style="display:none"><h3>Resumen ejecutivo</h3><ul id="rTexto"></ul></div><!-- 19-12-2026 (Javier): oculto para que Resumen no sea tan larga -->
     <div class="nota" id="rNota"></div>
   </section>
 
@@ -665,10 +666,11 @@ function pintar(){
     tile('Pedidos abiertos', num(abiertos.length), num(peds.length)+' pedidos en la app') +
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     (function(){ var n=etiqSinCerrar().length; return tile('Etiquetas sin albarán', num(n), 'Abiertas sin albarán ni factura', n?chip('bad','revisar'):chip('ok','al día')); })() +
+    (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
     '';   // 10-12-2026 (Javier): sin la información de vuelos
-  pintarEtiq();
+  pintarEtiq(); pintarDudas();
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
@@ -788,7 +790,7 @@ function etqPista(d,prods){
 }
 function pintarEtiq(){
   var ids=etiqSinCerrar(), card=document.getElementById('etqCard'); if(!card) return;
-  try{ if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length},'*'); }catch(e){}
+  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length+nD},'*'); }catch(e){}
   card.style.display=ids.length?'':'none'; if(!ids.length){ document.getElementById('etqLista').innerHTML=''; return; }
   document.getElementById('etqLista').innerHTML=ids.map(function(k){
     var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=arr(d.cajas).length, ab=String(d.abierto||'');
@@ -797,6 +799,15 @@ function pintarEtiq(){
       (p.txt?'<div class="pista '+p.t+'">'+esc(p.txt)+'</div>':'')+
       '<div class="btns"><button class="btnF" data-etq-ok="'+esc(k)+'" data-num="'+esc(p.docs.length===1?p.docs[0].num:'')+'" data-tipo="'+esc(p.docs.length===1?(p.docs[0].tipo||''):'')+'">Ya está en AmbarX</button><button class="btnL" data-etq-anular="'+esc(k)+'">Anular</button></div></div>';
   }).join('');
+}
+/* Facturas de compra que el buzón deja en «duda» (buscaflor/importaciones, estado 'duda'): proveedor, factura y la duda (19-12-2026, Javier) */
+function pintarDudas(){
+  var I=D.importaciones||{}, ids=Object.keys(I).filter(function(k){ return I[k]&&I[k].estado==='duda'; }).sort(function(a,b){ return String(I[a].fecha||'').localeCompare(String(I[b].fecha||'')); });
+  var card=document.getElementById('dudaCard'); if(!card) return;
+  card.style.display=ids.length?'':'none';
+  document.getElementById('dudaLista').innerHTML=ids.map(function(k){ var f=I[k], fe=String(f.fecha||''), nota=String(f.nota||'').replace(/\s*Esperando a Javier\.?\s*$/,'');
+    return '<div class="etq"><div class="cli">'+esc(String(f.proveedor||'Proveedor').replace(/^\d+\s+/,''))+'</div><div class="sub">Factura '+esc(f.numero||f.archivo||'')+' · '+esc(fe.slice(8,10)+'-'+fe.slice(5,7))+(f.total!=null?' · '+esc(eur2(+f.total)):'')+'</div><div class="pista medio" style="margin-top:8px">'+esc(nota||'Sin detalle de la duda.')+'</div></div>'; }).join('');
+  return ids.length;
 }
 document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-etq-ok],[data-etq-anular]'); if(!b) return;
@@ -823,6 +834,7 @@ oir('buscaflor/stockAmbarx','stock');
 oirUna('buscaflor/vuelos','vuelos', function(v){return v||{};});
 oir('buscaflor/pedidosClientes','pedidos', function(v){return v||{};});
 oir('buscaflor/etiquetas/documentos','etiq', function(v){return v||{};});
+oir('buscaflor/importaciones','importaciones', function(v){return v||{};});   // 19-12-2026: facturas de compra en duda (nodo pequeño)
 // 10-12-2026: antes se bajaba todo buscaflor/reparto (12 MB con firmas y PDF) y la app tardaba mucho en abrir.
 // Ahora: los documentos solo del día (el repartidor solo reparte lo del día; Javier 10-12-2026) (lo anterior ya está en las ventas de AmbarX) y un resumen ligero de las entregas.
 D.reparto={};
