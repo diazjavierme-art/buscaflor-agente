@@ -433,6 +433,35 @@ async function grabarVerdnatura(browser) {
   } finally { await page.close().catch(() => {}); }
 }
 
+// ---------------- Compras nacionales (Flores Miranda, Palacios…) → albarán de compra AC serie E (10-12-2026) ----------------
+// buscaflor/comprasNacionales/<id> = { estado:'pendiente', tipo ('FC' factura por defecto · 'AC' albarán), proveedor (código AmbarX; Flores Miranda = 229, el 114 está de baja), nombre, referencia (nº factura),
+//   fecha 'AAAA-MM-DD', lineas:[{codigo, descripcion, cantidad, precio (sin IVA), iva}], total, driveId }.
+// La deja el buzón (o Claude) al recibir la factura; el robot la graba como AC serie E y apunta el nº.
+async function grabarComprasNacionales(browser) {
+  const todas = (await fbVivo('buscaflor/comprasNacionales').catch(() => null)) || {};
+  const pend = Object.entries(todas).filter(([, c]) => c && (c.estado === 'pendiente' || (c.estado === 'error' && (c.intentos || 0) < 3)));
+  if (!pend.length) return;
+  const page = await browser.newPage();
+  try {
+    for (const [id, c] of pend) {
+      try {
+        const filas = [['DOC', 'TIPO', 'SERIE', 'FECHA', 'CLIENTE', 'PROVEEDOR', 'REFERENCIA', 'FECHA_REFERENCIA', 'ALMACEN', 'OBSERVACIONES', 'ARTICULO', 'DESCRIPCION', 'CANTIDAD', 'PRECIO', 'DTO1', 'DTO2', 'DTO3', 'IVA%', 'LOTE', 'CADUCIDAD']];
+        const [y, mo, d] = String(c.fecha).split('-').map(Number); const fecha = new Date(y, mo - 1, d);
+        for (const l of c.lineas || []) filas.push(['CN-' + id, c.tipo || 'FC', 'E', fecha, null, String(c.proveedor), String(c.referencia), fecha, null, (c.nombre || '') + ' factura ' + c.referencia, String(l.codigo), String(l.descripcion || '').slice(0, 100), Number(l.cantidad), Number(l.precio), null, null, null, l.iva == null ? 10 : Number(l.iva), null, null]);
+        const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
+        const ruta = path.join(dirTmp, 'CN-' + id + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
+        const res = await importarPlantilla(page, ruta);
+        const ac = ((/((?:AC|FC)\s+[A-Z]-\d+)/.exec(res) || [])[1]) || res;
+        await fb('PATCH', 'buscaflor/comprasNacionales/' + id, { estado: 'grabado', ambarx: ac, grabado: ahoraLocal(), por: 'robot', error: null });
+        log('Compras nacionales: ' + (c.nombre || c.proveedor) + ' ' + c.referencia + ' grabada en AmbarX como ' + ac);
+      } catch (e) {
+        log('Compras nacionales: no se pudo grabar ' + id + ': ' + e.message);
+        await fb('PATCH', 'buscaflor/comprasNacionales/' + id, { estado: 'error', error: e.message.slice(0, 300), intentos: (c.intentos || 0) + 1 }).catch(() => {});
+      }
+    }
+  } finally { await page.close().catch(() => {}); }
+}
+
 // ---------------- Facturas de compra de los vuelos (AMBARX_<guía>.xlsx) → AmbarX ----------------
 // La tarea de Claude de las 18:00 prepara y comprueba el Excel y lo deja en buscaflor/importacionesPendientes/<guía>
 // {guia, archivo, driveId, sha256, b64, docs:[{doc, proveedor, referencia, total, lineas}], llegadaPrevista, estado:'listo'}.
@@ -795,6 +824,88 @@ async function altaArticulosPedidos(browser) {
   } finally { if (page) await page.close().catch(() => {}); }
 }
 
+// Renombrar artículos y alta de proveedores pedidos desde Claude (19-12-2026, Javier: «haz todos»).
+// buscaflor/peticiones/renombrarArticulos = { estado: 'pedida', items: { <clave>: { codigo, descripcion } } }
+//   → cambia la Descripción del artículo <codigo> en AmbarX y lo comprueba volviendo a abrir la ficha.
+// buscaflor/peticiones/altaProveedores = { estado: 'pedida', items: { <clave>: { nombre, denominacion, nif, direccion, cp,
+//   poblacion, provincia, pais, email, telefono } } } (solo nombre es obligatorio) → crea el proveedor y apunta su código.
+// Igual que el alta de artículos: UNO por vuelta; cada item queda 'hecho' (con codigo en proveedores) | 'reintentar' | 'error'.
+// Si AmbarX no tiene los campos esperados, el error lleva la dirección y los campos que se ven, para ajustarlo.
+const CAMPOS_VISIBLES = new Function(HONDO + "return location.pathname+' :: '+hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-email-field,vaadin-combo-box,vaadin-integer-field').filter(vis).map(c=>(c.label||c.getAttribute('aria-label')||'?')+'='+String(c.value==null?'':c.value).slice(0,30)).join(' | ');");
+async function leerCampo(page, re) {
+  return page.evaluate(new Function('src', HONDO + "const re=new RegExp(src,'i'); const f=hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-email-field,vaadin-integer-field').find(x=>vis(x)&&re.test(x.label||'')); return f?String(f.value==null?'':f.value):null;"), re.source);
+}
+async function escribirCampo(page, re, val) {
+  const ok = await page.evaluate(new Function('src', HONDO + "const re=new RegExp(src,'i'); const f=hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-email-field').find(x=>vis(x)&&re.test(x.label||'')); if(!f) return false; f.inputElement.focus(); f.inputElement.select(); return true;"), re.source);
+  if (!ok) return false;
+  await page.keyboard.press('Delete'); await page.keyboard.type(String(val)); await page.keyboard.press('Tab'); await espera(500);
+  return true;
+}
+async function guardarFicha(page) {
+  const ok = await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&(b.querySelector('vaadin-icon')||{}).icon==='vaadin:check'); if(!b) return false; b.click(); return true;"));
+  if (!ok) throw new Error('no encuentro el botón de guardar (✓) en ' + await page.evaluate(CAMPOS_VISIBLES).catch(() => '?'));
+  for (let i = 0; i < 15; i++) {
+    await espera(1000);
+    const t = await page.evaluate(new Function(HONDO + "return hondo(document,'vaadin-notification-card').map(n=>n.innerText).join(' | ');")).catch(() => '');
+    if (/error|existe|no se puede|obligatori|inválid|invalid/i.test(t)) throw new Error('AmbarX: ' + t.slice(0, 150));
+    if (/cread|guardad|actualizad|modificad|correctamente/i.test(t)) return t;
+  }
+  return '';
+}
+async function renombrarArticulo(page, codigo, descripcion) {
+  const abrir = async () => {
+    await irAmbarx(page, 'articulos/editar/' + encodeURIComponent(codigo));
+    await espera(2000);
+    const c = await leerCampo(page, /^c[oó]digo$/);
+    if (String(c || '').trim() !== String(codigo)) throw new Error('no se abre la ficha del artículo ' + codigo + ' (veo: ' + (await page.evaluate(CAMPOS_VISIBLES).catch(() => '?')).slice(0, 300) + ')');
+  };
+  await abrir();
+  if (!await escribirCampo(page, /^descripci[oó]n$/, descripcion)) throw new Error('no encuentro la Descripción en la ficha del artículo ' + codigo);
+  await guardarFicha(page);
+  await abrir(); // comprobación: se vuelve a abrir y se lee la descripción guardada
+  const d = await leerCampo(page, /^descripci[oó]n$/);
+  if (String(d || '').trim() !== String(descripcion).trim()) throw new Error('tras guardar, la descripción del ' + codigo + ' es «' + d + '»');
+}
+async function crearProveedor(page, p) {
+  await irAmbarx(page, 'proveedores/nuevo');
+  await espera(2000);
+  if (!await escribirCampo(page, /^nombre( comercial)?$/, String(p.nombre).toUpperCase())) throw new Error('no encuentro el campo Nombre en el alta de proveedor (' + (await page.evaluate(CAMPOS_VISIBLES).catch(() => '?')).slice(0, 300) + ')');
+  const resto = [[/denominaci[oó]n|raz[oó]n social/, (p.denominacion || p.nombre).toUpperCase()], [/^(nif|cif|nif\/cif|n\.?i\.?f\.?)$/, p.nif],
+    [/^direcci[oó]n$|domicilio/, p.direccion], [/c[oó]digo postal|^c\.?p\.?$/, p.cp], [/^poblaci[oó]n$|localidad/, p.poblacion],
+    [/^provincia$/, p.provincia], [/^pa[ií]s$/, p.pais], [/e-?mail|correo/, p.email], [/tel[eé]fono/, p.telefono]];
+  const faltan = [];
+  for (const [re, v] of resto) if (v && !await escribirCampo(page, re, v)) faltan.push(re.source);
+  await guardarFicha(page);
+  await espera(2000);
+  let codigo = (decodeURIComponent(await page.evaluate(() => location.pathname).catch(() => '')).match(/proveedores\/editar\/([^/?#]+)/) || [])[1] || '';
+  if (!codigo) codigo = String(await leerCampo(page, /^c[oó]digo$/) || '').trim();
+  if (!codigo) throw new Error('el proveedor se ha guardado pero no veo su código (' + (await page.evaluate(CAMPOS_VISIBLES).catch(() => '?')).slice(0, 300) + ')');
+  return { codigo, faltan: faltan.length ? faltan.join(', ') : null };
+}
+async function peticionUna(browser, ruta, nombre, hacer) {
+  const p = await fb('GET', ruta).catch(() => null);
+  if (!p || p.estado !== 'pedida' || !p.items) return;
+  const k = Object.keys(p.items).find(x => !p.items[x].estado || p.items[x].estado === 'pendiente' || p.items[x].estado === 'reintentar');
+  if (!k) { await fb('PATCH', ruta, { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {}); log(nombre + ': terminada'); return; }
+  const it = p.items[k];
+  let page;
+  try {
+    page = await browser.newPage();
+    await abrirAmbarx(page, nombre);
+    const extra = (await hacer(page, it)) || {};
+    await fb('PATCH', ruta + '/items/' + k, Object.assign({ estado: 'hecho', hora: ahoraLocal(), error: null }, extra));
+    log(nombre + ': hecho ' + JSON.stringify(Object.assign({}, it, extra)).slice(0, 150));
+  } catch (e) {
+    const n = (it.intentos || 0) + 1;
+    await fb('PATCH', ruta + '/items/' + k, { estado: n >= 3 ? 'error' : 'reintentar', intentos: n, error: e.message.slice(0, 400), hora: ahoraLocal() }).catch(() => {});
+    log(nombre + ': ' + k + ' → ' + e.message);
+  } finally { if (page) await page.close().catch(() => {}); }
+}
+const renombrarArticulosPedidos = browser => peticionUna(browser, 'buscaflor/peticiones/renombrarArticulos', 'Renombrar artículos',
+  (page, it) => renombrarArticulo(page, it.codigo, it.descripcion));
+const altaProveedoresPedidos = browser => peticionUna(browser, 'buscaflor/peticiones/altaProveedores', 'Alta de proveedores',
+  (page, it) => crearProveedor(page, it));
+
 // Revisión de albaranes de compra de Verdnatura (10-12-2026, Javier): vuelca la lista de compras y el detalle de unos
 // albaranes a buscaflor/revision/compras para comprobarlos desde el chat. Solo lee; no guarda nada en AmbarX.
 async function revisarComprasMirar(browser) {
@@ -853,6 +964,11 @@ async function explorarInformeVentas(browser) {
       gen.click();
       const pdf = await hasta(() => hondo(document, 'a[href*="dynamic/resource"]').find(a => !antes.has(a.href)) || (hondo(document,'*').some(e => e.childElementCount === 0 && /Ha ocurrido un error/i.test(e.textContent || '')) ? 'error' : null), 150000);
       if (!pdf || pdf === 'error') return { opciones, antesValor, error: 'no genera: ' + pdf };
+      if (pet.pdf) {   // 10-12-2026: el PDF del informe tal cual, para mandarlo a la gestoría
+        const buf = await fetch(pdf.href, { credentials: 'include' }).then(r => r.arrayBuffer());
+        let bin = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 32768) bin += String.fromCharCode.apply(null, u.subarray(i, i + 32768));
+        return { opciones, pdf64: btoa(bin), bytes: u.length };
+      }
       const tt = hondo(document, 'vaadin-tooltip').find(t => /Descargar como HTML/i.test(t.text || t.textContent || ''));
       const bH = tt && (tt.target || (tt.getAttribute('for') && document.getElementById(tt.getAttribute('for'))));
       if (!bH) return { opciones, error: 'sin boton html' };
@@ -863,7 +979,7 @@ async function explorarInformeVentas(browser) {
       const txt = await fetch(h.href, { credentials: 'include' }).then(r => r.text());
       const d = new DOMParser().parseFromString(txt, 'text/html');
       const filas = [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr')).map(tr => [...tr.children].map(td => (td.textContent || '').replace(/\\s+/g, ' ').trim()).filter(x => x !== '')).filter(r => r.length);
-      return { opciones, antesValor, n: filas.length, filas: filas.slice(0, 40).map(r => r.length + ': ' + r.join(' | ').slice(0, 300)), largo: txt.length, inicio: txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 1500) };
+      return { opciones, antesValor, n: filas.length, filas: filas.slice(0, pet.todas ? 8000 : 40).map(r => (pet.todas ? '' : r.length + ': ') + r.join(' | ').slice(0, 300)), largo: txt.length, inicio: txt.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').slice(0, 1500) };
     })();`), pet);
     await fb('PUT', 'buscaflor/exploraciones/informe', { hora: ahoraLocal(), pet, ...r });
     await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'hecha', hecho: ahoraLocal() }).catch(() => {});
@@ -953,6 +1069,8 @@ async function sesion() {
       await vigilarLatido(page, browser).catch(e => log('Latido:', e.message));
       if (!VISIBLE) await vigilarVerdnatura(browser).catch(e => log('Verdnatura:', e.message));
       if (!VISIBLE && !cobOcupado) await altaArticulosPedidos(browser).catch(e => log('Alta de artículos:', e.message));
+      if (!VISIBLE && !cobOcupado) await renombrarArticulosPedidos(browser).catch(e => log('Renombrar artículos:', e.message));
+      if (!VISIBLE && !cobOcupado) await altaProveedoresPedidos(browser).catch(e => log('Alta de proveedores:', e.message));
       if (!VISIBLE && !cobOcupado) await altaClienteMirar(browser).catch(e => log('Alta cliente:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
@@ -960,6 +1078,7 @@ async function sesion() {
       // 10-12-2026: los vuelos ANTES de lanzar cobros. vigilarCobros pone cobOcupado=true al instante (no se espera), así que
       // con el orden anterior grabarVuelos no llegaba a ejecutarse nunca.
       if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
+      if (!VISIBLE && !cobOcupado) await grabarComprasNacionales(browser).catch(e => log('Compras nacionales:', e.message));
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
