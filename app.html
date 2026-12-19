@@ -34,6 +34,8 @@ nav button.on svg{background:var(--soft);border-radius:999px;padding:3px 14px;wi
   nav button svg{width:22px;height:22px}
   nav button.on{background:var(--soft)} nav button.on svg{background:none;padding:0;width:22px;height:22px}
 }
+nav button{position:relative}
+nav .avisoN{position:absolute;top:2px;left:calc(50% + 8px);min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#c0271d;color:#fff;font:700 11px/18px Inter,sans-serif;text-align:center}
 nav .marca{display:none;align-items:center;justify-content:center;width:44px;height:44px;margin:0 auto 12px;border-radius:11px;background:var(--navy);color:#fff;font-weight:700;font-size:20px}
 </style>
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap">
@@ -85,6 +87,9 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
     if((cerrar || !on || botones.indexOf(on)<0) && botones.length) ir((botones.filter(function(b){return b.dataset.t==='reparto';})[0]||botones[0]).dataset.t);
   }
   var previo=null; try{ previo=JSON.parse(localStorage.getItem('bf_permisos')||'null'); }catch(e){}
+  // 19-12-2026: número rojo en la pestaña cuando la página avisa de algo (Resumen: etiquetas sin albarán ni factura)
+  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='aviso') return; var b=todos.filter(function(x){return x.dataset.t===d.tab;})[0]; if(!b) return;
+    var s=b.querySelector('.avisoN'); if(!d.n){ if(s) s.remove(); return; } if(!s){ s=document.createElement('span'); s.className='avisoN'; b.appendChild(s); } s.textContent=d.n>99?'99+':String(d.n); });
   window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='usuario') return;
     if(d.permisos){ var antes=JSON.stringify(previo); previo=d.permisos; if(d.permisos.javier && antes!==JSON.stringify(d.permisos) && todos.some(function(b){return b.style.display==='none';})) { location.reload(); return; } aplicar(d.permisos); }
     else if(d.sinResumen) aplicar({resumen:false}); });
