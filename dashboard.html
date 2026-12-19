@@ -527,7 +527,7 @@ function pintarResumen(){
   if(o.rosaBajoN) av.push(['warn',num(o.rosaBajoN)+' líneas de rosa 60 por debajo de 18 €: '+eur(o.rosaBajo)+' sin ingresar.']);
   if(o.clavelBajo) av.push(['warn',num(o.clavelBajo)+' tallos de clavel por debajo de 0,30 €.']);
   if(o.ceros) av.push(['warn',num(o.ceros)+' líneas de flor a 0 € (abonos o sin cobrar).']);
-  var pend=arr(D.pedidos).filter(function(p){return ['terminado','cerrado'].indexOf(p.estado)<0;}); if(pend.length) av.push(['ok',num(pend.length)+' pedidos abiertos en la app.']);
+  var pend=arr(D.pedidos).filter(function(p){return p&&p.estado==='abierto';}); if(pend.length) av.push(['ok',num(pend.length)+' pedidos abiertos en la app.']);
   var fm=D.factMes||{}; if(fm.estado==='error') av.push(['bad','Facturación de fin de mes con error: '+(fm.error||'')]);
   if(PER.tipo==='dia' && o.entregas && o.firmadas<o.docs) av.push(['ok',num(o.docs-o.firmadas)+' documentos sin firma de entrega (recogidas en nave o pendientes).']);
   document.getElementById('rAvisos').innerHTML = av.length? av.map(function(a){ return '<div class="alerta">'+chip(a[0],a[0]==='bad'?'urgente':a[0]==='warn'?'atención':'info')+'<span>'+esc(a[1])+'</span></div>'; }).join('') : '<div class="vacio">Todo en orden.</div>';
@@ -647,7 +647,7 @@ function pintar(){
   var valStock=0, conPvp=0, art=D.articulos||{};
   Object.keys(items).forEach(function(c){ var a=art[c]; if(a&&a.pvp){ valStock+=a.pvp*(+items[c].q||0); conPvp++; } });
   var hStock = st.leido? new Date(st.leido) : null, horasStock = hStock? (Date.now()-hStock)/36e5 : null;
-  var peds=arr(D.pedidos), abiertos=peds.filter(function(p){return ['terminado','cerrado'].indexOf(p.estado)<0;});
+  var peds=arr(D.pedidos), abiertos=peds.filter(function(p){return p&&p.estado==='abierto';});
   var hoy=hoyISO(), hace7=hoyISO(new Date(Date.now()-7*864e5)), hace30=hoyISO(new Date(Date.now()-30*864e5));
   var cajas7=0, cajasHoy=0;
   Object.keys(D.etiq||{}).forEach(function(k){ var d=D.etiq[k], f=String(d.abierto||'').slice(0,10), n=arr(d.cajas).length; if(f>=hace7) cajas7+=n; if(f===hoy) cajasHoy+=n; });
@@ -663,7 +663,7 @@ function pintar(){
   var semUlt = vs.length? vs[0].semana : null, vSem=vs.filter(function(v){return v.semana===semUlt;});
   var fobSem=vSem.reduce(function(s,v){ return s+arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0); },0), cajasSem=vSem.reduce(function(s,v){return s+(+v.cajas||0);},0);
   document.getElementById('tOper').innerHTML =
-    tile('Pedidos abiertos', num(abiertos.length), num(peds.length)+' pedidos en la app') +
+    tile('Pedidos abiertos', num(abiertos.length), 'Por servir en la app de pedidos · '+num(peds.length)+' en total desde el 19-11') +
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     (function(){ var n=etiqSinCerrar().length; return tile('Etiquetas sin albarán', num(n), 'Abiertas sin albarán ni factura', n?chip('bad','revisar'):chip('ok','al día')); })() +
     (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
