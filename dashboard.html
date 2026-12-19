@@ -165,6 +165,17 @@ tbody tr:hover td,tr:hover td{background:var(--color-paper)}
 .nota{font-size:var(--text-sm);color:var(--color-muted);border:var(--rule-hair) solid var(--color-rule);border-radius:var(--radius-ctl);padding:var(--space-sm) var(--space-md)}
 .nota:empty{display:none}
 .vacio{color:var(--color-muted);font-size:var(--text-sm);padding:var(--space-lg) 0;text-align:center}
+/* 19-12-2026 (Javier): etiquetas sin albarán ni factura */
+#etqCard{border:1px solid var(--color-down)}
+.etq{padding:var(--space-sm) 0;border-top:var(--rule-hair) solid var(--color-rule)}
+.etq:first-child{border-top:0}
+.etq .cli{font-weight:600;font-size:var(--text-md)}
+.etq .prods{display:flex;flex-wrap:wrap;gap:6px;margin:var(--space-xs) 0}
+.etq .prods span{background:var(--color-blue-soft);border-radius:var(--radius-pill);padding:2px 10px;font-size:var(--text-sm);font-weight:500}
+.etq .pista{font-size:var(--text-sm);border-radius:8px;padding:6px 9px;margin-bottom:var(--space-xs)}
+.etq .pista.no{background:var(--color-bad-soft);color:var(--color-down)} .etq .pista.medio{background:var(--color-warn-soft);color:var(--color-warn)} .etq .pista.ok{background:var(--color-ok-soft);color:var(--color-up)}
+.etq .btns{display:flex;gap:var(--space-xs);flex-wrap:wrap}
+.btnL{font:500 var(--text-sm)/1 var(--font-body);min-height:36px;padding:0 var(--space-md);border:1px solid var(--color-rule-2);border-radius:var(--radius-ctl);background:var(--color-cotton);color:var(--color-ink);cursor:pointer}
 .ejec{background:var(--color-board);color:var(--color-board-type);box-shadow:var(--cast-stock)}
 .ejec h3{color:var(--color-board-type)}
 .ejec ul{margin:var(--space-sm) 0 0;padding-left:var(--space-md);display:flex;flex-direction:column;gap:var(--space-xs);font-size:var(--text-md)}
@@ -252,6 +263,7 @@ button:disabled{cursor:not-allowed}
     <div class="tiles" id="rTiles"></div>
     <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
+    <div class="card" id="etqCard" style="display:none"><h3>Etiquetas sin albarán ni factura</h3><div class="sub">Siguen abiertas en la app de etiquetas y reservan stock. Ciérralas con su albarán o factura de AmbarX, o anúlalas si no salieron.</div><div id="etqLista"></div></div>
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
@@ -652,9 +664,11 @@ function pintar(){
   document.getElementById('tOper').innerHTML =
     tile('Pedidos abiertos', num(abiertos.length), num(peds.length)+' pedidos en la app') +
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
+    (function(){ var n=etiqSinCerrar().length; return tile('Etiquetas sin albarán', num(n), 'Abiertas sin albarán ni factura', n?chip('bad','revisar'):chip('ok','al día')); })() +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
     '';   // 10-12-2026 (Javier): sin la información de vuelos
+  pintarEtiq();
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
@@ -746,6 +760,59 @@ function pintar(){
   document.getElementById('tVig').innerHTML = vig.length? '<table><tr><th>Cliente</th><th>Año</th><th>Semana</th>'+(vig.some(function(c){return c.mes!=null;})?'<th>Mes</th>':'')+'</tr>'+vig.map(function(c){ return '<tr><td>'+esc(c.cliente)+'</td><td class="'+(c.anual<0?'neg':'')+'">'+pct(c.anual)+'</td><td>'+(c.semana==null?'—':pct(c.semana))+'</td>'+(vig.some(function(x){return x.mes!=null;})?'<td>'+(c.mes==null?'—':pct(c.mes))+'</td>':'')+'</tr>'; }).join('')+'</table>' : '<div class="vacio">Sin datos.</div>';
   document.getElementById('tTopCli').innerHTML = top.length? '<table><tr><th>Cliente</th><th>Venta</th><th>% del total</th></tr>'+top.slice(0,10).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(cliVenta[k])+'</td><td>'+pct(cliVenta[k]/totTop*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin reparto todavía.</div>';
 }
+
+/* ---------- etiquetas sin albarán ni factura (19-12-2026, Javier) ----------
+   Hojas de la app de etiquetas que siguen «abiertas»: las del día salen desde las 15:00 (fin de jornada)
+   y las de días anteriores siempre. Lo importante: cliente y producto. La pista de AmbarX mira los
+   albaranes y facturas del cliente ese día y el siguiente (buscaflor/reparto/<día>/docs, solo esos días). */
+var _repEtq={};
+function etiqSinCerrar(){
+  var hoy=hoyISO(new Date()), tarde=new Date().getHours()>=15;
+  return Object.keys(D.etiq||{}).filter(function(k){ var d=D.etiq[k]; if(!d||d.estado!=='abierto') return false; var f=String(d.abierto||'').slice(0,10); return f<hoy || (f===hoy&&tarde); })
+    .sort(function(a,b){ return String(D.etiq[a].abierto).localeCompare(String(D.etiq[b].abierto)); });
+}
+function diaMas(f,n){ var d=new Date(f+'T12:00:00'); d.setDate(d.getDate()+n); return hoyISO(d); }
+function repDia(f){ if(D.reparto&&D.reparto[f]) return D.reparto[f].docs||{}; if(_repEtq[f]===undefined){ _repEtq[f]=null; db.ref('buscaflor/reparto/'+f+'/docs').once('value').then(function(s){ _repEtq[f]=s.val()||{}; luego(); },function(){ _repEtq[f]={}; }); } return _repEtq[f]; }
+function etqProductos(d){ var m={}, orden=[]; arr(d.cajas).forEach(function(c){ arr(c&&c.lineas).forEach(function(l){ var k=String(l.codigo); if(!m[k]){ m[k]={c:k,d:l.descripcion||k,q:0}; orden.push(k); } m[k].q+=(+l.cantidad||0); }); }); return orden.map(function(k){return m[k];}); }
+function etqPista(d,prods){
+  var f=String(d.abierto||'').slice(0,10), cli=String((d.cliente||{}).codigo), docs=[], cargando=false;
+  [f,diaMas(f,1)].forEach(function(x){ var r=repDia(x); if(r===null){ cargando=true; return; } Object.keys(r||{}).forEach(function(n){ var a=r[n]; if(a&&String(a.cliCod)===cli) docs.push(Object.assign({num:n},a)); }); });
+  if(cargando) return {t:'',txt:'Mirando AmbarX…',docs:[]};
+  if(!docs.length) return {t:'no',txt:'AmbarX: ningún albarán ni factura de este cliente ese día ni el siguiente.',docs:docs};
+  var am={}; docs.forEach(function(a){ arr(a.lineas).forEach(function(l){ am[String(l.c)]=(am[String(l.c)]||0)+(+l.u||0); }); });
+  var nums=docs.map(function(a){return a.num;}).join(', ');
+  if(!docs.some(function(a){return arr(a.lineas).length;})) return {t:'medio',txt:'AmbarX: '+nums+' de este cliente (sin detalle de artículos). Compruébalo.',docs:docs};
+  var falta=prods.filter(function(p){ return (am[p.c]||0)<p.q; });
+  if(!falta.length) return {t:'ok',txt:'AmbarX: '+nums+(docs.length>1?' llevan':' lleva')+' todo. Solo falta cerrarla.',docs:docs};
+  return {t:'medio',txt:'AmbarX: '+nums+' del mismo cliente, pero no lleva: '+falta.map(function(p){ return num(p.q-(am[p.c]||0))+' '+p.d; }).join(', ')+'.',docs:docs};
+}
+function pintarEtiq(){
+  var ids=etiqSinCerrar(), card=document.getElementById('etqCard'); if(!card) return;
+  try{ if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length},'*'); }catch(e){}
+  card.style.display=ids.length?'':'none'; if(!ids.length){ document.getElementById('etqLista').innerHTML=''; return; }
+  document.getElementById('etqLista').innerHTML=ids.map(function(k){
+    var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=arr(d.cajas).length, ab=String(d.abierto||'');
+    return '<div class="etq"><div class="cli">'+esc((d.cliente||{}).nombre||'Sin cliente')+'</div><div class="sub">'+esc(ab.slice(8,10)+'-'+ab.slice(5,7)+' '+ab.slice(11,16))+' · '+nC+' caja'+(nC===1?'':'s')+'</div>'+
+      '<div class="prods">'+(prods.length?prods.map(function(x){ return '<span>'+esc(num(x.q)+' '+x.d)+'</span>'; }).join(''):'<span>Sin detalle de productos</span>')+'</div>'+
+      (p.txt?'<div class="pista '+p.t+'">'+esc(p.txt)+'</div>':'')+
+      '<div class="btns"><button class="btnF" data-etq-ok="'+esc(k)+'" data-num="'+esc(p.docs.length===1?p.docs[0].num:'')+'" data-tipo="'+esc(p.docs.length===1?(p.docs[0].tipo||''):'')+'">Ya está en AmbarX</button><button class="btnL" data-etq-anular="'+esc(k)+'">Anular</button></div></div>';
+  }).join('');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-etq-ok],[data-etq-anular]'); if(!b) return;
+  var t=new Date(), iso=hoyISO(t)+'T'+t.toTimeString().slice(0,8), k=b.dataset.etqOk||b.dataset.etqAnular, d=(D.etiq||{})[k]; if(!d) return;
+  var nom=(d.cliente||{}).nombre||'';
+  if(b.dataset.etqAnular){
+    if(!confirm('¿Anular la hoja de etiquetas de '+nom+'?\n\nDeja de reservar stock. No se borra: queda guardada como anulada.')) return;
+    b.disabled=true;
+    db.ref('buscaflor/etiquetas/documentos/'+k).update({estado:'anulado', anulado:iso, anuladoMotivo:'Anulada desde Resumen (no salió)', actualizado:iso});
+  } else {
+    var n=prompt('Número del albarán o factura de AmbarX para '+nom+' (por ejemplo A-12064):', b.dataset.num||''); if(n==null) return; n=n.trim().toUpperCase(); if(!n) return;
+    var tipo=b.dataset.tipo==='factura'||b.dataset.tipo==='albaran'?b.dataset.tipo:(confirm('¿Es una FACTURA?\n\nAceptar = factura · Cancelar = albarán')?'factura':'albaran');
+    b.disabled=true; var up={estado:tipo, ambarx:n, cerradoA:'mano (Resumen)', actualizado:iso}; up['cierres/'+tipo]=iso;
+    db.ref('buscaflor/etiquetas/documentos/'+k).update(up);
+  }
+});
 
 /* ---------- datos en vivo ---------- */
 var pend=null; function luego(){ clearTimeout(pend); pend=setTimeout(pintar,150); }
