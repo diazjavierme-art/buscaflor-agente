@@ -663,7 +663,7 @@ function pintar(){
   var semUlt = vs.length? vs[0].semana : null, vSem=vs.filter(function(v){return v.semana===semUlt;});
   var fobSem=vSem.reduce(function(s,v){ return s+arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0); },0), cajasSem=vSem.reduce(function(s,v){return s+(+v.cajas||0);},0);
   document.getElementById('tOper').innerHTML =
-    tile('Pedidos abiertos', num(abiertos.length), 'Por servir en la app de pedidos · '+num(peds.length)+' en total desde el 19-11') +
+    /* 19-12-2026 (Javier): sin la tarjeta «Pedidos abiertos»; los pedidos se sacan siempre por la app de etiquetas */
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     (function(){ var n=etiqSinCerrar().length; return tile('Etiquetas sin albarán', num(n), 'Abiertas sin albarán ni factura', n?chip('bad','revisar'):chip('ok','al día')); })() +
     (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
