@@ -456,7 +456,7 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   let notaFuera = '';
   const hv0 = hawbsDelVuelo_(mios);
   if (hv0) {
-    const fuera = fincas.filter(f => { const h = normHawb_(f.hawb); return h.length >= 5 && !hv0.set[h]; });
+    const fuera = fincas.filter(f => { const hs = hawbsFactura_(f); return hs.length > 0 && !hs.some(h => hv0.set[h]); });
     if (fuera.length) {
       fincas = fincas.filter(f => fuera.indexOf(f) < 0);
       notaFuera = 'No van en este vuelo (su HAWB no está en la ' + hv0.fuente + '), así que no cuentan en el inventario: ' +
@@ -776,6 +776,13 @@ function leerDim_(texto) {
   return { tipo_doc: 'PESOS', fincas: fincas, kg: fincas.reduce((a, f) => a + f.kg, 0) };
 }
 function normHawb_(h) { return String(h || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+/**
+ * HAWB de una factura, normalizados. Una factura puede traer VARIOS (22-12-2026: Thanks Flowers 100 en la 075-69149231,
+ * "L02526463, L02526471"): juntos no casaban con ningún HAWB de la Final Alert y la factura se quedaba fuera del inventario.
+ */
+function hawbsFactura_(f) {
+  return String((f && f.hawb) || '').toUpperCase().split(/[,;\/&+]|\s+(?:Y|AND)\s+/).map(normHawb_).filter(h => h.length >= 5);
+}
 
 /** Filas de la Final Alert del vuelo (las que vuelan, con su HAWB). [] si no hay. */
 function filasAlerta_(mios) {
@@ -804,7 +811,7 @@ function faltanPorAlerta_(mios, fincas) {
   const libres = fincas.filter(f => normHawb_(f.hawb).length < 5);
   return filas.filter(a => {
     const h = normHawb_(a.hawb);
-    if (fincas.some(f => normHawb_(f.hawb) === h)) return false;
+    if (fincas.some(f => hawbsFactura_(f).indexOf(h) >= 0)) return false;
     const i = libres.findIndex(f => mismaFinca_(a.finca, f.finca));
     if (i >= 0) { libres.splice(i, 1); return false; }
     return true;
@@ -1159,8 +1166,8 @@ function corto_(s) {
 }
 function casa_(mf, f) {
   const d = x => String(x || '').replace(/\D/g, '');
-  const hm = normHawb_(mf.hawb), hf = normHawb_(f.hawb);
-  if (hm.length >= 5 && hf.length >= 5) return hm === hf;        // con HAWB en los dos, manda el HAWB
+  const hm = normHawb_(mf.hawb), hfs = hawbsFactura_(f);
+  if (hm.length >= 5 && hfs.length) return hfs.indexOf(hm) >= 0;   // con HAWB en los dos, manda el HAWB (la factura puede traer varios)
   if (mf.hawb && f.hawb && String(mf.hawb).toUpperCase() === String(f.hawb).toUpperCase()) return true;
   if (mf.factura && f.numero && d(f.numero).length >= 4 && (d(mf.factura).indexOf(d(f.numero)) >= 0 || d(f.numero).indexOf(d(mf.factura)) >= 0)) return true;
   return Number(mf.tallos) > 0 && Number(mf.tallos) === Number(f.tallos) && Math.abs(Number(mf.usd) - Number(f.total_usd)) <= Math.max(1, 0.02 * Number(mf.usd));
@@ -1230,7 +1237,7 @@ function cubierta_(mf, fincas) {
   if (fincas.some(f => casa_(mf, f))) return true;
   // varias facturas de la misma finca (p. ej. Valthomig ×2, Invos ×2): cuadran por tallos o por importe
   const hm = normHawb_(mf.hawb);
-  const suyas = fincas.filter(f => mismaFinca_(mf.finca, f.finca) && !(hm.length >= 5 && normHawb_(f.hawb).length >= 5 && normHawb_(f.hawb) !== hm));
+  const suyas = fincas.filter(f => mismaFinca_(mf.finca, f.finca) && !(hm.length >= 5 && hawbsFactura_(f).length && hawbsFactura_(f).indexOf(hm) < 0));
   if (!suyas.length) return false;
   const tallos = suyas.reduce((a, f) => a + Number(f.tallos || 0), 0);
   const usd = suyas.reduce((a, f) => a + Number(f.total_usd || 0), 0);
@@ -1288,13 +1295,13 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
   // Filas del recibo (o de la Master) que son de una factura: por HAWB, nombre o alias (Invos = Aguata + Success…)
   // 1º por HAWB (si la fila lo trae o se lo ha puesto la Final Alert); 2º por nombre/alias, sin tocar filas con OTRO HAWB.
   const filasDe = f => {
-    const h = normHawb_(f.hawb);
-    if (h.length >= 5) {
-      const porH = fuentePesos.filter(x => normHawb_(x.hawb) === h);
+    const hs = hawbsFactura_(f);
+    if (hs.length) {
+      const porH = fuentePesos.filter(x => hs.indexOf(normHawb_(x.hawb)) >= 0);
       if (porH.length) return { ps: porH, soloEsta: true };
     }
     const prov = provFactura_(f), k = claveNombre_(f.finca);
-    const otroHawb = x => h.length >= 5 && normHawb_(x.hawb).length >= 5 && normHawb_(x.hawb) !== h;
+    const otroHawb = x => hs.length > 0 && normHawb_(x.hawb).length >= 5 && hs.indexOf(normHawb_(x.hawb)) < 0;
     let ps = fuentePesos.filter(x => !otroHawb(x) && (casa_(x, f) || provFactura_(x) === prov || (k && claveNombre_(x.finca) === k && !empresaGrupo_(nombreProveedor_(x.finca), x.finca, ''))));
     let soloEsta = false;
     if (!ps.length) {           // último recurso: nº de piezas único
@@ -1372,15 +1379,28 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
     const g = grupos[k] || (grupos[k] = { tipo, variedad, medida, tp, paq: 0, st: 0, fob: 0, fl: 0, prov: [] });
     g.paq += st / tp; g.st += st; g.fob += st * usd / FX; g.fl += st * fleteTallo(f);
     const pv = provFactura_(f); if (g.prov.indexOf(pv) < 0) g.prov.push(pv);
-    // aviso de precio respecto al último vuelo de esa finca
-    const kp = claveNombre_(f.finca) + '|' + variedad + '|' + medida, ant = precios[kp];
-    if (ant && ant.awb !== awb && ant.usd > 0 && Math.abs(usd - ant.usd) / ant.usd > VUELOS.AVISO_PRECIO) {
+    // aviso de precio respecto al último vuelo de esa finca. 22-12-2026: la clave lleva el TIPO de flor; antes Benchmark
+    // «WHITE Fancy» de clavel (0,19) y de alstroemeria (0,14) compartían clave y salían falsas bajadas del 26 %.
+    // Las claves antiguas (sin tipo) solo se usan para rosas, que no se mezclan con nada.
+    const kp = tipo + '|' + claveNombre_(f.finca) + '|' + variedad + '|' + medida;
+    const ant = precios[kp] || (tipo === 'ROSAS' ? precios[claveNombre_(f.finca) + '|' + variedad + '|' + medida] : null);
+    if (ant && ant.awb !== awb && ant.usd > 0 && usd > 0 && Math.abs(usd - ant.usd) / ant.usd > VUELOS.AVISO_PRECIO) {
       avisos.push(pv + ' ' + variedad + ' ' + medida + ': ' + ant.usd.toFixed(2) + ' → ' + usd.toFixed(2) + ' USD/tallo (' +
         (usd > ant.usd ? '+' : '') + Math.round((usd - ant.usd) / ant.usd * 100) + ' %, antes en AWB ' + ant.awb + ')');
     }
-    if (estado === 'DEFINITIVO') precios[kp] = { usd: usd, awb: awb };
+    if (estado === 'DEFINITIVO' && usd > 0) precios[kp] = { usd: usd, awb: awb };
   }));
   if (estado === 'DEFINITIVO') guardarPrecios_(precios);
+  // 22-12-2026 (Javier): facturas con flor a 0 USD (muestras o factura sin precios, p. ej. Thanks Flowers 100 en la
+  // 075-69149231). No paran el inventario (la flor entra en el stock con FOB 0 y su parte de flete), pero se avisa.
+  fincas.forEach(f => {
+    const ceros = (f.lineas || []).filter(l => !/OTROS/i.test(String(l.tipo || '')) && Number(l.paquetes) > 0 && !(Number(l.usd_tallo) > 0));
+    if (!ceros.length) return;
+    const st = ceros.reduce((a, l) => a + Number(l.paquetes || 0) * Number(l.tallos_paquete || 1), 0);
+    const todas = ceros.length === (f.lineas || []).filter(l => !/OTROS/i.test(String(l.tipo || ''))).length;
+    avisos.push('Sin precio: ' + provFactura_(f) + ' ' + (f.numero || '') + (todas ? ' viene entera a 0 USD' : ' trae ' + ceros.length + ' línea(s) a 0 USD') +
+      ' (' + st + ' tallos). Entra en el stock con FOB 0; si no son muestras, falta la factura con precios.');
+  });
 
   // Tope de transporte del clavel: lo que pase de VUELOS.TOPE_CLAVEL_EUR por tallo se reparte entre las demás flores
   // en proporción a su transporte (flete + Vallinoto + palet). El total de transporte de la guía no cambia.
@@ -2173,8 +2193,8 @@ function releerVuelo() {
  * para que revisarVuelos genere el Excel otra vez. Después ejecuta revisarVuelos (o espera a la siguiente pasada).
  */
 // Vuelos a rehacer una sola vez en la próxima pasada (cambia REHACER_TAG para volver a usar la lista)
-const REHACER_UNA_VEZ = ['075-69149242'];   // 18-12-2026: Floranrosa salió con la copia mal leída (62 paq «Roses» sin medida)
-const REHACER_TAG = '20261218c';
+const REHACER_UNA_VEZ = ['075-69149231'];   // 22-12-2026: Thanks Flowers 100 (2 HAWB en la misma factura) se había quedado fuera
+const REHACER_TAG = '20261222a';
 const REHACER_SEMANAS = 1;
 const REHACER_RELEER_MASTER = false;   // true: vuelve a leer la Master de esos vuelos (para el peso por finca de Ecuador)
 function rehacerInventariosRecientes() {
