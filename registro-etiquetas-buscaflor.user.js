@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Registro de cajas (etiquetas Querry -> Firebase)
 // @namespace    buscaflor
-// @version      0.4.0
+// @version      0.4.1
 // @description  Registra en Firebase cada caja impresa en la app de etiquetas (cliente, nº de caja, artículos y cantidades) y añade el botón «Borrar caja».
 // @match        *://*/ImpresionEtiquetasRosasBuscaflor/*
 // @run-at       document-start
@@ -393,6 +393,10 @@
   const ventana = re => [...document.querySelectorAll('.v-window')].find(w => re.test(w.innerText || ''));
   const botonEn = (raiz, re) => [...raiz.querySelectorAll('.v-button')].find(b => re.test((b.innerText || '').trim()));
   const filasTabla = () => [...document.querySelectorAll('.v-grid-body .v-grid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td').length > 3);
+  // 21-12: Querry no deja cerrar el documento si la caja que se modificó se queda vacía
+  // («No puede cerrar el documento sin haber cerrado la caja actual») ni crear otra caja.
+  // Hasta que Querry permita borrar una caja, no se vacía en su app: se apunta y el robot la quita de AmbarX.
+  const VACIAR_EN_QUERRY = false;
   async function vaciarCajaQuerry(n) {
     if (document.querySelector('.v-window')) throw new Error('Hay una ventana abierta en la app: ciérrala y vuelve a probar');
     const bm = [...document.querySelectorAll('.v-button')].find(b => /Modificar caja/i.test(b.innerText || '') && !b.closest('#bf-borrar-zona'));
@@ -489,7 +493,7 @@
         : `<label style="display:block;padding:6px 0;border-bottom:1px solid #eee;cursor:pointer"><input type="checkbox" data-n="${n}" style="transform:scale(1.3);margin-right:8px"> <b>C-${n}</b> · ${cont}</label>`;
     }).join('') : '';
     p.innerHTML = doc
-      ? `<b style="font-size:17px">Borrar cajas · ${esc(cli.nombre)}</b><div style="color:#666;margin:4px 0 10px">Marca las cajas que el cliente ya no quiere. Se vacían en la app (sin imprimir) y no saldrán en el albarán ni en la factura.</div>` +
+      ? `<b style="font-size:17px">Borrar cajas · ${esc(cli.nombre)}</b><div style="color:#666;margin:4px 0 10px">Marca las cajas que el cliente ya no quiere. No toques nada más en la app: cierra el documento como siempre y el robot quitará esas cajas del albarán o la factura en AmbarX.</div>` +
         filas +
         '<div style="margin-top:10px">Otra caja que no esté en la lista (nº): <input id="bf-otras" placeholder="ej. 9, 10" style="width:120px"></div>' +
         '<div style="margin-top:8px">Motivo: <input id="bf-motivo" value="El cliente no la quiere" style="width:300px"></div>' +
@@ -508,12 +512,13 @@
       const motivo = p.querySelector('#bf-motivo').value.trim();
       p.style.display = 'none';
       const ok = [], mal = [];
-      for (const n of ns) { try { await vaciarCajaQuerry(n); ok.push(n); } catch (e) { mal.push('C-' + n + ': ' + e.message); } }
+      if (VACIAR_EN_QUERRY) for (const n of ns) { try { await vaciarCajaQuerry(n); ok.push(n); } catch (e) { mal.push('C-' + n + ': ' + e.message); } }
       const r = motor.borrarCajas(ns, motivo, ok);
       p.style.display = '';
       if (!r.ok) { p.querySelector('#bf-bmsg').textContent = r.msg; return; }
       pintar();
       p.innerHTML = (ok.length ? `<b>Borradas en la app: ${ok.map(n => 'C-' + n).join(', ')}</b><div style="margin:8px 0;color:#444">Ya no saldrán al cerrar el documento. La pantalla se queda en la última caja vaciada: la siguiente caja que prepares ocupará ese número.</div>` : '') +
+        (!VACIAR_EN_QUERRY ? `<b>Apuntadas como borradas: ${ns.map(n => 'C-' + n).join(', ')}</b><div style="margin:8px 0;color:#444">Cierra el documento como siempre. El robot quitará esas cajas del albarán o la factura en AmbarX en unos minutos; lo verás en el Resumen.</div>` : '') +
         (mal.length ? `<div style="margin:8px 0;color:#c0392b"><b>No se han podido vaciar en la app:</b><br>${mal.map(esc).join('<br>')}<br>Quedan apuntadas como borradas: al cerrar, el robot las quitará del albarán/factura en AmbarX.</div>` : '') +
         '<div style="text-align:right"><button id="bf-bno">Vale</button></div>';
       p.querySelector('#bf-bno').onclick = () => p.remove();
