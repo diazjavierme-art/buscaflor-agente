@@ -244,6 +244,7 @@ button:disabled{cursor:not-allowed}
     <button role="tab" data-s="ratios" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg><span>Ratios</span></button>
     <button role="tab" data-s="hist" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Histórico</span></button>
     <button role="tab" data-s="clientes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 15c1.6.6 2.6 2.4 3 5"/></svg><span>Clientes</span></button>
+    <button role="tab" data-s="transporte" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Transporte</span></button>
     <button role="tab" data-s="equipo" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Equipo</span></button>
       <span class="navsep">Otras apps</span>
     <a class="navapp" href="pedidos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg><span>Pedidos</span></a>
@@ -318,6 +319,16 @@ button:disabled{cursor:not-allowed}
     <div class="tiles" id="clPlazos"></div>
     <div class="card"><h3>Clientes vigilados por margen bajo</h3><div class="sub" id="vigEtq"></div><div class="scroll" id="tVig"></div></div>
     <div class="card"><h3>Clientes del reparto</h3><div class="sub" id="topEtq"></div><div class="scroll" id="tTopCli"></div></div>
+  </section>
+  <!-- TRANSPORTE POR CLIENTE (Javier 21-12-2026) -->
+  <section id="s-transporte">
+    <div><h2>¿Cubre cada cliente el transporte?</h2><div class="sub">Lo facturado × 20 % de margen, menos 12 € por cada entrega (cada día con venta a ese cliente). Sin estructura.</div></div>
+    <div class="perbar">
+      <div class="seg" id="segTr"><button data-p="semana">Semana</button><button data-p="mes" class="on">Mes</button><button data-p="anio">Año</button></div>
+      <div class="pernav"><button id="trAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="trEtq"></span><button id="trSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+    </div>
+    <div class="tiles" id="trTiles"></div>
+    <div class="card"><h3>Clientes, de peor a mejor</h3><div class="scroll" id="trTabla"></div></div>
   </section>
   <section id="s-equipo">
     <div><h2>Equipo · fichaje</h2><div class="sub">Datos de la app de fichar (Equipo). Se actualizan cada 2 minutos.</div></div>
@@ -517,8 +528,8 @@ function pintarResumen(){
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
     (function(){ var mgE=o.venta*MARGEN_EBITDA/100, rep=o.entregas*COSTE_ENTREGA, est=ESTRUCTURA_DIA_MN*diasL, res=mgE-rep-est, emp=Math.abs(res)<=Math.max(est*0.03,1);
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
-      // Javier 21-12-2026: «Margen neto» = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 280 € de estructura por día trabajado (sueldo de Juan, renting, nave, asesoría…).
-      return tile('Margen neto', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
+      // Javier 21-12-2026: «Beneficio (EBITDA)» (se llamó un rato «Margen neto») = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 280 € de estructura por día trabajado (sueldo de Juan, renting, nave, asesoría…).
+      return tile('Beneficio (EBITDA)', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
         pct(MARGEN_EBITDA,0)+' de la venta ('+eur(mgE)+') menos reparto ('+num(o.entregas)+' entregas × '+eur(COSTE_ENTREGA)+' = '+eur(rep)+', incluye renting y gasolina) menos estructura '+per+' ('+eur(est)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
         emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })();
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
@@ -644,8 +655,36 @@ function pintarMesVs(){
     f.map(function(r){ return '<tr><td>'+r[0]+'</td><td>'+eur(r[1])+'</td><td>'+eur(r[2])+'</td>'+cel(r[1],r[2])+'</tr>'; }).join('')+
     '<tr style="font-weight:700"><td>Acumulado</td><td>'+eur(s26)+'</td><td>'+eur(s25)+'</td>'+cel(s26,s25)+'</tr></table>';
 }
+/* ---------- TRANSPORTE POR CLIENTE (Javier 21-12-2026): facturado × 20 % − 12 € por entrega ---------- */
+var TRP={tipo:'mes', off:0};
+document.querySelectorAll('#segTr button').forEach(function(b){ b.onclick=function(){ document.querySelectorAll('#segTr button').forEach(function(x){x.classList.toggle('on',x===b);}); TRP.tipo=b.dataset.p; TRP.off=0; pintarTransporte(); }; });
+document.getElementById('trAnt').onclick=function(){ TRP.off--; pintarTransporte(); };
+document.getElementById('trSig').onclick=function(){ if(TRP.off<0){ TRP.off++; pintarTransporte(); } };
+function pintarTransporte(){
+  var r=rango(TRP.tipo, TRP.off), C={};
+  var VA=D.ventasAmbarx||{}, VD=VA.dias||{}, vHasta=VA.hasta||'';
+  var suma=function(k,f,v){ if(!(v>0)) return; var c=C[k]||(C[k]={v:0,dias:{}}); c.v+=v; c.dias[f]=1; };
+  Object.keys(VD).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var cl=(VD[f]||{}).cli||{}; Object.keys(cl).forEach(function(k){ suma(k,f,+cl[k]||0); }); });
+  Object.keys(D.reparto||{}).forEach(function(f){ if(f<r.desde||f>r.hasta||f<=vHasta) return; var docs=(D.reparto[f]||{}).docs||{};
+    var porCli={}; Object.values(docs).forEach(function(doc){ if(doc.tipo==='factura' && doc.origen && doc.origen!=='Directa') return; var t=0;
+      arr(doc.lineas).forEach(function(l){ t+=l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100); }); var k=doc.cliente||doc.cliCod||'?'; porCli[k]=(porCli[k]||0)+t; });
+    Object.keys(porCli).forEach(function(k){ suma(k,f,porCli[k]); }); });
+  var filas=Object.keys(C).map(function(k){ var c=C[k], n=Object.keys(c.dias).length, m=c.v*MARGEN_EBITDA/100, t=n*COSTE_ENTREGA; return {k:k, v:c.v, n:n, m:m, t:t, r:m-t}; })
+    .sort(function(a,b){ return a.r-b.r; });
+  document.getElementById('trEtq').textContent=r.etq.charAt(0).toUpperCase()+r.etq.slice(1);
+  document.getElementById('trSig').disabled = TRP.off>=0;
+  var no=filas.filter(function(x){return x.r<0;}), perd=no.reduce(function(s,x){return s+x.r;},0), tot=filas.reduce(function(s,x){return s+x.r;},0);
+  document.getElementById('trTiles').innerHTML =
+    tile('Clientes', num(filas.length), num(filas.reduce(function(s,x){return s+x.n;},0))+' entregas') +
+    tile('No cubren el transporte', '<span style="color:'+(no.length?'var(--bad,#c62828)':'inherit')+'">'+num(no.length)+'</span>', no.length?'Entre todos dejan '+eur(perd):'') +
+    tile('Total tras transporte', eur(tot), pct(MARGEN_EBITDA,0)+' de la venta − '+eur(COSTE_ENTREGA)+' por entrega');
+  document.getElementById('trTabla').innerHTML = filas.length? '<table><tr><th>Cliente</th><th>Facturado</th><th>Margen '+pct(MARGEN_EBITDA,0)+'</th><th>Entregas</th><th>Transporte</th><th>Queda</th><th></th></tr>'+
+    filas.map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td>'+eur(x.v)+'</td><td>'+eur(x.m)+'</td><td>'+num(x.n)+'</td><td>'+eur(x.t)+'</td><td class="'+(x.r<0?'down':'up')+'">'+(x.r>0?'+':'')+eur(x.r)+'</td><td>'+(x.r<0?chip('bad','No cubre'):chip('ok','Cubre'))+'</td></tr>'; }).join('')+'</table>'
+    : '<div class="vacio">Sin ventas en este periodo.</div>';
+}
 function pintar(){
   try{ pintarResumen(); }catch(e){ console.error(e); }
+  try{ pintarTransporte(); }catch(e){ console.error(e); }
   try{ pintarPlazos(); }catch(e){ console.error(e); }
   try{ pintarEquipo(); }catch(e){ console.error(e); }
   var dash=D.dash||{};
