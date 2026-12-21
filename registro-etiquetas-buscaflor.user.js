@@ -454,13 +454,13 @@
       btnBorrar.removeAttribute('id'); btnBorrar.id = 'bf-borrar';
       btnBorrar.classList.remove('v-pressed', 'v-focus', 'v-disabled');
       const cap = btnBorrar.querySelector('.v-button-caption'); if (cap) cap.textContent = 'Borrar caja'; else btnBorrar.textContent = 'Borrar caja';
-      const ico = btnBorrar.querySelector('.v-icon'); if (ico) { ico.textContent = '\u{1F5D1}'; ico.style.fontFamily = 'inherit'; ico.style.fontSize = '0.9em'; }
+      const ico = btnBorrar.querySelector('.v-icon'); if (ico) ico.textContent = '\ue7fa';   // papelera de Vaadin-Icons, como la de la tabla
       btnBorrar.title = 'Quitar cajas que el cliente ya no quiere (no saldrán en el albarán/factura)';
       btnBorrar.style.cssText = 'position:absolute;top:0;right:0;bottom:0;margin:0;box-sizing:border-box;cursor:pointer';
       btnBorrar.addEventListener('mousedown', e => e.stopPropagation(), true);
       btnBorrar.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); panelBorrar(); }, true);
       zona.appendChild(btnBorrar);
-      document.body.appendChild(zona);
+      (rep.closest('.v-app') || document.body).appendChild(zona);   // dentro de la app para que coja el estilo de Querry
     }
     const r0 = rep.getBoundingClientRect(), hueco = 12, mitad = Math.round((r0.width - hueco) / 2);
     const wrap = rep.querySelector('.v-button-wrap') || rep;   // el texto «Repetir caja» se centra en su mitad
@@ -469,7 +469,7 @@
     const r = rep.getBoundingClientRect(), cs = getComputedStyle(rep);
     Object.assign(zona.style, { display: 'block', left: (r.left + mitad) + 'px', top: r.top + 'px', width: (r.width - mitad) + 'px', height: r.height + 'px',
       background: fondoDe(rep), borderLeft: cs.borderRightWidth + ' ' + cs.borderRightStyle + ' ' + cs.borderRightColor });
-    btnBorrar.style.width = mitad + 'px';
+    btnBorrar.style.width = mitad + 'px'; btnBorrar.style.height = r.height + 'px';
   }
   setInterval(colocarBoton, 700);
   window.addEventListener('resize', colocarBoton);
