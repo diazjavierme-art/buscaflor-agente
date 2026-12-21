@@ -1041,7 +1041,7 @@ async function sesion() {
   page.on('console', m => { const t = m.text(); if (/\[bf-|Error/i.test(t)) log('página:', t.slice(0, 300)); });
   page.on('dialog', d => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return; } log('Diálogo (' + d.type() + '):', d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
   await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 240000 }).catch(e => log('goto:', e.message));
-  let ultimaRevisionScript = Date.now(), fallos = 0;
+  let ultimaRevisionScript = Date.now(), fallos = 0, sinConexionVueltas = 0;
   let primera = true, vueltas = 0;
   while (browser.isConnected()) {
     await espera(primera ? 8000 : 30000); primera = false; ultimaVuelta = Date.now();
@@ -1063,6 +1063,16 @@ async function sesion() {
   async function vuelta() {
       if (await elegirEmpresaSiHaceFalta(page)) return;
       if (await entrarSiHaceFalta(page)) { await elegirEmpresaSiHaceFalta(page, true); return; }
+      // 21-12-2026: si AmbarX se cae mientras el robot arranca, la página se queda en «Sin conexión» con el script vivo
+      // (el latido sigue llegando) y ya no lee nada. Si se ve ese aviso dos vueltas seguidas, se recarga AmbarX.
+      const sinConexion = await page.evaluate(() => {
+        const t = document.body ? document.body.innerText.slice(0, 5000) : '';
+        if (/sin conexi[oó]n|server connection lost|connection lost|servidor no disponible/i.test(t)) return true;
+        const ci = document.querySelector('vaadin-connection-indicator');
+        return !!(ci && (ci.hasAttribute('offline') || ci.hasAttribute('reconnecting')));
+      }).catch(() => false);
+      if (sinConexion) { if (++sinConexionVueltas >= 2) { log('AmbarX muestra «Sin conexión»: recargando'); sinConexionVueltas = 0; await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); return; } }
+      else sinConexionVueltas = 0;
       const vivo = await page.evaluate(() => !!window.__bfRobot && !/sesión ha caducado|session expired/i.test(document.body ? document.body.innerText.slice(0, 3000) : '')).catch(() => false);
       if (!vivo) { if (++fallos >= 3) { log('La página no responde: recargando'); fallos = 0; await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); } }
       else fallos = 0;
