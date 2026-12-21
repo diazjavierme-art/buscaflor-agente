@@ -395,6 +395,8 @@ var DIAS_ESTRUCTURA_ANIO=313;   // lunes a sábado (52×6+1). Antes 261 (solo L-
 var ESTRUCTURA_MES=10000;   // gastos fijos de la sociedad al mes (personal + gastos), estimación 09-12-2026 con ene–nov
 var MARGEN_BRUTO_EST=16.4;   // respaldo si no hay acumulado. El recuadro ganamos/perdemos usa el margen bruto real del año de AmbarX y suma entera la venta de campaña sin factura (su flor ya está en el coste): en el año da el 19,7 % que fijó Javier el 09-12-2026
 var EBITDA_EST=7;
+var MARGEN_EBITDA=20;   // % fijo de margen sobre la venta para la tarjeta Beneficio (EBITDA) del Resumen (Javier 21-12-2026)
+var COSTE_ENTREGA=10;   // € de gasto operativo de reparto por cada entrega (Javier 21-12-2026)
 var CAMPANA_SIN_FACTURA={'02':10,'05':10,'10':10};   // San Valentín, Día de la Madre y Santos: venta extra sin factura (% sobre AmbarX), según Javier 09-12-2026
 function extraCampana(dias){ var x=0; Object.keys(dias||{}).forEach(function(f){ var p=CAMPANA_SIN_FACTURA[f.slice(5,7)]; if(p) x+=(+dias[f]||0)*p/100; }); return x; }   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
 function tile(k,v,d,chip){ return '<div class="tile"><div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'+(d?'<div class="d">'+d+'</div>':'')+(chip?'<div style="margin-top:6px">'+chip+'</div>':'')+'</div>'; }
@@ -512,11 +514,11 @@ function pintarResumen(){
     tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
     tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
-    (function(){ var ac=dash.acumulado||{}, pM=(ac.margenAmbarx!=null&&ac.ventaAmbarx)?ac.margenAmbarx/ac.ventaAmbarx*100:MARGEN_BRUTO_EST, exC=extraCampana(o.dias), mgE=o.venta*pM/100+exC, res=mgE-estr, emp=Math.abs(res)<=estr*0.03;
+    (function(){ var mgE=o.venta*MARGEN_EBITDA/100, rep=o.entregas*COSTE_ENTREGA, res=mgE-rep-estr, emp=Math.abs(res)<=estr*0.03;
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
-      // Javier 09-12-2026: un solo dato de beneficio del periodo = margen bruto real − estructura (sustituye al 7 % fijo)
+      // Javier 21-12-2026: beneficio = 20 % fijo de la venta − 10 € por entrega del reparto − 383 € de estructura por día trabajado (L-S)
       return tile('Beneficio (EBITDA)', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
-        'Margen bruto '+pct(pM,1)+' de la venta'+(exC?' + '+eur(exC)+' de campaña sin factura':'')+' ('+eur(mgE)+') menos estructura '+per+' ('+eur(estr)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
+        pct(MARGEN_EBITDA,0)+' de la venta ('+eur(mgE)+') menos reparto ('+num(o.entregas)+' entregas × '+eur(COSTE_ENTREGA)+' = '+eur(rep)+') menos estructura '+per+' ('+eur(estr)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
         emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })();
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
