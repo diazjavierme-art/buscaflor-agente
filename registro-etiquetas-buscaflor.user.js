@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Registro de cajas (etiquetas Querry -> Firebase)
 // @namespace    buscaflor
-// @version      0.3.1
+// @version      0.3.2
 // @description  Registra en Firebase cada caja impresa en la app de etiquetas (cliente, nº de caja, artículos y cantidades) y añade el botón «Borrar caja».
 // @match        *://*/ImpresionEtiquetasRosasBuscaflor/*
 // @run-at       document-start
@@ -387,29 +387,42 @@
   // ---------------- Botón «Borrar caja» (al lado de «Repetir caja») ----------------
   // La app de Querry no deja borrar cajas. El botón va encima de la mitad derecha de «Repetir caja»
   // y se recoloca solo si la ventana cambia de tamaño.
-  let btnBorrar = null;
+  // Mismo formato que los botones de Querry (copia de «Repetir caja») y con hueco entre los dos (Javier, 21-12).
+  let zona = null, btnBorrar = null;
   function botonRepetir() {
     return [...document.querySelectorAll('.v-button')].find(b => /Repetir caja/i.test(b.innerText || '') && b.getBoundingClientRect().width > 0);
+  }
+  function fondoDe(el) {
+    for (let e = el.parentElement; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (c && c !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(c)) return c; }
+    return '#fff';
   }
   function colocarBoton() {
     if (!document.body) return;
     const rep = botonRepetir();
-    if (!rep || document.querySelector('.v-window')) { if (btnBorrar) btnBorrar.style.display = 'none'; return; }
-    if (!btnBorrar) {
-      btnBorrar = document.createElement('div');
-      btnBorrar.id = 'bf-borrar';
-      btnBorrar.innerHTML = '&#128465; Borrar caja';
+    if (!rep || document.querySelector('.v-window')) { if (zona) zona.style.display = 'none'; return; }
+    if (!zona) {
+      zona = document.createElement('div'); zona.id = 'bf-borrar-zona';
+      zona.style.cssText = 'position:fixed;z-index:99998;box-sizing:border-box';
+      btnBorrar = rep.cloneNode(true);
+      btnBorrar.removeAttribute('id'); btnBorrar.id = 'bf-borrar';
+      btnBorrar.classList.remove('v-pressed', 'v-focus', 'v-disabled');
+      const cap = btnBorrar.querySelector('.v-button-caption'); if (cap) cap.textContent = 'Borrar caja'; else btnBorrar.textContent = 'Borrar caja';
+      const ico = btnBorrar.querySelector('.v-icon'); if (ico) { ico.textContent = '\u{1F5D1}'; ico.style.fontFamily = 'inherit'; ico.style.fontSize = '0.9em'; }
       btnBorrar.title = 'Quitar cajas que el cliente ya no quiere (no saldrán en el albarán/factura)';
-      btnBorrar.style.cssText = 'position:fixed;z-index:99998;display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
-        'background:#fff;color:#c0392b;border:1px solid #c0392b;border-radius:4px;font:16px Arial,sans-serif;cursor:pointer;user-select:none';
-      btnBorrar.addEventListener('click', panelBorrar);
-      document.body.appendChild(btnBorrar);
+      btnBorrar.style.cssText = 'position:absolute;top:0;right:0;bottom:0;margin:0;box-sizing:border-box;cursor:pointer';
+      btnBorrar.addEventListener('mousedown', e => e.stopPropagation(), true);
+      btnBorrar.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); panelBorrar(); }, true);
+      zona.appendChild(btnBorrar);
+      document.body.appendChild(zona);
     }
-    const r0 = rep.getBoundingClientRect(), w = Math.round(r0.width * 0.4);
-    const wrap = rep.querySelector('.v-button-wrap') || rep;   // el texto «Repetir caja» se corre a la izquierda
-    if (wrap.style.paddingRight !== w + 'px') { wrap.style.boxSizing = 'border-box'; wrap.style.paddingRight = w + 'px'; }
-    const r = rep.getBoundingClientRect();
-    Object.assign(btnBorrar.style, { display: 'flex', left: (r.right - w) + 'px', top: r.top + 'px', width: w + 'px', height: r.height + 'px' });
+    const r0 = rep.getBoundingClientRect(), hueco = 12, mitad = Math.round((r0.width - hueco) / 2);
+    const wrap = rep.querySelector('.v-button-wrap') || rep;   // el texto «Repetir caja» se centra en su mitad
+    const pr = (r0.width - mitad) + 'px';
+    if (wrap.style.paddingRight !== pr) { wrap.style.boxSizing = 'border-box'; wrap.style.paddingRight = pr; }
+    const r = rep.getBoundingClientRect(), cs = getComputedStyle(rep);
+    Object.assign(zona.style, { display: 'block', left: (r.left + mitad) + 'px', top: r.top + 'px', width: (r.width - mitad) + 'px', height: r.height + 'px',
+      background: fondoDe(rep), borderLeft: cs.borderRightWidth + ' ' + cs.borderRightStyle + ' ' + cs.borderRightColor });
+    btnBorrar.style.width = mitad + 'px';
   }
   setInterval(colocarBoton, 700);
   window.addEventListener('resize', colocarBoton);
