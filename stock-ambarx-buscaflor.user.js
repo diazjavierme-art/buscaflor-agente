@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.53
+// @version      0.9.54
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.53';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.54';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -802,10 +802,11 @@
     if (!caja) throw new Error('No se abre la ventana de cobro');
     await espera(800);
     const estado = () => { const m = (caja.innerText || '').match(/([\d.,]+)\s*\/\s*([\d.,]+)\s*€/); return m ? [numEs(m[1]), numEs(m[2])] : null; };
-    const e0 = estado();
     let dlg = caja; while (dlg && !(dlg.innerText || '').includes('Gestión de cobros')) dlg = dlg.parentElement;
     const cancelar = () => { const b = [...(dlg || doc).querySelectorAll('vaadin-button')].find(x => /^Cancelar$/.test(x.textContent.trim())); if (b) b.click(); };
-    if (e0 && e0[1] > 0 && e0[0] >= e0[1] - 0.005) { cancelar(); return 'yaCobrado'; }
+    // 21-12-2026: ya NO se mira el «x / y €» de esta ventana para decidir si está cobrado. AmbarX abre la ventana con el
+    // «Importe contado» ya relleno con todo lo pendiente (sale 71,30/71,30 aunque no haya nada cobrado), y el robot lo daba
+    // por «yaCobrado» y cancelaba (A-64318 de Yolanda, y otros desde noviembre). Lo que vale es el estado del documento (arriba).
     const tfs = [...caja.querySelectorAll('vaadin-text-field')];
     if (banco) {
       // El banco solo se resuelve con eventos del input nativo y al perder el foco (probado en AmbarX, 24-11)
@@ -823,7 +824,8 @@
     if (!fp) { cancelar(); throw new Error('No encuentro «Forma de pago» en la ventana de cobro'); }
     fp.focus(); fp.value = codigo; fp.dispatchEvent(new W.CustomEvent('change', { bubbles: true }));
     const inp = fp.inputElement || fp.querySelector('input'); if (inp) { inp.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); inp.blur(); }
-    const okForma = await hastaQue(() => [...caja.querySelectorAll('vaadin-custom-field')].some(x => String(x.value || '').indexOf(codigo + ' - ') === 0), 8000);
+    // 21-12-2026: también vale si el «TP - TPV» está en un vaadin-text-field (A-64235 del 10-12 falló con la forma ya puesta)
+    const okForma = await hastaQue(() => [...caja.querySelectorAll('vaadin-custom-field,vaadin-text-field')].some(x => String(x.value || '').indexOf(codigo + ' - ') === 0), 8000);
     if (!okForma) {
       // Para saber qué enseña AmbarX: valores de los campos de la ventana y textos de listas abiertas
       const vals = [...caja.querySelectorAll('vaadin-custom-field,vaadin-text-field,vaadin-combo-box')].map(x => (x.label || '?') + '=' + String(x.value || '')).join(' | ');
