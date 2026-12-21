@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Registro de cajas (etiquetas Querry -> Firebase)
 // @namespace    buscaflor
-// @version      0.3.2
+// @version      0.4.0
 // @description  Registra en Firebase cada caja impresa en la app de etiquetas (cliente, nº de caja, artículos y cantidades) y añade el botón «Borrar caja».
 // @match        *://*/ImpresionEtiquetasRosasBuscaflor/*
 // @run-at       document-start
@@ -163,13 +163,14 @@
 
     // «Borrar caja»: la caja se queda en el registro marcada como borrada, para que no cuente como servida
     // y para que, al cerrar, se quite del albarán/factura en AmbarX.
-    function borrarCajas(ns, motivo) {
+    function borrarCajas(ns, motivo, enQuerry) {
       const id = S.docAbierto, doc = id && S.docs[id];
       if (!doc) return { ok: false, msg: 'No hay documento abierto' };
       const t = fechaLocalISO(ahora());
       const patch = { actualizado: t }, hechas = [];
       ns.forEach(n => {
         const b = { t, motivo: motivo || 'El cliente no la quiere' };
+        if (enQuerry && enQuerry.includes(n)) b.enQuerry = true;   // ya vaciada en la app de Querry: no hay que tocar AmbarX
         const previa = doc.cajas[n] || { lineas: null, origen: 'no registrada', impresiones: 1, primera: t, ultima: t, aviso: 'Caja borrada que no estaba registrada: revisar qué llevaba' };
         const caja = { ...previa, borrada: b };
         doc.cajas[n] = caja; patch[`cajas/${n}`] = caja; hechas.push(n);
@@ -242,10 +243,10 @@
       const patch = { estado: doc.estado, [`cierres/${tipo}`]: t, actualizado: t };
       // Cajas borradas: Querry las mete igual en el albarán/factura; el robot las quita después en AmbarX.
       const quitar = {};
-      Object.keys(doc.cajas).forEach(n => { const c = doc.cajas[n]; if (c && c.borrada) (c.lineas || []).forEach(l => {
+      Object.keys(doc.cajas).forEach(n => { const c = doc.cajas[n]; if (c && c.borrada && !c.borrada.enQuerry) (c.lineas || []).forEach(l => {
         const k = sanitizarClaveFirebase(l.codigo); const q = quitar[k] || (quitar[k] = { codigo: l.codigo, descripcion: l.descripcion, cantidad: 0, cajas: [] });
         q.cantidad += +l.cantidad || 0; if (!q.cajas.includes(+n)) q.cajas.push(+n); }); });
-      const sinContenido = Object.keys(doc.cajas).filter(n => doc.cajas[n] && doc.cajas[n].borrada && !(doc.cajas[n].lineas || []).length).map(Number);
+      const sinContenido = Object.keys(doc.cajas).filter(n => doc.cajas[n] && doc.cajas[n].borrada && !doc.cajas[n].borrada.enQuerry && !(doc.cajas[n].lineas || []).length).map(Number);
       if (!yaCerrado && (Object.keys(quitar).length || sinContenido.length))
         patch.correccion = { estado: 'pendiente', pedida: t, documento: tipo, quitar, ...(sinContenido.length ? { cajasSinContenido: sinContenido } : {}) };
       if (yaCerrado) patch.alerta = `Documento cerrado más de una vez (${Object.keys(doc.cierres).join(' + ')}): revisar duplicado en AmbarX`;
@@ -384,6 +385,52 @@
     badge.textContent = `Registro cajas: ${doc ? n + ' caja(s) en doc. abierto' + (nb ? ` (+${nb} borrada${nb > 1 ? 's' : ''})` : '') : 'sin documento abierto'} · ${cola.length ? cola.length + ' pendiente(s) de enviar' : 'Firebase OK'}` +
       (sesion ? '' : ' · SIN SESIÓN (pulsa aquí)') + (errSesion ? ' · ' + errSesion : '');
   }
+  // Vacía la caja n en la app de Querry: «Modificar caja» › elegir la caja › papelera de cada artículo › Aceptar.
+  // Querry guarda cada borrado al momento y no imprime nada.
+  const esperaMs = ms => new Promise(r => setTimeout(r, ms));
+  async function hasta(fn, ms = 8000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v = null; try { v = fn(); } catch (e) {} if (v) return v; await esperaMs(200); } return null; }
+  const pulsar = el => ['mouseover', 'mousedown', 'mouseup', 'click'].forEach(t => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, button: 0, view: window })));
+  const ventana = re => [...document.querySelectorAll('.v-window')].find(w => re.test(w.innerText || ''));
+  const botonEn = (raiz, re) => [...raiz.querySelectorAll('.v-button')].find(b => re.test((b.innerText || '').trim()));
+  const filasTabla = () => [...document.querySelectorAll('.v-grid-body .v-grid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td').length > 3);
+  async function vaciarCajaQuerry(n) {
+    if (document.querySelector('.v-window')) throw new Error('Hay una ventana abierta en la app: ciérrala y vuelve a probar');
+    const bm = [...document.querySelectorAll('.v-button')].find(b => /Modificar caja/i.test(b.innerText || '') && !b.closest('#bf-borrar-zona'));
+    if (!bm) throw new Error('No encuentro «Modificar caja»');
+    bm.click();
+    const w = await hasta(() => ventana(/Selecci[oó]n de caja/i));
+    if (!w) { const t = (document.body.innerText.match(/Debe crear[^\n]*/) || [''])[0]; throw new Error(t || 'No se abre «Selección de caja»'); }
+    const fs = w.querySelector('.v-filterselect-button'); pulsar(fs);
+    let it = null;
+    for (let pag = 0; pag < 20 && !it; pag++) {
+      const pop = await hasta(() => document.querySelector('.v-filterselect-suggestpopup'));
+      if (!pop) throw new Error('No se abre la lista de cajas');
+      const sp = [...pop.querySelectorAll('span')].find(s => new RegExp('^Caja n[ºo°]\\s*' + n + '$').test(s.textContent.trim()));
+      if (sp) { it = sp.closest('td') || sp.parentElement; break; }
+      const sig = [...pop.querySelectorAll('span')].find(s => s.textContent.trim() === 'Next');
+      const st = (pop.querySelector('.v-filterselect-status') || {}).textContent || '';
+      const m = st.match(/-(\d+)\/(\d+)/); if (!sig || (m && +m[1] >= +m[2])) break;
+      pulsar(sig.parentElement || sig); await esperaMs(600);
+    }
+    if (!it) { const c = botonEn(w, /Cancelar/); if (c) c.click(); throw new Error('La caja ' + n + ' no está en este documento'); }
+    pulsar(it); await esperaMs(400);
+    botonEn(w, /^Aceptar$/).click();
+    if (!await hasta(() => !ventana(/Selecci[oó]n de caja/i) && new RegExp('Caja n[ºo°]\\s*' + n + '\\b').test(document.body.innerText))) throw new Error('No se abre la caja ' + n);
+    await esperaMs(800);
+    for (let i = 0; i < 40; i++) {
+      const fs2 = filasTabla(); if (!fs2.length) return true;
+      const papelera = fs2[0].querySelectorAll('td')[1].querySelector('.v-button');
+      if (!papelera) throw new Error('No encuentro la papelera');
+      const antes = fs2.length;
+      papelera.click();
+      const conf = await hasta(() => ventana(/eliminar el art/i)); if (!conf) throw new Error('No sale la confirmación de borrar');
+      botonEn(conf, /^Aceptar$/).click();
+      if (!await hasta(() => filasTabla().length < antes)) throw new Error('No se borra el artículo');
+      await esperaMs(300);
+    }
+    throw new Error('La caja ' + n + ' no se queda vacía');
+  }
+
   // ---------------- Botón «Borrar caja» (al lado de «Repetir caja») ----------------
   // La app de Querry no deja borrar cajas. El botón va encima de la mitad derecha de «Repetir caja»
   // y se recoloca solo si la ventana cambia de tamaño.
@@ -407,13 +454,13 @@
       btnBorrar.removeAttribute('id'); btnBorrar.id = 'bf-borrar';
       btnBorrar.classList.remove('v-pressed', 'v-focus', 'v-disabled');
       const cap = btnBorrar.querySelector('.v-button-caption'); if (cap) cap.textContent = 'Borrar caja'; else btnBorrar.textContent = 'Borrar caja';
-      const ico = btnBorrar.querySelector('.v-icon'); if (ico) { ico.textContent = '\u{1F5D1}'; ico.style.fontFamily = 'inherit'; ico.style.fontSize = '0.9em'; }
+      const ico = btnBorrar.querySelector('.v-icon'); if (ico) ico.textContent = '\ue80b';   // papelera de Vaadin-Icons, como la de la tabla
       btnBorrar.title = 'Quitar cajas que el cliente ya no quiere (no saldrán en el albarán/factura)';
       btnBorrar.style.cssText = 'position:absolute;top:0;right:0;bottom:0;margin:0;box-sizing:border-box;cursor:pointer';
       btnBorrar.addEventListener('mousedown', e => e.stopPropagation(), true);
       btnBorrar.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); panelBorrar(); }, true);
       zona.appendChild(btnBorrar);
-      document.body.appendChild(zona);
+      (rep.closest('.v-app') || document.body).appendChild(zona);   // dentro de la app para que coja el estilo de Querry
     }
     const r0 = rep.getBoundingClientRect(), hueco = 12, mitad = Math.round((r0.width - hueco) / 2);
     const wrap = rep.querySelector('.v-button-wrap') || rep;   // el texto «Repetir caja» se centra en su mitad
@@ -422,7 +469,7 @@
     const r = rep.getBoundingClientRect(), cs = getComputedStyle(rep);
     Object.assign(zona.style, { display: 'block', left: (r.left + mitad) + 'px', top: r.top + 'px', width: (r.width - mitad) + 'px', height: r.height + 'px',
       background: fondoDe(rep), borderLeft: cs.borderRightWidth + ' ' + cs.borderRightStyle + ' ' + cs.borderRightColor });
-    btnBorrar.style.width = mitad + 'px';
+    btnBorrar.style.width = mitad + 'px'; btnBorrar.style.height = r.height + 'px';
   }
   setInterval(colocarBoton, 700);
   window.addEventListener('resize', colocarBoton);
@@ -442,7 +489,7 @@
         : `<label style="display:block;padding:6px 0;border-bottom:1px solid #eee;cursor:pointer"><input type="checkbox" data-n="${n}" style="transform:scale(1.3);margin-right:8px"> <b>C-${n}</b> · ${cont}</label>`;
     }).join('') : '';
     p.innerHTML = doc
-      ? `<b style="font-size:17px">Borrar cajas · ${esc(cli.nombre)}</b><div style="color:#666;margin:4px 0 10px">Marca las cajas que el cliente ya no quiere. No saldrán en el albarán ni en la factura.</div>` +
+      ? `<b style="font-size:17px">Borrar cajas · ${esc(cli.nombre)}</b><div style="color:#666;margin:4px 0 10px">Marca las cajas que el cliente ya no quiere. Se vacían en la app (sin imprimir) y no saldrán en el albarán ni en la factura.</div>` +
         filas +
         '<div style="margin-top:10px">Otra caja que no esté en la lista (nº): <input id="bf-otras" placeholder="ej. 9, 10" style="width:120px"></div>' +
         '<div style="margin-top:8px">Motivo: <input id="bf-motivo" value="El cliente no la quiere" style="width:300px"></div>' +
@@ -453,15 +500,22 @@
     p.querySelector('#bf-bno').onclick = () => p.remove();
     p.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => { motor.recuperarCaja(+b.dataset.rec); pintar(); panelBorrar(); });
     const si = p.querySelector('#bf-bsi'); if (!si) return;
-    si.onclick = () => {
+    si.onclick = async () => {
       const ns = [...p.querySelectorAll('input[data-n]:checked')].map(i => +i.dataset.n);
       (p.querySelector('#bf-otras').value.match(/\d+/g) || []).forEach(x => { if (!ns.includes(+x)) ns.push(+x); });
       if (!ns.length) { p.querySelector('#bf-bmsg').textContent = 'Marca al menos una caja'; return; }
       ns.sort((a, b) => a - b);
-      const r = motor.borrarCajas(ns, p.querySelector('#bf-motivo').value.trim());
+      const motivo = p.querySelector('#bf-motivo').value.trim();
+      p.style.display = 'none';
+      const ok = [], mal = [];
+      for (const n of ns) { try { await vaciarCajaQuerry(n); ok.push(n); } catch (e) { mal.push('C-' + n + ': ' + e.message); } }
+      const r = motor.borrarCajas(ns, motivo, ok);
+      p.style.display = '';
       if (!r.ok) { p.querySelector('#bf-bmsg').textContent = r.msg; return; }
       pintar();
-      p.innerHTML = `<b>Borradas: ${r.hechas.map(n => 'C-' + n).join(', ')}</b><div style="margin:8px 0 12px;color:#444">Cierra el documento como siempre. El robot las quitará del albarán/factura en AmbarX y te avisará en el Resumen.</div><div style="text-align:right"><button id="bf-bno">Vale</button></div>`;
+      p.innerHTML = (ok.length ? `<b>Borradas en la app: ${ok.map(n => 'C-' + n).join(', ')}</b><div style="margin:8px 0;color:#444">Ya no saldrán al cerrar el documento. La pantalla se queda en la última caja vaciada: la siguiente caja que prepares ocupará ese número.</div>` : '') +
+        (mal.length ? `<div style="margin:8px 0;color:#c0392b"><b>No se han podido vaciar en la app:</b><br>${mal.map(esc).join('<br>')}<br>Quedan apuntadas como borradas: al cerrar, el robot las quitará del albarán/factura en AmbarX.</div>` : '') +
+        '<div style="text-align:right"><button id="bf-bno">Vale</button></div>';
       p.querySelector('#bf-bno').onclick = () => p.remove();
     };
   }
