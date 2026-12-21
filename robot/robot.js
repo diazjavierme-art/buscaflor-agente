@@ -1084,6 +1084,7 @@ async function sesion() {
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
+        await actualizarRobot(); // si cambia, el vigilante de mtime reinicia el robot en ≤1 min
         if (await bajarScript()) { log('Hay versión nueva del script (' + version + '): reiniciando'); await browser.close().catch(() => {}); return; }
       }
   }
@@ -1104,6 +1105,31 @@ async function vigilarLatido(page, browser) {
   if (edad < 4 * 60000) { latidoRecargado = 0; return; }
   if (!latidoRecargado) { latidoRecargado = ahora; log('El script lleva ' + Math.round(edad / 60000) + ' min sin latido: recargo la página'); await page.goto(URL_AMBARX, { waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); return; }
   if (ahora - latidoRecargado > 4 * 60000) { latidoRecargado = 0; log('Sigue sin latido tras recargar: reinicio Chrome'); await browser.close().catch(() => {}); }
+}
+
+// Autoactualización de robot.js desde GitHub (21-12-2026, Javier: «SI, HAZLO»). Cada 30 min baja robot/robot.js de main;
+// si es distinto, pasa `node --check`, trae las funciones clave y no es mucho más corto, guarda el actual como
+// robot.js.anterior y lo sustituye. El vigilante de mtime (abajo) reinicia el robot con la versión nueva.
+// Para volver atrás: copiar robot.js.anterior encima de robot.js (y revertir el cambio en GitHub, o volvería a bajarlo).
+const URL_ROBOT = 'https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/robot/robot.js';
+async function actualizarRobot() {
+  try {
+    const r = await fetch(URL_ROBOT + '?t=' + Date.now());
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const nuevo = await r.text();
+    const actual = fs.readFileSync(__filename, 'utf8');
+    if (nuevo === actual) return false;
+    if (nuevo.length < actual.length * 0.7) throw new Error('la versión de GitHub es mucho más corta (' + nuevo.length + ' frente a ' + actual.length + '): no la pongo');
+    for (const m of ['async function sesion(', 'function actualizarRobot(', 'grabarComprasNacionales', 'altaArticulosPedidos'])
+      if (nuevo.indexOf(m) < 0) throw new Error('a la versión de GitHub le falta «' + m + '»: no la pongo');
+    const tmp = path.join(DIR, 'robot.js.nuevo');
+    fs.writeFileSync(tmp, nuevo);
+    require('child_process').execFileSync(process.execPath, ['--check', tmp], { timeout: 30000 });
+    fs.copyFileSync(__filename, path.join(DIR, 'robot.js.anterior'));
+    fs.renameSync(tmp, __filename);
+    log('robot.js actualizado desde GitHub (' + actual.length + ' → ' + nuevo.length + ' bytes); copia en robot.js.anterior');
+    return true;
+  } catch (e) { log('Autoactualización de robot.js:', e.message); return false; }
 }
 
 let reiniciarYa = false, NAVEGADOR = null, ultimaVuelta = Date.now();
