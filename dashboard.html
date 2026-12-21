@@ -322,7 +322,7 @@ button:disabled{cursor:not-allowed}
   </section>
   <!-- TRANSPORTE POR CLIENTE (Javier 21-12-2026) -->
   <section id="s-transporte">
-    <div><h2>¿Cubre cada cliente el transporte?</h2><div class="sub">Lo facturado × 20 % de margen, menos 12 € por cada entrega (cada día con venta a ese cliente). Sin estructura.</div></div>
+    <div><h2>¿Cubre cada cliente el transporte?</h2><div class="sub">Lo facturado × 20 % de margen, menos 12 € por cada entrega real de la app de reparto. Lo que se recoge en la nave no lleva transporte. Sin estructura.</div></div>
     <div class="perbar">
       <div class="seg" id="segTr"><button data-p="semana">Semana</button><button data-p="mes" class="on">Mes</button><button data-p="anio">Año</button></div>
       <div class="pernav"><button id="trAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="trEtq"></span><button id="trSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
@@ -660,26 +660,40 @@ var TRP={tipo:'mes', off:0};
 document.querySelectorAll('#segTr button').forEach(function(b){ b.onclick=function(){ document.querySelectorAll('#segTr button').forEach(function(x){x.classList.toggle('on',x===b);}); TRP.tipo=b.dataset.p; TRP.off=0; pintarTransporte(); }; });
 document.getElementById('trAnt').onclick=function(){ TRP.off--; pintarTransporte(); };
 document.getElementById('trSig').onclick=function(){ if(TRP.off<0){ TRP.off++; pintarTransporte(); } };
+// Entregas reales: buscaflor/repartoResumen (sin cliente) + el cliente de cada documento, leído uno a uno y guardado en el navegador (los días pasados no cambian)
+var nkCli=function(x){ return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,''); };
+var CLI_ENT=(function(){ try{ return JSON.parse(localStorage.getItem('bfCliEnt')||'{}'); }catch(e){ return {}; } })(), cliEntPend={};
+function cliDeEntrega(f,k){
+  var hoy=(D.reparto[f]||{}).docs; if(hoy&&hoy[k]) return hoy[k].cliente||hoy[k].cliCod||'?';
+  var c=CLI_ENT[f]&&CLI_ENT[f][k]; if(c!=null) return c;
+  var id=f+'/'+k; if(cliEntPend[id]) return null; cliEntPend[id]=1;
+  db.ref('buscaflor/reparto/'+f+'/docs/'+k+'/cliente').once('value').then(function(s){ (CLI_ENT[f]=CLI_ENT[f]||{})[k]=s.val()||'?'; delete cliEntPend[id];
+    try{ localStorage.setItem('bfCliEnt', JSON.stringify(CLI_ENT)); }catch(e){}
+    if(!Object.keys(cliEntPend).length) pintarTransporte(); }, function(){ delete cliEntPend[id]; });
+  return null;
+}
 function pintarTransporte(){
-  var r=rango(TRP.tipo, TRP.off), C={};
+  if(!document.getElementById('s-transporte').classList.contains('on')) return;
+  var r=rango(TRP.tipo, TRP.off), C={}, falta=0;
   var VA=D.ventasAmbarx||{}, VD=VA.dias||{}, vHasta=VA.hasta||'';
-  var suma=function(k,f,v){ if(!(v>0)) return; var c=C[k]||(C[k]={v:0,dias:{}}); c.v+=v; c.dias[f]=1; };
-  Object.keys(VD).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var cl=(VD[f]||{}).cli||{}; Object.keys(cl).forEach(function(k){ suma(k,f,+cl[k]||0); }); });
+  var fila=function(nom){ var k=nkCli(nom); return C[k]||(C[k]={nom:nom, v:0, n:0}); };
+  Object.keys(VD).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var cl=(VD[f]||{}).cli||{}; Object.keys(cl).forEach(function(k){ fila(k).v+=(+cl[k]||0); }); });
   Object.keys(D.reparto||{}).forEach(function(f){ if(f<r.desde||f>r.hasta||f<=vHasta) return; var docs=(D.reparto[f]||{}).docs||{};
-    var porCli={}; Object.values(docs).forEach(function(doc){ if(doc.tipo==='factura' && doc.origen && doc.origen!=='Directa') return; var t=0;
-      arr(doc.lineas).forEach(function(l){ t+=l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100); }); var k=doc.cliente||doc.cliCod||'?'; porCli[k]=(porCli[k]||0)+t; });
-    Object.keys(porCli).forEach(function(k){ suma(k,f,porCli[k]); }); });
-  var filas=Object.keys(C).map(function(k){ var c=C[k], n=Object.keys(c.dias).length, m=c.v*MARGEN_EBITDA/100, t=n*COSTE_ENTREGA; return {k:k, v:c.v, n:n, m:m, t:t, r:m-t}; })
+    Object.values(docs).forEach(function(doc){ if(doc.tipo==='factura' && doc.origen && doc.origen!=='Directa') return; var t=0;
+      arr(doc.lineas).forEach(function(l){ t+=l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100); }); fila(doc.cliente||doc.cliCod||'?').v+=t; }); });
+  Object.keys(D.repRes||{}).forEach(function(f){ if(f<r.desde||f>r.hasta) return;
+    Object.keys(D.repRes[f]||{}).forEach(function(k){ var c=cliDeEntrega(f,k); if(c==null){ falta++; return; } fila(c).n++; }); });
+  var filas=Object.keys(C).map(function(k){ var c=C[k], m=c.v*MARGEN_EBITDA/100, t=c.n*COSTE_ENTREGA; return {k:c.nom, v:c.v, n:c.n, m:m, t:t, r:m-t}; })
     .sort(function(a,b){ return a.r-b.r; });
   document.getElementById('trEtq').textContent=r.etq.charAt(0).toUpperCase()+r.etq.slice(1);
   document.getElementById('trSig').disabled = TRP.off>=0;
-  var no=filas.filter(function(x){return x.r<0;}), perd=no.reduce(function(s,x){return s+x.r;},0), tot=filas.reduce(function(s,x){return s+x.r;},0);
+  var no=filas.filter(function(x){return x.r<0;}), perd=no.reduce(function(s,x){return s+x.r;},0), tot=filas.reduce(function(s,x){return s+x.r;},0), nE=filas.reduce(function(s,x){return s+x.n;},0);
   document.getElementById('trTiles').innerHTML =
-    tile('Clientes', num(filas.length), num(filas.reduce(function(s,x){return s+x.n;},0))+' entregas') +
+    tile('Clientes', num(filas.length), num(nE)+' entregas en reparto'+(falta?' (cargando '+num(falta)+'…)':'')) +
     tile('No cubren el transporte', '<span style="color:'+(no.length?'var(--bad,#c62828)':'inherit')+'">'+num(no.length)+'</span>', no.length?'Entre todos dejan '+eur(perd):'') +
     tile('Total tras transporte', eur(tot), pct(MARGEN_EBITDA,0)+' de la venta − '+eur(COSTE_ENTREGA)+' por entrega');
   document.getElementById('trTabla').innerHTML = filas.length? '<table><tr><th>Cliente</th><th>Facturado</th><th>Margen '+pct(MARGEN_EBITDA,0)+'</th><th>Entregas</th><th>Transporte</th><th>Queda</th><th></th></tr>'+
-    filas.map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td>'+eur(x.v)+'</td><td>'+eur(x.m)+'</td><td>'+num(x.n)+'</td><td>'+eur(x.t)+'</td><td class="'+(x.r<0?'down':'up')+'">'+(x.r>0?'+':'')+eur(x.r)+'</td><td>'+(x.r<0?chip('bad','No cubre'):chip('ok','Cubre'))+'</td></tr>'; }).join('')+'</table>'
+    filas.map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td>'+eur(x.v)+'</td><td>'+eur(x.m)+'</td><td>'+(x.n?num(x.n):'Nave')+'</td><td>'+eur(x.t)+'</td><td class="'+(x.r<0?'down':'up')+'">'+(x.r>0?'+':'')+eur(x.r)+'</td><td>'+(x.r<0?chip('bad','No cubre'):chip('ok','Cubre'))+'</td></tr>'; }).join('')+'</table>'
     : '<div class="vacio">Sin ventas en este periodo.</div>';
 }
 function pintar(){
