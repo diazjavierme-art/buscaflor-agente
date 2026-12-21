@@ -826,6 +826,7 @@ document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-bor-ok]'); if(!b) return;
   var t=new Date(), iso=hoyISO(t)+'T'+t.toTimeString().slice(0,8); b.disabled=true;
   db.ref('buscaflor/etiquetas/documentos/'+b.dataset.borOk+'/correccion').update({estado:'hecha', hecha:iso, hechaPor:'mano (Resumen)'});
+  db.ref('buscaflor/etiquetas/correcciones/'+b.dataset.borOk).remove();
 });
 /* Facturas de compra que el buzón deja en «duda» (buscaflor/importaciones, estado 'duda'): proveedor, factura y la duda (19-12-2026, Javier) */
 function pintarDudas(){

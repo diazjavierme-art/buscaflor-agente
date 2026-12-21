@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.52
+// @version      0.9.53
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.52';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.53';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -1452,6 +1452,123 @@
     await fb('PUT', 'buscaflor/resumenCajas', { actualizado: ahoraISO(), dias });
   }
 
+  // ---------------- «Borrar caja» (21-12-2026, Javier) ----------------
+  // La app de etiquetas de Querry mete en el albarán/factura todas las cajas impresas, también las que se
+  // borraron con el botón «Borrar caja». Al cerrar, el script de etiquetas deja en el documento
+  // buscaflor/etiquetas/documentos/<id>/correccion { estado:'pendiente', documento:'albaran'|'factura', quitar:{ k:{codigo,cantidad} } }.
+  // Aquí se busca ese albarán/factura en AmbarX (mismo cliente, día del cierre, que lleve lo que hay que quitar),
+  // se bajan las unidades de esas líneas (o se borra la línea si se queda en 0), se guarda y se comprueba.
+  const RUTA_ETQ = 'buscaflor/etiquetas/documentos';
+  let ultCorreccion = 0;
+  // Baja `cantidad` unidades del artículo `codigo` en el documento abierto (pantalla «editar»)
+  async function quitarDeDocumento(doc, codigo, cantidad) {
+    const W = doc.defaultView;
+    const grid = () => hondo(doc, 'vaadin-grid').find(g => g.shadowRoot && g.shadowRoot.querySelector('tbody#items') && hondo(g, 'vaadin-button').some(b => /geditor-menu-fila/.test(b.className)))
+      || hondo(doc, 'vaadin-grid').find(g => [...(g.querySelectorAll('vaadin-button') || [])].some(b => /geditor-menu-fila/.test(b.className)));
+    const filas = () => { const g = grid(); if (!g) return []; return [...g.shadowRoot.querySelectorAll('tbody#items tr')].map(tr => {
+      const cel = [...tr.querySelectorAll('td')].map(td => { const sl = td.querySelector('slot'); return sl && sl.assignedElements()[0]; });
+      const txt = cel.map(c => c ? (c.innerText || '').trim() : '');
+      const menu = cel.map(c => c && c.querySelector('vaadin-button.geditor-menu-fila')).find(Boolean);
+      return { tr, codigo: txt[1], desc: txt[2], uds: numEs(txt[3]), menu, visible: !tr.hidden && tr.getBoundingClientRect().height > 0 };
+    }).filter(f => f.visible && f.menu && f.codigo); };
+    let resto = cantidad;
+    for (let vuelta = 0; resto > 0.0001 && vuelta < 6; vuelta++) {
+      const f = filas().filter(x => x.codigo === String(codigo) && x.uds > 0).sort((a, b) => a.uds - b.uds)[0];
+      if (!f) break;
+      const quita = Math.min(resto, f.uds), nueva = Math.round((f.uds - quita) * 100) / 100;
+      f.menu.click();
+      const item = await hastaQue(() => hondo(doc, 'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').find(i => i.offsetParent !== null && new RegExp('^' + (nueva > 0 ? 'Editar' : 'Borrar') + '$').test((i.textContent || '').trim())), 8000);
+      if (!item) throw new Error('No sale el menú de la línea ' + codigo);
+      item.click();
+      if (nueva > 0) {
+        const uds = await hastaQue(() => hondo(doc, 'vaadin-text-field').find(t => t.label === 'Uds' && t.offsetParent !== null), 8000);
+        if (!uds) throw new Error('No se abre la edición de la línea ' + codigo);
+        await espera(400);
+        uds.value = String(nueva).replace('.', ','); uds.dispatchEvent(new W.CustomEvent('input', { bubbles: true })); uds.dispatchEvent(new W.CustomEvent('change', { bubbles: true }));
+        await espera(700);
+        const ok = boton(doc, /^Aceptar$/); if (!ok) throw new Error('No encuentro «Aceptar» en la línea ' + codigo);
+        ok.click();
+        if (!await hastaQue(() => !hondo(doc, 'vaadin-text-field').some(t => t.label === 'Uds' && t.offsetParent !== null), 8000)) throw new Error('La línea ' + codigo + ' no acepta el cambio');
+      } else {
+        // Puede pedir confirmación
+        const conf = await hastaQue(() => boton(doc, /^(S[ií]|Aceptar|Borrar|Confirmar)$/), 3000);
+        if (conf) conf.click();
+      }
+      const antes = filas().filter(x => x.codigo === String(codigo)).reduce((s2, x) => s2 + x.uds, 0) + 0;
+      await hastaQue(() => filas().filter(x => x.codigo === String(codigo)).reduce((s2, x) => s2 + x.uds, 0) < antes - 0.001 || antes === 0, 6000);
+      await espera(800);
+      resto = Math.round((resto - quita) * 100) / 100;
+    }
+    if (resto > 0.0001) throw new Error('No se han podido quitar ' + resto + ' uds del artículo ' + codigo);
+  }
+  async function guardarDocumento(doc) {
+    const b = hondo(doc, 'vaadin-button').find(x => /mnto-app__editor__btn-guardar/.test(x.className) && !x.disabled);
+    if (!b) throw new Error('No encuentro el botón de guardar');
+    b.click();
+    await espera(2500);
+    const t = textoDe(doc);
+    if (/error|no se puede|no se ha podido/i.test((t.match(/[^\n]*(error|no se puede|no se ha podido)[^\n]*/i) || [''])[0]) && !/Datos fiscales/.test(t)) throw new Error('AmbarX no guarda: ' + (t.match(/[^\n]*(error|no se puede|no se ha podido)[^\n]*/i) || [''])[0].slice(0, 150));
+  }
+  async function corregirBorradas() {
+    ultCorreccion = Date.now();
+    // Índice pequeño (buscaflor/etiquetas/correcciones/<id>) para no bajar todos los documentos (consumo de Firebase)
+    const idx = await fbVivo('buscaflor/etiquetas/correcciones').catch(() => null);
+    if (!idx || !Object.keys(idx).length) return false;
+    const pend = [];
+    for (const id of Object.keys(idx)) {
+      const d = await fb('GET', RUTA_ETQ + '/' + id);
+      if (d && d.correccion && d.correccion.estado === 'pendiente' && d.estado !== 'anulado' && d.estado !== 'abierto') pend.push([id, d]);
+      else if (!d || !d.correccion || d.correccion.estado === 'hecha' || d.estado === 'anulado') await fb('PUT', 'buscaflor/etiquetas/correcciones/' + id, null);
+    }
+    if (!pend.length) return false;
+    if (ocupado || !cogerCerrojo()) return false;
+    ocupado = true; ultimoErr = ''; pintar();
+    try {
+      for (const [id, d] of pend) {
+        const c = d.correccion, tipo = c.documento === 'factura' ? 'factura' : 'albaran', ruta = tipo === 'factura' ? 'ventas/facturas' : 'ventas/albaranes';
+        const quitar = Object.values(c.quitar || {}).filter(q => q && q.codigo && +q.cantidad > 0);
+        const marca = async (x) => fb('PATCH', RUTA_ETQ + '/' + id + '/correccion', Object.assign({ intentado: ahoraISO() }, x));
+        if (!quitar.length) { await marca({ estado: 'error', error: 'Cajas borradas sin contenido conocido: hay que quitarlas a mano.' }); continue; }
+        if ((c.intentos || 0) >= 3) { await marca({ estado: 'error', error: 'Tres intentos fallidos: ' + (c.error || '') }); continue; }
+        try {
+          const dia = String((d.cierres && d.cierres[tipo]) || c.pedida || d.actualizado || '').slice(0, 10);
+          const fechaES = dia.slice(8, 10) + '/' + dia.slice(5, 7) + '/' + dia.slice(0, 4);
+          fase = 'Cajas borradas: buscando ' + tipo + ' de ' + ((d.cliente && d.cliente.nombre) || '') + '…'; pintar();
+          const cand = (await conMarco(doc => leerListado(doc, fechaES), ruta)).filter(h => String(h.cliCod) === String(d.cliente && d.cliente.codigo));
+          const valen = [];
+          for (const h of cand) {
+            const det = await conMarco(doc => leerDocumento(doc), ruta + '/editar/' + encodeURIComponent(h.num));
+            const tiene = {}; (det.lineas || []).forEach(l => { tiene[l.c] = (tiene[l.c] || 0) + l.u; });
+            if (quitar.every(q => (tiene[String(q.codigo)] || 0) >= +q.cantidad)) valen.push({ num: h.num, tiene });
+          }
+          if (!valen.length) throw new Error('No encuentro en AmbarX ' + (tipo === 'factura' ? 'una factura' : 'un albarán') + ' de este cliente del ' + fechaES + ' que lleve lo que hay que quitar (puede que ya esté quitado a mano).');
+          if (valen.length > 1) throw new Error('Hay varios documentos posibles (' + valen.map(v => v.num).join(', ') + '): hay que quitarlo a mano en el que toque.');
+          const num = valen[0].num;
+          fase = 'Cajas borradas: corrigiendo ' + num + '…'; pintar();
+          await conMarco(async doc => {
+            await hastaQue(() => /Datos fiscales/.test(doc.body && doc.body.innerText || ''), 40000); await espera(800);
+            for (const q of quitar) await quitarDeDocumento(doc, q.codigo, +q.cantidad);
+            await guardarDocumento(doc);
+          }, ruta + '/editar/' + encodeURIComponent(num));
+          // Comprobación: se vuelve a leer el documento
+          const det2 = await conMarco(doc => leerDocumento(doc), ruta + '/editar/' + encodeURIComponent(num));
+          const ahora = {}; (det2.lineas || []).forEach(l => { ahora[l.c] = (ahora[l.c] || 0) + l.u; });
+          const mal = quitar.filter(q => Math.abs((ahora[String(q.codigo)] || 0) - ((valen[0].tiene[String(q.codigo)] || 0) - q.cantidad)) > 0.001);
+          if (mal.length) throw new Error('Guardado en ' + num + ' pero no cuadra: ' + mal.map(q => q.descripcion || q.codigo).join(', ') + '. Revísalo.');
+          await marca({ estado: 'hecha', hecha: ahoraISO(), hechaPor: 'robot', ambarx: num, error: null });
+          await fb('PUT', 'buscaflor/etiquetas/correcciones/' + id, null);
+          await fb('PATCH', RUTA_ETQ + '/' + id, { ambarx: num });
+          ultimo = { hora: ahoraISO(), n: quitar.length, que: 'líneas quitadas de ' + num };
+        } catch (e) {
+          const msg = String(e.message || e);
+          await marca({ estado: /varios documentos|No encuentro en AmbarX|no cuadra/.test(msg) ? 'error' : 'pendiente', error: msg, intentos: (c.intentos || 0) + 1 }).catch(() => {});
+          console.error('[bf-borradas]', e);
+        }
+      }
+    } finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
+    return true;
+  }
+
   // ---------------- Exploración (solo lectura) para las altas y pedidos de la web (30-11-2026) ----------------
   // Mira la ficha de cliente nuevo, la importación de documentos y las pantallas de pedidos de venta y deja lo que ve
   // en buscaflor/exploraciones/ventasWeb. No pulsa Guardar ni graba nada. Se repite solo si se pide (estado 'pedido').
@@ -1515,6 +1632,7 @@
       const r = await fb('GET', RUTA_PET_REP);
       if (r && r.pedido && (r.estado === 'pedido' || (r.estado === 'enCurso' && Date.now() - new Date(r.empezado || 0).getTime() > 20 * 60000)) && (!r.atendido || r.pedido > r.atendido)) { ultimoAutoRep = Date.now(); await subirReparto(r.fecha, r.pedido, true); return; }
       if (await pasarSalidas()) return;   // «Sale el reparto»: se atiende aunque AmbarX vaya lento
+      if (Date.now() - ultCorreccion > 3 * 60000 && await corregirBorradas()) return;   // «Borrar caja» de la app de etiquetas
       if (Date.now() < frenoHasta) { pintar(); return; }   // AmbarX lento: solo se atienden peticiones de stock y reparto
       await pasarEntregas(); if (ocupado) return;
       { const ex = await fb('GET', RUTA_EXP + '/estado').catch(() => 'x'), exv = await fb('GET', RUTA_EXP + '/version').catch(() => '0.9.31'); if ((ex === null || ex === 'pedido' || exv !== '0.9.31') && Date.now() - ultExp > 30 * 60000) { await explorarVentasWeb(ahoraISO()); return; } }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Registro de cajas (etiquetas Querry -> Firebase)
 // @namespace    buscaflor
-// @version      0.3.0
+// @version      0.3.1
 // @description  Registra en Firebase cada caja impresa en la app de etiquetas (cliente, nº de caja, artículos y cantidades) y añade el botón «Borrar caja».
 // @match        *://*/ImpresionEtiquetasRosasBuscaflor/*
 // @run-at       document-start
@@ -252,6 +252,7 @@
       S.ultimoDoc = id; S.docAbierto = null;
       guardar(S);
       enviar('PATCH', `${RAIZ}/documentos/${id}`, patch);
+      if (patch.correccion) enviar('PUT', `${RAIZ}/correcciones/${id}`, t);   // el robot de AmbarX mira aquí
       enviar('POST', `${RAIZ}/eventos`, { t, doc: id, tipo: 'cierre', cierre: tipo, duplicado: yaCerrado });
     }
 
