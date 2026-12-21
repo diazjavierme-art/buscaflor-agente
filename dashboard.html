@@ -396,7 +396,7 @@ var ESTRUCTURA_MES=10000;   // gastos fijos de la sociedad al mes (personal + ga
 var MARGEN_BRUTO_EST=16.4;   // respaldo si no hay acumulado. El recuadro ganamos/perdemos usa el margen bruto real del año de AmbarX y suma entera la venta de campaña sin factura (su flor ya está en el coste): en el año da el 19,7 % que fijó Javier el 09-12-2026
 var EBITDA_EST=7;
 var MARGEN_EBITDA=20;   // % fijo de margen sobre la venta para la tarjeta Beneficio (EBITDA) del Resumen (Javier 21-12-2026)
-var ESTRUCTURA_DIA_MN=240;   // € por día trabajado (L-S) en «Margen neto»: estructura sin transporte, renting, gasolina ni taller (≈6.300 €/mes; Javier 21-12-2026)
+var ESTRUCTURA_DIA_MN=280;   // € por día trabajado (L-S) en «Margen neto»: estructura con renting, sin transporte, gasolina ni taller (≈7.300 €/mes = 87.500 €/año ÷ 313 días; Javier 21-12-2026)
 var COSTE_ENTREGA=12;   // € por entrega: reparto, renting, gasolina, etc. (Javier 21-12-2026, antes 10 €)
 var CAMPANA_SIN_FACTURA={'02':10,'05':10,'10':10};   // San Valentín, Día de la Madre y Santos: venta extra sin factura (% sobre AmbarX), según Javier 09-12-2026
 function extraCampana(dias){ var x=0; Object.keys(dias||{}).forEach(function(f){ var p=CAMPANA_SIN_FACTURA[f.slice(5,7)]; if(p) x+=(+dias[f]||0)*p/100; }); return x; }   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
@@ -517,7 +517,7 @@ function pintarResumen(){
     tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
     (function(){ var mgE=o.venta*MARGEN_EBITDA/100, rep=o.entregas*COSTE_ENTREGA, est=ESTRUCTURA_DIA_MN*diasL, res=mgE-rep-est, emp=Math.abs(res)<=Math.max(est*0.03,1);
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
-      // Javier 21-12-2026: «Margen neto» = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 240 € de estructura por día trabajado (sueldo de Juan, nave, asesoría…).
+      // Javier 21-12-2026: «Margen neto» = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 280 € de estructura por día trabajado (sueldo de Juan, renting, nave, asesoría…).
       return tile('Margen neto', '<span style="color:'+(emp?'inherit':res>0?'var(--ok,#1a7f37)':'var(--bad,#c62828)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
         pct(MARGEN_EBITDA,0)+' de la venta ('+eur(mgE)+') menos reparto ('+num(o.entregas)+' entregas × '+eur(COSTE_ENTREGA)+' = '+eur(rep)+', incluye renting y gasolina) menos estructura '+per+' ('+eur(est)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
         emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos')); })();
