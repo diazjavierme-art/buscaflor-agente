@@ -341,8 +341,8 @@ function tarjeta(d){
       btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' :  (esOficina() && !e ? '<div class="acc">'+btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : ''))+
     '</div>';
 }
-// Transportistas externos (Cecotrans): «Marcar entregado» sin firma ni cobro, solo para el control de Javier (21-12-2026)
-function btnMarcar(d){ var r=reps()[comDe(d)]; return r && r.externo ? '<button class="btn peq verde" onclick="marcarEntregado(\''+d.k+'\')">'+ico('ok')+' Marcar entregado</button>' : ''; }
+// «Marcar entregado» sin firma ni cobro, solo para el control de Javier: Cecotrans (21-12-2026) y luego todos los repartidores (21-12-2026)
+function btnMarcar(d){ var c=comDe(d); return c!=='' ? '<button class="btn peq verde" onclick="marcarEntregado(\''+d.k+'\')">'+ico('ok')+' Marcar entregado</button>' : ''; }
 function marcarEntregado(k){
   var d=S.docs[k]; if(!d || S.ent[k]) return;
   if(!confirm('¿Marcar '+(d.tipo==='factura'?'la factura ':'el albarán ')+d.num+' ('+d.cliente+') como entregado, sin firma?')) return;
