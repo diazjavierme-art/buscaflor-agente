@@ -725,7 +725,7 @@ function pintar(){
   var semUlt = vs.length? vs[0].semana : null, vSem=vs.filter(function(v){return v.semana===semUlt;});
   var fobSem=vSem.reduce(function(s,v){ return s+arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0); },0), cajasSem=vSem.reduce(function(s,v){return s+(+v.cajas||0);},0);
   document.getElementById('tOper').innerHTML =
-    (function(){ var n=etiqSinCerrar().length; return tile('Pedidos abiertos', num(abiertos.length), 'Etiquetas sin albarán ni factura: '+num(n), n?chip('bad','revisar etiquetas'):''); })() +   // 19-12-2026 (Javier): solo los abiertos y, en la misma tarjeta, las etiquetas sin albarán
+    (function(){ var ids=etiqSinCerrar(), n=ids.length, nA=ids.filter(etiqAtrasada).length; return tile('Pedidos abiertos', num(abiertos.length), 'Etiquetas sin albarán ni factura: '+num(n), nA?chip('bad','revisar etiquetas'):(n?chip('warn',num(n)+' abiertas hoy'):'')); })() +   // 19-12-2026 (Javier): solo los abiertos y, en la misma tarjeta, las etiquetas sin albarán
     tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
     (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
@@ -829,9 +829,11 @@ function pintar(){
    y las de días anteriores siempre. Lo importante: cliente y producto. La pista de AmbarX mira los
    albaranes y facturas del cliente ese día y el siguiente (buscaflor/reparto/<día>/docs, solo esos días). */
 var _repEtq={};
+/* 21-12-2026 (Javier): se ven TODAS las abiertas, también las de hoy, para saber cuáles faltan por cerrar.
+   En rojo (y en el número de la pestaña) solo las atrasadas: de días anteriores, o de hoy desde las 15:00. */
+function etiqAtrasada(k){ var d=D.etiq[k], hoy=hoyISO(new Date()), f=String(d&&d.abierto||'').slice(0,10); return f<hoy || new Date().getHours()>=15; }
 function etiqSinCerrar(){
-  var hoy=hoyISO(new Date()), tarde=new Date().getHours()>=15;
-  return Object.keys(D.etiq||{}).filter(function(k){ var d=D.etiq[k]; if(!d||d.estado!=='abierto') return false; var f=String(d.abierto||'').slice(0,10); return f<hoy || (f===hoy&&tarde); })
+  return Object.keys(D.etiq||{}).filter(function(k){ var d=D.etiq[k]; return !!(d&&d.estado==='abierto'); })
     .sort(function(a,b){ return String(D.etiq[a].abierto).localeCompare(String(D.etiq[b].abierto)); });
 }
 function diaMas(f,n){ var d=new Date(f+'T12:00:00'); d.setDate(d.getDate()+n); return hoyISO(d); }
@@ -851,11 +853,11 @@ function etqPista(d,prods){
 }
 function pintarEtiq(){
   var ids=etiqSinCerrar(), card=document.getElementById('etqCard'); if(!card) return;
-  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length+nD+borradasPendientes().length},'*'); }catch(e){}
+  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.filter(etiqAtrasada).length+nD+borradasPendientes().length},'*'); }catch(e){}
   card.style.display=ids.length?'':'none'; if(!ids.length){ document.getElementById('etqLista').innerHTML=''; return; }
   document.getElementById('etqLista').innerHTML=ids.map(function(k){
     var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=cajasVivas(d).length, ab=String(d.abierto||'');
-    return '<div class="etq"><div class="cli">'+esc((d.cliente||{}).nombre||'Sin cliente')+'</div><div class="sub">'+esc(ab.slice(8,10)+'-'+ab.slice(5,7)+' '+ab.slice(11,16))+' · '+nC+' caja'+(nC===1?'':'s')+'</div>'+
+    return '<div class="etq"><div class="cli">'+esc((d.cliente||{}).nombre||'Sin cliente')+'</div><div class="sub">'+esc(ab.slice(8,10)+'-'+ab.slice(5,7)+' '+ab.slice(11,16))+' · '+nC+' caja'+(nC===1?'':'s')+(etiqAtrasada(k)?'':' · abierta hoy, sin cerrar todavía')+'</div>'+
       '<div class="prods">'+(prods.length?prods.map(function(x){ return '<span>'+esc(num(x.q)+' '+x.d)+'</span>'; }).join(''):'<span>Sin detalle de productos</span>')+'</div>'+
       (p.txt?'<div class="pista '+p.t+'">'+esc(p.txt)+'</div>':'')+
       '<div class="btns"><button class="btnF" data-etq-ok="'+esc(k)+'" data-num="'+esc(p.docs.length===1?p.docs[0].num:'')+'" data-tipo="'+esc(p.docs.length===1?(p.docs[0].tipo||''):'')+'">Ya está en AmbarX</button><button class="btnL" data-etq-anular="'+esc(k)+'">Anular</button></div></div>';
