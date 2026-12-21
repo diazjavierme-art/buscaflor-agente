@@ -264,6 +264,7 @@ button:disabled{cursor:not-allowed}
     <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
     <div class="card" id="etqCard" style="display:none"><h3>Etiquetas sin albarán ni factura</h3><div class="sub">Siguen abiertas en la app de etiquetas y reservan stock. Ciérralas con su albarán o factura de AmbarX, o anúlalas si no salieron.</div><div id="etqLista"></div></div>
+    <div class="card" id="borCard" style="display:none;border:1px solid var(--color-down)"><h3>Cajas borradas que siguen en AmbarX</h3><div class="sub">Se borraron en la app de etiquetas, pero la app las mete igual en el albarán o la factura. Quítalas en AmbarX y pulsa «Ya quitado».</div><div id="borLista"></div></div>
     <div class="card" id="dudaCard" style="display:none"><h3>Facturas de compra en duda</h3><div class="sub">No se han pasado a AmbarX porque falta decidir algo. Siguen aquí hasta que se resuelva la duda.</div><div id="dudaLista"></div></div>
     <div class="card"><h3>Avisos</h3><div id="rAvisos"></div></div><!-- 19-12-2026 (Javier): avisos arriba, antes de «Clientes que más compran» -->
     <div class="grid2">
@@ -335,6 +336,8 @@ var num = function(n,dec){ return n==null||isNaN(n)?'—':Number(n).toLocaleStri
 var pct = function(n,dec){ return n==null||isNaN(n)||!isFinite(n)?'—':Number(n).toLocaleString('es-ES',{useGrouping:'always',minimumFractionDigits:dec==null?1:dec,maximumFractionDigits:dec==null?1:dec})+' %'; };
 var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); };
 var arr = function(x){ return Array.isArray(x)?x.filter(Boolean):(x?Object.values(x):[]); };
+/* cajas de un documento de etiquetas sin las borradas con «Borrar caja» (21-12-2026) */
+var cajasVivas = function(d){ return arr(d&&d.cajas).filter(function(c){ return c&&!c.borrada; }); };
 var hoyISO = function(d){ d=d||new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 var MESES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 
@@ -653,7 +656,7 @@ function pintar(){
   var peds=arr(D.pedidos), abiertos=peds.filter(function(p){return p&&p.estado==='abierto';});
   var hoy=hoyISO(), hace7=hoyISO(new Date(Date.now()-7*864e5)), hace30=hoyISO(new Date(Date.now()-30*864e5));
   var cajas7=0, cajasHoy=0;
-  Object.keys(D.etiq||{}).forEach(function(k){ var d=D.etiq[k], f=String(d.abierto||'').slice(0,10), n=arr(d.cajas).length; if(f>=hace7) cajas7+=n; if(f===hoy) cajasHoy+=n; });
+  Object.keys(D.etiq||{}).forEach(function(k){ var d=D.etiq[k], f=String(d.abierto||'').slice(0,10), n=cajasVivas(d).length; if(f>=hace7) cajas7+=n; if(f===hoy) cajasHoy+=n; });
   var repDias=Object.keys(D.reparto||{}).sort(), ventaDia={}, cliVenta={}, docsN=0, repDesde=null, repHasta=null;
   repDias.forEach(function(f){ var docs=(D.reparto[f]||{}).docs||{}; var tot=0;
     Object.values(docs).forEach(function(doc){ if(/^Albaranes/i.test(doc.origen||'')) return;   // 10-12-2026: la factura que agrupa albaranes ya entregados no es venta nueva (se contaba dos veces)
@@ -672,7 +675,7 @@ function pintar(){
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
     '';   // 10-12-2026 (Javier): sin la información de vuelos
-  pintarEtiq(); pintarDudas();
+  pintarEtiq(); pintarDudas(); pintarBorradas();
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
@@ -777,7 +780,7 @@ function etiqSinCerrar(){
 }
 function diaMas(f,n){ var d=new Date(f+'T12:00:00'); d.setDate(d.getDate()+n); return hoyISO(d); }
 function repDia(f){ if(D.reparto&&D.reparto[f]) return D.reparto[f].docs||{}; if(_repEtq[f]===undefined){ _repEtq[f]=null; db.ref('buscaflor/reparto/'+f+'/docs').once('value').then(function(s){ _repEtq[f]=s.val()||{}; luego(); },function(){ _repEtq[f]={}; }); } return _repEtq[f]; }
-function etqProductos(d){ var m={}, orden=[]; arr(d.cajas).forEach(function(c){ arr(c&&c.lineas).forEach(function(l){ var k=String(l.codigo); if(!m[k]){ m[k]={c:k,d:l.descripcion||k,q:0}; orden.push(k); } m[k].q+=(+l.cantidad||0); }); }); return orden.map(function(k){return m[k];}); }
+function etqProductos(d){ var m={}, orden=[]; cajasVivas(d).forEach(function(c){ arr(c&&c.lineas).forEach(function(l){ var k=String(l.codigo); if(!m[k]){ m[k]={c:k,d:l.descripcion||k,q:0}; orden.push(k); } m[k].q+=(+l.cantidad||0); }); }); return orden.map(function(k){return m[k];}); }
 function etqPista(d,prods){
   var f=String(d.abierto||'').slice(0,10), cli=String((d.cliente||{}).codigo), docs=[], cargando=false;
   [f,diaMas(f,1)].forEach(function(x){ var r=repDia(x); if(r===null){ cargando=true; return; } Object.keys(r||{}).forEach(function(n){ var a=r[n]; if(a&&String(a.cliCod)===cli) docs.push(Object.assign({num:n},a)); }); });
@@ -792,16 +795,38 @@ function etqPista(d,prods){
 }
 function pintarEtiq(){
   var ids=etiqSinCerrar(), card=document.getElementById('etqCard'); if(!card) return;
-  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length+nD},'*'); }catch(e){}
+  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.length+nD+borradasPendientes().length},'*'); }catch(e){}
   card.style.display=ids.length?'':'none'; if(!ids.length){ document.getElementById('etqLista').innerHTML=''; return; }
   document.getElementById('etqLista').innerHTML=ids.map(function(k){
-    var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=arr(d.cajas).length, ab=String(d.abierto||'');
+    var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=cajasVivas(d).length, ab=String(d.abierto||'');
     return '<div class="etq"><div class="cli">'+esc((d.cliente||{}).nombre||'Sin cliente')+'</div><div class="sub">'+esc(ab.slice(8,10)+'-'+ab.slice(5,7)+' '+ab.slice(11,16))+' · '+nC+' caja'+(nC===1?'':'s')+'</div>'+
       '<div class="prods">'+(prods.length?prods.map(function(x){ return '<span>'+esc(num(x.q)+' '+x.d)+'</span>'; }).join(''):'<span>Sin detalle de productos</span>')+'</div>'+
       (p.txt?'<div class="pista '+p.t+'">'+esc(p.txt)+'</div>':'')+
       '<div class="btns"><button class="btnF" data-etq-ok="'+esc(k)+'" data-num="'+esc(p.docs.length===1?p.docs[0].num:'')+'" data-tipo="'+esc(p.docs.length===1?(p.docs[0].tipo||''):'')+'">Ya está en AmbarX</button><button class="btnL" data-etq-anular="'+esc(k)+'">Anular</button></div></div>';
   }).join('');
 }
+/* «Borrar caja» (21-12-2026, Javier): cajas borradas en la app de etiquetas que hay que quitar del albarán/factura de AmbarX */
+function borradasPendientes(){
+  return Object.keys(D.etiq||{}).filter(function(k){ var d=D.etiq[k], c=d&&d.correccion; return c && c.estado!=='hecha' && d.estado!=='anulado'; })
+    .sort(function(a,b){ return String(D.etiq[a].abierto).localeCompare(String(D.etiq[b].abierto)); });
+}
+function pintarBorradas(){
+  var ids=borradasPendientes(), card=document.getElementById('borCard'); if(!card) return;
+  card.style.display=ids.length?'':'none';
+  document.getElementById('borLista').innerHTML=ids.map(function(k){
+    var d=D.etiq[k], c=d.correccion||{}, ab=String(d.abierto||''), q=arr(c.quitar), sin=arr(c.cajasSinContenido);
+    var cajas=Object.keys(d.cajas||{}).filter(function(n){ return d.cajas[n]&&d.cajas[n].borrada; });
+    return '<div class="etq"><div class="cli">'+esc((d.cliente||{}).nombre||'Sin cliente')+'</div><div class="sub">'+esc(ab.slice(8,10)+'-'+ab.slice(5,7))+' · '+esc(c.documento==='factura'?'factura':'albarán')+(d.ambarx?' '+esc(d.ambarx):'')+' · cajas borradas: '+esc(cajas.map(function(n){return 'C-'+n;}).join(', '))+'</div>'+
+      '<div class="prods">'+q.map(function(x){ return '<span>Quitar '+esc(num(x.cantidad)+' '+x.descripcion)+'</span>'; }).join('')+(sin.length?'<span>'+esc('C-'+sin.join(', C-'))+': sin detalle, mira qué llevaba</span>':'')+'</div>'+
+      (c.estado==='error'&&c.error?'<div class="pista medio">'+esc(c.error)+'</div>':'')+
+      '<div class="btns"><button class="btnF" data-bor-ok="'+esc(k)+'">Ya quitado</button></div></div>';
+  }).join('');
+}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-bor-ok]'); if(!b) return;
+  var t=new Date(), iso=hoyISO(t)+'T'+t.toTimeString().slice(0,8); b.disabled=true;
+  db.ref('buscaflor/etiquetas/documentos/'+b.dataset.borOk+'/correccion').update({estado:'hecha', hecha:iso, hechaPor:'mano (Resumen)'});
+});
 /* Facturas de compra que el buzón deja en «duda» (buscaflor/importaciones, estado 'duda'): proveedor, factura y la duda (19-12-2026, Javier) */
 function pintarDudas(){
   var I=D.importaciones||{}, ids=Object.keys(I).filter(function(k){ return I[k]&&I[k].estado==='duda'; }).sort(function(a,b){ return String(I[a].fecha||'').localeCompare(String(I[b].fecha||'')); });

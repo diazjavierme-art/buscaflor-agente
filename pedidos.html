@@ -438,6 +438,7 @@ function calcularPedido(p){
   docs.forEach(function(id){
     var d=_etiq[id];
     lineasArray(d.cajas).forEach(function(caja){
+      if(caja.borrada) return; // «Borrar caja» en la app de etiquetas: no cuenta como servida
       cajas++;
       lineasArray(caja.lineas).forEach(function(l){ servido[l.codigo]=(servido[l.codigo]||0)+(+l.cantidad||0); });
     });
@@ -814,7 +815,7 @@ function vincularCajas(id){
   var cand = Object.keys(_etiq).filter(function(d){ return !usados[d] && (_etiq[d].abierto||'')>=(p.creado||'').slice(0,10); })
     .sort(function(a,b){return (_etiq[b].abierto||'').localeCompare(_etiq[a].abierto||'');});
   if(!cand.length){ toast('No hay documentos de cajas sin asignar desde que se creó el pedido'); return; }
-  var txt = cand.map(function(d,i){ var e=_etiq[d]; return (i+1)+') '+e.abierto.replace('T',' ').slice(0,16)+' · '+(e.cliente&&e.cliente.nombre)+' · '+lineasArray(e.cajas).length+' caja(s)'+((p.docsVinculados||{})[d]?' ✓ vinculado':''); }).join('\n');
+  var txt = cand.map(function(d,i){ var e=_etiq[d]; return (i+1)+') '+e.abierto.replace('T',' ').slice(0,16)+' · '+(e.cliente&&e.cliente.nombre)+' · '+lineasArray(e.cajas).filter(function(c){return !c.borrada;}).length+' caja(s)'+((p.docsVinculados||{})[d]?' ✓ vinculado':''); }).join('\n');
   var r = prompt('¿Qué documento de cajas es de «'+p.cliente.nombre+'»? Escribe el número (o varios separados por comas):\n\n'+txt);
   if(!r) return;
   var v = Object.assign({}, p.docsVinculados||{});

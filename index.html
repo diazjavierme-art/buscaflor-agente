@@ -1026,7 +1026,7 @@ function recalcularReservaPedidos(){
       var vinc = p.docsVinculados && p.docsVinculados[did];
       var auto = !contado && String(d.cliente.codigo)===String(p.cliente.codigo) && (d.abierto||'') >= (p.creado||'') && _duenoDocPC(d)===id;
       if(!vinc && !auto) return;
-      _lista(d.cajas).forEach(function(c){ _lista(c.lineas).forEach(function(l){ servido[l.codigo]=(servido[l.codigo]||0)+(+l.cantidad||0); }); });
+      _lista(d.cajas).forEach(function(c){ if(c.borrada) return; _lista(c.lineas).forEach(function(l){ servido[l.codigo]=(servido[l.codigo]||0)+(+l.cantidad||0); }); });
     });
     _lista(p.lineas).forEach(function(l){
       var q = +l.cantidad||0, s0 = Math.min(servido[l.codigo]||0, q); servido[l.codigo]=(servido[l.codigo]||0)-s0;
