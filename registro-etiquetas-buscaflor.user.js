@@ -454,7 +454,7 @@
       btnBorrar.removeAttribute('id'); btnBorrar.id = 'bf-borrar';
       btnBorrar.classList.remove('v-pressed', 'v-focus', 'v-disabled');
       const cap = btnBorrar.querySelector('.v-button-caption'); if (cap) cap.textContent = 'Borrar caja'; else btnBorrar.textContent = 'Borrar caja';
-      const ico = btnBorrar.querySelector('.v-icon'); if (ico) ico.textContent = '\ue7fa';   // papelera de Vaadin-Icons, como la de la tabla
+      const ico = btnBorrar.querySelector('.v-icon'); if (ico) ico.textContent = '\ue80b';   // papelera de Vaadin-Icons, como la de la tabla
       btnBorrar.title = 'Quitar cajas que el cliente ya no quiere (no saldrán en el albarán/factura)';
       btnBorrar.style.cssText = 'position:absolute;top:0;right:0;bottom:0;margin:0;box-sizing:border-box;cursor:pointer';
       btnBorrar.addEventListener('mousedown', e => e.stopPropagation(), true);
