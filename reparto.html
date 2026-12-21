@@ -218,7 +218,14 @@ function envioDe(d){ var t=(d.lineas||[]).map(function(l){ return String(l.d||l.
 function comDe(d){ return S.asig[d.k] != null ? String(S.asig[d.k]) : (envioDe(d) || String(d.comercial||'')); }
 // «Se deja en» (Javier, 21-12-2026): un pedido que ese día se deja en la tienda de otro cliente de la misma ruta.
 // Va en la misma parada que el otro cliente (una entrega menos) y se firma aparte. reparto/<fecha>/dejarEn/<doc> = <doc del otro cliente>
-function anfitrion(d){ var h=(S.dejar||{})[d.k]; return (h && h!==d.k && S.docs[h] && !(S.dejar||{})[h]) ? Object.assign(S.docs[h],{k:h}) : null; }
+// Fijo: direccionesReparto/<id>.dejarEnCliente = código del cliente donde se deja (y soloCom = repartidor en que aplica). «-» ese día = a su dirección.
+function dejarFijo(d){ var c=String(d.cliCod||''), x=null; if(!c) return null;
+  Object.keys(S.dirs||{}).forEach(function(i){ var v=S.dirs[i]; if(!x && v && v.dejarEnCliente && (v.codigos||[]).map(String).indexOf(c)>=0) x=v; });
+  if(!x || (x.soloCom!=null && String(x.soloCom)!==comDe(d))) return null;
+  var h=null; Object.keys(S.docs||{}).forEach(function(k){ var o=S.docs[k]; if(!h && k!==d.k && String(o.cliCod||'')===String(x.dejarEnCliente) && comDe(Object.assign(o,{k:k}))===comDe(d)) h=k; });
+  return h; }
+function anfitrion(d){ var h=(S.dejar||{})[d.k]; if(h==='-') return null; if(!h) h=dejarFijo(d);
+  return (h && h!==d.k && S.docs[h] && !(S.dejar||{})[h]) ? Object.assign(S.docs[h],{k:h}) : null; }
 function baseParada(d){ return anfitrion(d)||d; }
 function esOficina(){ return S.miCom == null && !S.bloqueado; }
 // Cuenta compartida de los repartidores: Firebase solo le deja el reparto (18-12-2026)
@@ -531,14 +538,14 @@ function reintentarAmbarx(k){
   db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k+'/ambarx').set(a).then(function(){ cerrarVelo(); toast('Se volverá a intentar en menos de un minuto'); });
 }
 function dejarEn(k){
-  var d=S.docs[k], c=comDe(d), act=(S.dejar||{})[k]||'';
+  var d=S.docs[k], c=comDe(d), act=(S.dejar||{})[k]||'', fijo=dejarFijo(Object.assign(d,{k:k}));
   var otros=lista().filter(function(x){ return x.k!==k && comDe(x)===c && !(S.dejar||{})[x.k]; }).sort(function(a,b){ return a.cliente.localeCompare(b.cliente); });
   velo('<h3>Se deja en otro cliente</h3><div class="nota">'+esc(d.cliente)+' · '+esc(d.num)+'. Solo para este día: el pedido va en la parada del cliente que elijas y la ruta tiene una entrega menos. Se firma aparte como siempre.</div>'+
-    '<label>¿En qué cliente se deja?</label><select id="dejaSel"><option value="">— En su propia dirección —</option>'+otros.map(function(x){ return '<option value="'+esc(x.k)+'"'+(x.k===act?' selected':'')+'>'+esc(x.cliente)+' · '+esc(x.num)+'</option>'; }).join('')+'</select>'+
+    '<label>¿En qué cliente se deja?</label><select id="dejaSel">'+(fijo?'<option value="">— Lo de siempre: '+esc(S.docs[fijo].cliente)+' —</option><option value="-"'+(act==='-'?' selected':'')+'>— Hoy en su propia dirección —</option>':'<option value="">— En su propia dirección —</option>')+otros.map(function(x){ return '<option value="'+esc(x.k)+'"'+(x.k===act?' selected':'')+'>'+esc(x.cliente)+' · '+esc(x.num)+'</option>'; }).join('')+'</select>'+
     '<div class="fila-btn"><button class="btn primario" onclick="guardarDejarEn(\''+k+'\')">Guardar</button><button class="btn" onclick="abrir(\''+k+'\')">Volver</button></div>');
 }
-function guardarDejarEn(k){ var v=document.getElementById('dejaSel').value||null;
-  db.ref('buscaflor/reparto/'+S.fecha+'/dejarEn/'+k).set(v).then(function(){ toast(v?'Se deja en '+S.docs[v].cliente:'Vuelve a su dirección'); abrir(k); }, function(e){ toast('Error: '+e.message); }); }
+function guardarDejarEn(k){ var v=document.getElementById('dejaSel').value||null; var vt=v==='-'?null:v;
+  db.ref('buscaflor/reparto/'+S.fecha+'/dejarEn/'+k).set(v).then(function(){ toast(vt?'Se deja en '+S.docs[vt].cliente:v==='-'?'Hoy va a su dirección':'Como siempre'); abrir(k); }, function(e){ toast('Error: '+e.message); }); }
 function editarDir(k){
   var d=S.docs[k], en=entrega(d);
   velo('<h3>Dirección de entrega</h3><div class="nota">'+esc(d.cliente)+(d.cliCod?' · cliente '+esc(d.cliCod):'')+'. Se usará siempre para este cliente.</div>'+
