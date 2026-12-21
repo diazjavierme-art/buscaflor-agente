@@ -216,6 +216,10 @@ function entrega(d){
 // Los pedidos que llevan una línea de TIPSA o de AUTOBÚS no los entrega ningún repartidor: van a su grupo en la oficina
 function envioDe(d){ var t=(d.lineas||[]).map(function(l){ return String(l.d||l.c||''); }).join(' ').toUpperCase(); return /TIPSA/.test(t) ? 'T' : /AUTOB[UÚ]S/.test(t) ? 'B' : ''; }
 function comDe(d){ return S.asig[d.k] != null ? String(S.asig[d.k]) : (envioDe(d) || String(d.comercial||'')); }
+// «Se deja en» (Javier, 21-12-2026): un pedido que ese día se deja en la tienda de otro cliente de la misma ruta.
+// Va en la misma parada que el otro cliente (una entrega menos) y se firma aparte. reparto/<fecha>/dejarEn/<doc> = <doc del otro cliente>
+function anfitrion(d){ var h=(S.dejar||{})[d.k]; return (h && h!==d.k && S.docs[h] && !(S.dejar||{})[h]) ? Object.assign(S.docs[h],{k:h}) : null; }
+function baseParada(d){ return anfitrion(d)||d; }
 function esOficina(){ return S.miCom == null && !S.bloqueado; }
 // Cuenta compartida de los repartidores: Firebase solo le deja el reparto (18-12-2026)
 function soloReparto(){ return !(S.perm && S.perm.javier); }
@@ -240,7 +244,7 @@ function ordenar(arr, com){
 // ---------- ruta automática y horas de llegada ----------
 var ALM={lat:37.3755131, lng:-5.8983456};
 function claveCoord(d){ return String(d.cliCod||'') || String(dirMaps(d).t||d.cliente||'').replace(/[.#$\/\[\]]/g,'-').slice(0,80); }
-function coordDe(d){ var c=S.coords[claveCoord(d)]; return c && c.lat!=null ? c : null; }
+function coordDe(d){ d=baseParada(d); var c=S.coords[claveCoord(d)]; return c && c.lat!=null ? c : null; }
 function km(a,b){ var R=6371, r=Math.PI/180, dl=(b.lat-a.lat)*r, dn=(b.lng-a.lng)*r;
   var x=Math.sin(dl/2)*Math.sin(dl/2)+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)*Math.sin(dn/2); return 2*R*Math.asin(Math.sqrt(x)); }
 // Minutos de coche aproximados: distancia en línea recta × 1,3; 25 km/h en ciudad (tramos cortos), 65 km/h en carretera
@@ -293,7 +297,7 @@ function escuchar(){
   refs.forEach(function(r){ r.off(); }); refs=[];
   document.getElementById('fDia').textContent = fechaLarga(S.fecha);
   var base='buscaflor/reparto/'+S.fecha+'/';
-  [['docs','docs'],['entregas','ent'],['asignar','asig'],['orden','orden'],['salida','salida'],['salidas','salidas'],['enviosSalida','envS'],['leido','leido']].forEach(function(x){
+  [['docs','docs'],['entregas','ent'],['asignar','asig'],['orden','orden'],['salida','salida'],['salidas','salidas'],['dejarEn','dejar'],['enviosSalida','envS'],['leido','leido']].forEach(function(x){
     var r=db.ref(base+x[0]); refs.push(r);
     r.on('value',function(s){ S[x[1]] = s.val() || (x[1]==='leido'?'':{}); if(x[0]==='docs') asegurarCoords(); pintar(); }, function(e){ pintarError(e); });
   });
@@ -328,7 +332,7 @@ function tarjeta(d){
   var estado = !e ? '' : e.estado==='incidencia' ? '<span class="tag mal">No entregado · '+esc(e.motivo||'')+'</span>'
     : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span><span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+estadoAmbarx(e);
   return '<div class="'+cls+'"><div class="top" onclick="abrir(\''+d.k+'\')"><div><div class="cli">'+esc(d.cliente)+'</div>'+
-    '<div class="dir">'+esc(dir||'(sin dirección en AmbarX)')+'</div>'+
+    '<div class="dir">'+(anfitrion(d)?'<b>Se deja en '+esc(anfitrion(d).cliente)+'</b>':esc(dir||'(sin dirección en AmbarX)'))+'</div>'+
     '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+estado+'</div></div>'+
     '<div class="imp">'+eur(d.total)+'</div></div>'+
     (!esOficina() && !e ? '<div class="acc">'+(q?'<a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination='+q+'" target="_blank">'+ico('pin')+' Cómo llegar</a>':'')+
@@ -467,7 +471,7 @@ function tablaLineas(d){
 function abrir(k){
   var d=S.docs[k]; if(!d) return; var e=S.ent[k];
   var h='<h3>'+esc(d.cliente)+'</h3><div class="nota">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+' · '+esc(nombreRep(comDe(d)))+'</div>'+
-    (function(){ var en=entrega(d); return '<div class="nota"><b>Entrega:</b> '+esc([en.nombre,en.direccion,en.poblacion].filter(Boolean).join(' · ')||'sin dirección')+(en.tel?' · Tel. '+esc(en.tel):'')+(en.reparto?'':' <i>(dirección fiscal de AmbarX)</i>')+(d.otraDireccion?' <b style="color:var(--rojo)">(en AmbarX tiene otra dirección de entrega)</b>':'')+'</div>'; })()+
+    (anfitrion(d)?'<div class="alerta ok">Hoy se deja en <b>'+esc(anfitrion(d).cliente)+'</b> (misma parada de la ruta).</div>':'')+(function(){ var en=entrega(d); return '<div class="nota"><b>Entrega:</b> '+esc([en.nombre,en.direccion,en.poblacion].filter(Boolean).join(' · ')||'sin dirección')+(en.tel?' · Tel. '+esc(en.tel):'')+(en.reparto?'':' <i>(dirección fiscal de AmbarX)</i>')+(d.otraDireccion?' <b style="color:var(--rojo)">(en AmbarX tiene otra dirección de entrega)</b>':'')+'</div>'; })()+
     tablaLineas(d);
   if (e) {
     h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc((e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+'</div>'+
@@ -480,7 +484,7 @@ function abrir(k){
     (e?'<button class="btn peligro" onclick="deshacer(\''+k+'\')">Deshacer entrega</button>':'')+
     (esOficina() && e && e.estado==='entregado' && e.firma?'<button class="btn" onclick="reenviarEmail(\''+k+'\')">Reenviar email</button>':'')+
     (esOficina() && !(e && e.estado==='entregado' && e.firma)?'<button class="btn" onclick="enviarDoc(\''+k+'\')">'+ico('doc')+' Enviar por email</button>':'')+
-    (esOficina()?'<button class="btn" onclick="reasignar(\''+k+'\')">Cambiar repartidor</button><button class="btn" onclick="editarDir(\''+k+'\')">Dirección de entrega</button>':'')+
+    (esOficina()?'<button class="btn" onclick="reasignar(\''+k+'\')">Cambiar repartidor</button><button class="btn" onclick="editarDir(\''+k+'\')">Dirección de entrega</button><button class="btn" onclick="dejarEn(\''+k+'\')">Se deja en otro cliente</button>':'')+
     '<button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
 }
@@ -517,6 +521,15 @@ function reintentarAmbarx(k){
   var a=Object.assign({}, (S.ent[k]||{}).ambarx||{}); if(a.firma==='error') delete a.firma; if(a.email==='error') delete a.email; if(a.cobro==='error') delete a.cobro; if(a.pdf==='error') delete a.pdf; if(a.email==='error') delete a.email; a.n={}; a.errores={}; a.intentos=0; a.error=null;
   db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k+'/ambarx').set(a).then(function(){ cerrarVelo(); toast('Se volverá a intentar en menos de un minuto'); });
 }
+function dejarEn(k){
+  var d=S.docs[k], c=comDe(d), act=(S.dejar||{})[k]||'';
+  var otros=lista().filter(function(x){ return x.k!==k && comDe(x)===c && !(S.dejar||{})[x.k]; }).sort(function(a,b){ return a.cliente.localeCompare(b.cliente); });
+  velo('<h3>Se deja en otro cliente</h3><div class="nota">'+esc(d.cliente)+' · '+esc(d.num)+'. Solo para este día: el pedido va en la parada del cliente que elijas y la ruta tiene una entrega menos. Se firma aparte como siempre.</div>'+
+    '<label>¿En qué cliente se deja?</label><select id="dejaSel"><option value="">— En su propia dirección —</option>'+otros.map(function(x){ return '<option value="'+esc(x.k)+'"'+(x.k===act?' selected':'')+'>'+esc(x.cliente)+' · '+esc(x.num)+'</option>'; }).join('')+'</select>'+
+    '<div class="fila-btn"><button class="btn primario" onclick="guardarDejarEn(\''+k+'\')">Guardar</button><button class="btn" onclick="abrir(\''+k+'\')">Volver</button></div>');
+}
+function guardarDejarEn(k){ var v=document.getElementById('dejaSel').value||null;
+  db.ref('buscaflor/reparto/'+S.fecha+'/dejarEn/'+k).set(v).then(function(){ toast(v?'Se deja en '+S.docs[v].cliente:'Vuelve a su dirección'); abrir(k); }, function(e){ toast('Error: '+e.message); }); }
 function editarDir(k){
   var d=S.docs[k], en=entrega(d);
   velo('<h3>Dirección de entrega</h3><div class="nota">'+esc(d.cliente)+(d.cliCod?' · cliente '+esc(d.cliCod):'')+'. Se usará siempre para este cliente.</div>'+
@@ -725,9 +738,9 @@ function dirMaps(d){
 }
 function paradasDe(c){
   var docs=ordenar(lista().filter(function(d){ return comDe(d)===c; }), c).filter(function(d){ var e=S.ent[d.k]; return !(e && e.estado==='entregado'); }), par=[], idx={};
-  docs.forEach(function(d){ var dm=dirMaps(d), q=dm.q, key=(d.cliCod||d.cliente)+'|'+q;
-    if(idx[key]!=null){ par[idx[key]].docs.push(d); return; }
-    var en=entrega(d); idx[key]=par.length; par.push({ cliente:d.cliente, nombre:en.nombre, q:q, t:dm.t, tel:en.tel||d.tel||'', docs:[d] }); });
+  docs.forEach(function(d){ var b=baseParada(d), dm=dirMaps(b), q=dm.q, key=(b.cliCod||b.cliente)+'|'+q;
+    if(idx[key]==null){ var en=entrega(b); idx[key]=par.length; par.push({ cliente:b.cliente, nombre:en.nombre, q:q, t:dm.t, tel:en.tel||b.tel||'', docs:[], deja:[] }); }
+    var p=par[idx[key]]; p.docs.push(d); if(b!==d && p.deja.indexOf(d.cliente)<0) p.deja.push(d.cliente); });
   return par;
 }
 function urlNav(q){ return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+encodeURIComponent(q); }
@@ -748,6 +761,7 @@ function mensajeRuta(c, par){
   par.forEach(function(p,i){
     m+='*'+(i+1)+'. '+String(p.cliente).toUpperCase()+'*'+(p.nombre?' ('+p.nombre+')':'')+(horaLlegada(p.docs[0])?' · ~'+horaLlegada(p.docs[0]):'')+'\n';
     m+=(p.t||'(sin dirección: llamar)')+(p.tel?' · 📞 '+p.tel:'')+'\n';
+    if(p.deja.length) m+='📦 Aquí se deja también lo de: '+p.deja.join(', ')+'\n';
     m+=p.docs.map(function(d){ return (d.tipo==='factura'?'Factura ':'Albarán ')+d.num+(sinImportes(c)?'':' · '+eur(d.total)); }).join(' / ')+'\n';
     if(p.q) m+='▶️ '+urlNav(p.q)+'\n';
     m+='\n';
@@ -765,7 +779,7 @@ function hojaRuta(c){
   if(!par.length) h+='<div class="vacio">No quedan entregas pendientes.</div>';
   else {
     h+='<div class="fila-btn">'+rutas.map(function(u,i){ return '<a class="btn primario" style="text-decoration:none;text-align:center" target="_blank" href="'+esc(u)+'">'+ico('pin')+' Ver ruta en Maps'+(rutas.length>1?' (tramo '+(i+1)+')':'')+'</a>'; }).join('')+'</div>';
-    h+='<ol style="padding-left:20px;margin:10px 0">'+par.map(function(p){ return '<li style="margin-bottom:6px">'+(horaLlegada(p.docs[0])?'<b>~'+horaLlegada(p.docs[0])+'</b> · ':'')+'<b>'+esc(p.cliente)+'</b>'+(coordDe(p.docs[0])?'':' <span class="tag mal">sin ubicar</span>')+'<br><span class="nota">'+esc(p.t||'(sin dirección)')+(p.tel?' · '+esc(p.tel):'')+'</span> <a target="_blank" href="'+esc(urlNav(p.q))+'">Maps</a></li>'; }).join('')+'</ol>';
+    h+='<ol style="padding-left:20px;margin:10px 0">'+par.map(function(p){ return '<li style="margin-bottom:6px">'+(horaLlegada(p.docs[0])?'<b>~'+horaLlegada(p.docs[0])+'</b> · ':'')+'<b>'+esc(p.cliente)+'</b>'+(p.deja.length?' <span class="tag">+ se deja lo de '+esc(p.deja.join(', '))+'</span>':'')+(coordDe(p.docs[0])?'':' <span class="tag mal">sin ubicar</span>')+'<br><span class="nota">'+esc(p.t||'(sin dirección)')+(p.tel?' · '+esc(p.tel):'')+'</span> <a target="_blank" href="'+esc(urlNav(p.q))+'">Maps</a></li>'; }).join('')+'</ol>';
     h+='<label>Mensaje para WhatsApp</label><textarea id="msgRuta" readonly style="width:100%;min-height:220px;font-size:12px;box-sizing:border-box">'+esc(msg)+'</textarea>';
     h+='<div class="fila-btn"><button class="btn" onclick="copiarRuta()">Copiar mensaje</button><a class="btn verde" style="text-decoration:none;text-align:center" target="_blank" href="https://wa.me/?text='+encodeURIComponent(msg)+'">Enviar por WhatsApp</a></div>';
   }
@@ -783,9 +797,9 @@ function copiarRuta(){ var t=document.getElementById('msgRuta'); if(!t) return;
 function sinImportes(c){ return true; }
 function hojaRutaPdfExterno(c){
   var docs=ordenar(lista().filter(function(d){ return comDe(d)===c; }), c), doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'landscape'}), par=[], idx={};
-  docs.forEach(function(d){ var en=entrega(d), key=(d.cliCod||d.cliente)+'|'+en.direccion+'|'+en.poblacion;
-    if(idx[key]!=null){ par[idx[key]].docs.push(d.num); return; }
-    idx[key]=par.length; par.push({ cliente:d.cliente, nombre:en.nombre, dir:en.direccion, pob:en.poblacion, tel:en.tel||'', docs:[d.num], c:coordDe(d) }); });
+  docs.forEach(function(d){ var b=baseParada(d), en=entrega(b), key=(b.cliCod||b.cliente)+'|'+en.direccion+'|'+en.poblacion;
+    if(idx[key]==null){ idx[key]=par.length; par.push({ cliente:b.cliente, nombre:en.nombre, dir:en.direccion, pob:en.poblacion, tel:en.tel||'', docs:[], deja:[], c:coordDe(b) }); }
+    var p=par[idx[key]]; p.docs.push(d.num); if(b!==d && p.deja.indexOf(d.cliente)<0) p.deja.push(d.cliente); });
   // Km aproximados (Javier, 15-12-2026): línea recta × 1,3 desde la nave, acumulados por parada, y total con la vuelta a la nave
   var pos=ALM, acum=0, sinUbicar=0; par.forEach(function(p){ if(!p.c){ p.km=''; sinUbicar++; return; } acum+=km(pos,p.c)*1.3; pos=p.c; p.km=String(Math.round(acum)); });
   var kmTotal=Math.round(acum+(pos===ALM?0:km(pos,ALM)*1.3));
@@ -794,7 +808,7 @@ function hojaRutaPdfExterno(c){
   doc.setFont('helvetica','normal'); doc.setFontSize(9);
   doc.text('Rosas de Buscaflor La Mejor S.L. · Salida desde la nave'+(pueblos.length?' · Ruta: '+pueblos.join(', '):'')+' · '+par.length+' entregas · unos '+kmTotal+' km con la vuelta'+(sinUbicar?' ('+sinUbicar+' sin ubicar, no cuentan)':''),10,20);
   doc.autoTable({ startY:25, head:[['Nº','Km','Cliente','Dirección','Teléfono','Documento','Cajas','Nota','Recibe / firma']],
-    body:par.map(function(p,i){ return [i+1, p.km, p.cliente+(p.nombre?'\n'+p.nombre:''), [p.dir,p.pob].filter(Boolean).join(' · ')||'(llamar para la dirección)', p.tel, p.docs.join(' · '), '', '', '']; })
+    body:par.map(function(p,i){ return [i+1, p.km, p.cliente+(p.nombre?'\n'+p.nombre:'')+(p.deja.length?'\nSe deja también lo de: '+p.deja.join(', '):''), [p.dir,p.pob].filter(Boolean).join(' · ')||'(llamar para la dirección)', p.tel, p.docs.join(' · '), '', '', '']; })
       .concat([[{content:'TOTAL',colSpan:6,styles:{fontStyle:'bold',halign:'right'}},'','','']]),
     margin:{left:10,right:10}, theme:'grid', styles:{fontSize:8.5,textColor:0,lineColor:120,lineWidth:0.1,minCellHeight:11,valign:'middle'}, headStyles:{fillColor:false,fontStyle:'bold'},
     columnStyles:{0:{cellWidth:9},1:{cellWidth:11,halign:'right'},2:{cellWidth:48},3:{cellWidth:58},4:{cellWidth:30},5:{cellWidth:30},6:{cellWidth:15},7:{cellWidth:30},8:{cellWidth:37}} });
