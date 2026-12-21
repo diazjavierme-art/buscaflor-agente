@@ -330,7 +330,7 @@ function tarjeta(d){
   var q=encodeURIComponent([en.direccion,en.poblacion].filter(Boolean).join(', '));
   var tel=(String(en.tel||'').replace(/\s/g,'').match(/(?:\+34)?[6789]\d{8}/)||[''])[0];
   var estado = !e ? '' : e.estado==='incidencia' ? '<span class="tag mal">No entregado · '+esc(e.motivo||'')+'</span>'
-    : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span><span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+estadoAmbarx(e);
+    : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span>'+(e.sinFirma?'<span class="tag">Marcado sin firma</span>':'<span class="tag">'+esc(textoCobro(e.cobro))+'</span>')+estadoAmbarx(e);
   return '<div class="'+cls+'"><div class="top" onclick="abrir(\''+d.k+'\')"><div><div class="cli">'+esc(d.cliente)+'</div>'+
     '<div class="dir">'+(anfitrion(d)?'<b>Se deja en '+esc(anfitrion(d).cliente)+'</b>':esc(dir||'(sin dirección en AmbarX)'))+'</div>'+
     '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+estado+'</div></div>'+
@@ -338,8 +338,17 @@ function tarjeta(d){
     (!esOficina() && !e ? '<div class="acc">'+(q?'<a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination='+q+'" target="_blank">'+ico('pin')+' Cómo llegar</a>':'')+
       (tel?'<a class="btn peq" href="tel:'+esc(tel)+'">'+ico('tel')+' Llamar</a>':'')+
       '<button class="btn peq" onclick="mover(\''+d.k+'\',-1)" aria-label="Subir">'+ico('arr')+'</button><button class="btn peq" onclick="mover(\''+d.k+'\',1)" aria-label="Bajar">'+ico('aba')+'</button>'+
-      '<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' :  (esOficina() && !e ? '<div class="acc"><button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : ''))+
+      btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' :  (esOficina() && !e ? '<div class="acc">'+btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : ''))+
     '</div>';
+}
+// Transportistas externos (Cecotrans): «Marcar entregado» sin firma ni cobro, solo para el control de Javier (21-12-2026)
+function btnMarcar(d){ var r=reps()[comDe(d)]; return r && r.externo ? '<button class="btn peq verde" onclick="marcarEntregado(\''+d.k+'\')">'+ico('ok')+' Marcar entregado</button>' : ''; }
+function marcarEntregado(k){
+  var d=S.docs[k]; if(!d || S.ent[k]) return;
+  if(!confirm('¿Marcar '+(d.tipo==='factura'?'la factura ':'el albarán ')+d.num+' ('+d.cliente+') como entregado, sin firma?')) return;
+  var e={ estado:'entregado', hora:ahora(), firma:null, sinFirma:true, tipo:d.tipo, recibe:'', nota:'Marcado como entregado sin firma',
+    cobro:{ forma:'pendiente', importe:0 }, por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 };
+  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k).set(e).then(function(){ toast('Marcado como entregado'); }, function(err){ toast('No se ha guardado: '+err.message); });
 }
 function estadoAmbarx(e){
   if(!e || e.estado!=='entregado') return '';
