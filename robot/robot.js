@@ -978,6 +978,7 @@ async function facturaVentaPedida(browser) {
   if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && (!pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
+  const base = pet.documento === 'albaran' ? 'ventas/albaranes' : 'ventas/facturas';   // documento:'albaran' hace un albarán en vez de una factura
   const ver = async nombre => {
     const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: (porLabel('Código')||{}).value||'',
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
@@ -991,12 +992,13 @@ async function facturaVentaPedida(browser) {
     page.on('dialog', d => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     await abrirAmbarx(page, 'factura de venta');
     // Lista de facturas de venta tal como la enseña AmbarX: sirve para comprobar si una factura se grabó, sin tocar nada
-    const verLista = async () => { await irAmbarx(page, 'ventas/facturas'); await espera(6000);
+    const verLista = async () => { await irAmbarx(page, base); await espera(6000);
       const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
       const filas = await enFV(page, "return hondo(document,'vaadin-grid').filter(g=>g.shadowRoot).flatMap(g=>[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';}).filter(x=>x).join(' | '))).slice(0,60);");
       await fb('PUT', 'buscaflor/exploraciones/facturaVenta/' + pet.id + '/' + String(++n).padStart(2, '0'), { nombre: 'lista', hora: ahoraLocal(), jpg, url: page.url(), filas }); };
     if (pet.soloLista) { await verLista(); await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return; }
-    await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
+    await irAmbarx(page, base + '/nuevo'); await espera(4000);
+    if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
       const iso = pet.fechaOperacion.split('/').reverse().join('-');
       await escribirFV(page, 'la fecha de operación', "fecha('Fecha operación')", pet.fechaOperacion, 'return v===' + JSON.stringify(iso) + ';');
@@ -1055,6 +1057,7 @@ async function facturaVentaPedida(browser) {
     if (pet.tipoFactura && !(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) mal.push('tipo de factura ' + await tipoVisto());
     if (!v.cliente.startsWith(pet.cliente + ' - ')) mal.push('cliente ' + v.cliente);
     if (pet.serie && v.serie !== pet.serie) mal.push('serie ' + v.serie);
+    if (pet.fecha && v.fecha !== pet.fecha.split('/').reverse().join('-')) mal.push('fecha ' + v.fecha);
     if (pet.fechaOperacion && v.fechaOperacion !== pet.fechaOperacion.split('/').reverse().join('-')) mal.push('fecha de operación ' + v.fechaOperacion);
     if (JSON.stringify(v.lineas.map(l => [l.codigo, numFV(l.uds), numFV(l.precio)])) !== JSON.stringify(pet.lineas.map(l => [String(l.codigo), Number(l.uds), Number(l.precio)]))) mal.push('las líneas no son las pedidas');
     if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total);
