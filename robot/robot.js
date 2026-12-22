@@ -935,80 +935,102 @@ async function revisarComprasMirar(browser) {
 }
 
 // ---------------- Factura de venta pedida desde Claude (22-12-2026, Javier: «la factura de César hazla desde el servidor») ----------------
-// buscaflor/peticiones/facturaVenta = { estado:'pedida', id, pasos:[...], guardar?: { total, cliente } }. Abre SIEMPRE ventas/facturas/nuevo
-// y sigue los pasos (clic · campo · foco · escribe · tecla · menu · espera · ver). Lo que ve queda en buscaflor/exploraciones/facturaVenta/<id>.
-// Ningún paso puede pulsar «guardar» (✓): solo se guarda al final si viene `guardar` y el Total y el cliente de la pantalla son los pedidos.
+// buscaflor/peticiones/facturaVenta = { estado:'pedida', id, cliente:'215', serie:'C', fechaOperacion:'dd/mm/aaaa',
+//   lineas:[{codigo, uds, precio (sin IVA, 3 decimales)}], total (con IVA, como lo calcula AmbarX), guardar: true|false }.
+// La plantilla Excel de AmbarX no admite ventas, así que rellena ventas/facturas/nuevo. Con guardar:false solo rellena y enseña el resultado.
+// Antes de guardar comprueba en pantalla cliente, serie, fecha de operación, todas las líneas y el Total; si algo no cuadra, no guarda.
 // Guardar no se reintenta nunca (evita duplicar): si algo falla después de pulsar, queda en estado 'revisar'.
-const TECLAS_FV = ['Tab', 'Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete', 'Home', 'End'];
-const ES_GUARDAR = "const esGuardar=e=>{const b=e&&(e.localName==='vaadin-button'?e:e.closest&&e.closest('vaadin-button')); return !!b&&(/btn-guardar/.test(b.className)||(b.querySelector('vaadin-icon')||{}).icon==='vaadin:check'||/guardar/i.test(b.textContent||''))};";
+// Lo que ve (con captura) queda en buscaflor/exploraciones/facturaVenta/<id>.
 let fvOcupado = false;
-async function verPantallaFV(page, conCaptura) {
-  const r = await page.evaluate(new Function(HONDO + `return {
-    url: location.pathname,
-    campos: hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-number-field,vaadin-integer-field,vaadin-big-decimal-field,vaadin-combo-box,vaadin-select,vaadin-checkbox,vaadin-date-picker').filter(vis).map((c,i)=>i+' '+c.localName.replace('vaadin-','')+' | '+(c.label||c.getAttribute('aria-label')||c.getAttribute('placeholder')||'')+' | '+(typeof c.value==='object'?'':String(c.value==null?'':c.value).slice(0,60))+' | '+String(c.className||'').slice(0,80)),
-    botones: hondo(document,'vaadin-button').filter(vis).map((b,i)=>i+' '+((b.textContent||'').trim()||((b.querySelector('vaadin-icon')||{}).icon||''))+' | '+String(b.className||'').slice(0,80)),
-    items: hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item,vaadin-select-item,vaadin-combo-box-item').filter(vis).map(i=>(i.textContent||'').trim()).slice(0,60),
-    celdas: hondo(document,'vaadin-grid-cell-content').filter(vis).map(c=>(c.innerText||'').trim()).slice(0,400).join(' ¦ '),
-    avisos: hondo(document,'vaadin-notification-card').map(n=>n.innerText).join(' | ').slice(0,500),
-    texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,3000) };`));
-  if (conCaptura) r.jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
-  return r;
+const numFV = t => Number(String(t == null ? '' : t).replace(/[^\d,-]/g, '').replace(',', '.'));
+const LIB_FV = HONDO + `
+  const txt=e=>(e.textContent||'').trim();
+  const campos=()=>hondo(document,'vaadin-text-field').filter(vis);
+  const porLabel=l=>campos().find(f=>(f.label||'')===l);
+  const fecha=l=>hondo(document,'vaadin-date-picker').find(f=>vis(f)&&f.label===l);
+  const campoCliente=()=>{const lista=campos().filter(f=>!f.label); const izq=lista.map(f=>f.getBoundingClientRect()); let m=null,mx=-1; lista.forEach((f,i)=>{ if(izq[i].left>mx&&izq[i].width>300&&!editor()){mx=izq[i].left;m=f;} }); return m;};
+  const editor=()=>!!porLabel('Uds');
+  const campoArticulo=()=>{const c=campos(),i=c.findIndex(f=>f.label==='Descripción'); return i>0?c[i-1]:null;};
+  const boton=t=>hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&!/btn-guardar/.test(b.className)&&txt(b)===t);
+  const lineas=()=>{const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot&&[...g.querySelectorAll('vaadin-button')].some(b=>/geditor-menu-fila/.test(b.className))); if(!g) return [];
+    return [...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';})).filter(c=>c[1]).map(c=>({codigo:c[1],desc:c[2],uds:c[3],precio:c[4],total:c[8]}));};
+`;
+const enFV = (page, cuerpo, ...a) => page.evaluate(new Function(...a.map((_, i) => 'a' + i), LIB_FV + cuerpo), ...a);
+async function hastaFV(page, que, ms, cuerpo, ...a) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await enFV(page, cuerpo, ...a).catch(() => false)) return; await espera(400); }
+  throw new Error('no se cumple: ' + que);
 }
-async function pasoFV(page, p) {
-  if (p.a === 'espera') return espera(Math.min(Number(p.ms) || 1000, 15000));
-  if (p.a === 'tecla') { if (!TECLAS_FV.includes(p.k)) throw new Error('tecla no permitida: ' + p.k); for (let i = 0; i < Math.min(p.n || 1, 30); i++) { await page.keyboard.press(p.k); await espera(250); } return; }
-  if (p.a === 'escribe') { await page.keyboard.type(String(p.v), { delay: 30 }); return espera(400); }
-  if (p.a === 'clic' || p.a === 'menu') {
-    const css = p.a === 'menu' ? 'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item,vaadin-select-item,vaadin-combo-box-item' : (p.css || 'vaadin-button');
-    const h = await page.evaluateHandle(new Function('css', 't', 'n', HONDO + ES_GUARDAR + "const l=hondo(document,css).filter(e=>vis(e)&&(!t||new RegExp(t,'i').test((e.textContent||'').trim()))); const e=l[n||0]; if(!e) return null; if(esGuardar(e)) return 'guardar'; return e;"), css, p.t || '', p.i || 0);
-    const el = h.asElement();
-    if (!el) throw new Error((await h.jsonValue()) === 'guardar' ? 'un paso no puede pulsar guardar' : 'no encuentro ' + css + ' «' + (p.t || '') + '» nº ' + (p.i || 0));
-    if (p.doble) await el.click({ clickCount: 2 }); else await el.click();
-    return espera(1200);
+// Escribe con teclado real en el campo que devuelve la expresión `campo` y comprueba cómo queda; hasta 3 intentos
+async function escribirFV(page, que, campo, valor, comprobar) {
+  for (let i = 0; i < 3; i++) {
+    if (!await enFV(page, 'const f=' + campo + '; if(!f) return false; f.scrollIntoView({block:"center"}); const n=f.inputElement||f.focusElement; n.focus(); if(n.select) n.select(); return true;')) throw new Error('no encuentro el campo ' + que);
+    await espera(500);
+    await page.keyboard.type(String(valor), { delay: 60 }); await page.keyboard.press('Tab');
+    try { await hastaFV(page, que, 5000, 'const f=' + campo + '; const v=f?String(f.value==null?"":f.value):""; ' + comprobar, valor); return; } catch (e) { /* otro intento */ }
   }
-  if (p.a === 'campo' || p.a === 'foco') {
-    const ok = await page.evaluate(new Function('l', 'n', HONDO + "const f=hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-number-field,vaadin-integer-field,vaadin-big-decimal-field,vaadin-combo-box,vaadin-date-picker').filter(x=>vis(x)&&(!l||new RegExp(l,'i').test(x.label||x.getAttribute('aria-label')||x.getAttribute('placeholder')||'')))[n||0]; if(!f) return false; const i=f.inputElement||f.focusElement; i.focus(); if(i.select) i.select(); return true;"), p.l || '', p.i || 0);
-    if (!ok) throw new Error('no encuentro el campo «' + (p.l || '') + '» nº ' + (p.i || 0));
-    if (p.a === 'foco') return;
-    await page.keyboard.press('Delete'); await page.keyboard.type(String(p.v), { delay: 30 }); if (!p.sinTab) await page.keyboard.press('Tab');
-    return espera(1200);
-  }
-  throw new Error('paso desconocido: ' + p.a);
+  throw new Error('no consigo poner ' + que + ' = ' + valor);
 }
 async function facturaVentaPedida(browser) {
   const ruta = 'buscaflor/peticiones/facturaVenta';
   if (fvOcupado) return;
   const pet = await fb('GET', ruta).catch(() => null);
-  if (!pet || pet.estado !== 'pedida' || !pet.id || !/^[\w-]+$/.test(pet.id)) return;
+  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || !pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length) return;
   fvOcupado = true;
-  const dest = 'buscaflor/exploraciones/facturaVenta/' + pet.id;
   let page = null, n = 0, pulsado = false;
-  const ver = async nombre => { const v = await verPantallaFV(page, true); await fb('PUT', dest + '/' + String(++n).padStart(2, '0'), Object.assign({ nombre, hora: ahoraLocal() }, v)); return v; };
+  const ver = async nombre => {
+    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: hondo(document,'vaadin-select').filter(s=>s.label==='Serie').map(s=>txt(s)).join(' '), codigo: (porLabel('Código')||{}).value||'',
+      fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
+      avisos: hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,500), texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,2500) };`);
+    const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
+    await fb('PUT', 'buscaflor/exploraciones/facturaVenta/' + pet.id + '/' + String(++n).padStart(2, '0'), Object.assign({ nombre, hora: ahoraLocal(), jpg }, v)); return v;
+  };
   try {
     await fb('PATCH', ruta, { estado: 'enCurso', empezado: ahoraLocal(), error: null });
     page = await browser.newPage();
     await abrirAmbarx(page, 'factura de venta');
     await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
-    for (const [i, p] of (Array.isArray(pet.pasos) ? pet.pasos : []).entries()) {
-      if (p.a === 'ver') { await ver(p.nombre || ('paso ' + i)); continue; }
-      try { await pasoFV(page, p); } catch (e) { throw new Error('paso ' + i + ': ' + e.message); }
+    // Serie: se elige por su texto en el desplegable
+    if (pet.serie) {
+      const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
+        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value||false); const v=it&&it.value; s.opened=false;
+        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
+      if (puesta) throw new Error('serie: ' + puesta);
+      await espera(3000);
     }
-    const fin = await ver('final');
-    if (pet.guardar) {
-      const total = await page.evaluate(new Function(HONDO + "const f=hondo(document,'vaadin-text-field').filter(x=>vis(x)&&/^Total$/i.test(x.label||'')).pop(); return f?f.value:null;"));
-      const num = Number(String(total || '').replace(/[^\d,-]/g, '').replace(',', '.'));
-      const cli = String(pet.guardar.cliente || '');
-      if (!pet.guardar.total || Math.abs(num - Number(pet.guardar.total)) > 0.001) throw new Error('no guardo: el Total es ' + total + ' y se esperaba ' + pet.guardar.total);
-      if (!cli || !fin.campos.some(c => c.split(' | ')[2].trim().startsWith(cli + ' - '))) throw new Error('no guardo: no veo el cliente ' + cli);
-      await fb('PATCH', ruta, { estado: 'guardando' });
-      pulsado = true;
-      const ok = await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&(b.querySelector('vaadin-icon')||{}).icon==='vaadin:check'); if(!b) return false; b.click(); return true;"));
-      if (!ok) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
-      await espera(5000);
-      const g = await ver('tras guardar');
-      await fb('PATCH', ruta, { estado: 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
-      log('Factura de venta: guardada (' + g.url + ') ' + g.avisos);
-    } else { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); log('Factura de venta: mirado, sin guardar'); }
+    if (pet.fechaOperacion) {
+      const iso = pet.fechaOperacion.split('/').reverse().join('-');
+      await escribirFV(page, 'la fecha de operación', "fecha('Fecha operación')", pet.fechaOperacion, 'return v===' + JSON.stringify(iso) + ';');
+    }
+    await escribirFV(page, 'el cliente', 'campoCliente()', pet.cliente, "return v.startsWith(a0+' - ');");
+    await espera(1500);
+    for (const l of pet.lineas) {
+      const antes = await enFV(page, 'return lineas().length;');
+      for (let i = 0; i < 4 && !await enFV(page, 'return editor();'); i++) { await enFV(page, "const b=boton('Añadir'); if(b) b.click();"); await espera(2000); }
+      await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
+      await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
+      await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
+      await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
+      await hastaFV(page, 'la línea ' + l.codigo + ' aparece en la factura', 10000, 'return lineas().length>a0;', antes);
+      await espera(700);
+    }
+    if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await espera(1500); }
+    const v = await ver('rellena');
+    const mal = [];
+    if (!v.cliente.startsWith(pet.cliente + ' - ')) mal.push('cliente ' + v.cliente);
+    if (pet.serie && v.serie !== pet.serie) mal.push('serie ' + v.serie);
+    if (pet.fechaOperacion && v.fechaOperacion !== pet.fechaOperacion.split('/').reverse().join('-')) mal.push('fecha de operación ' + v.fechaOperacion);
+    if (JSON.stringify(v.lineas.map(l => [l.codigo, numFV(l.uds), numFV(l.precio)])) !== JSON.stringify(pet.lineas.map(l => [String(l.codigo), Number(l.uds), Number(l.precio)]))) mal.push('las líneas no son las pedidas');
+    if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total);
+    if (pet.guardar !== true) { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal(), diferencias: mal.join(' · ') || null }); log('Factura de venta: rellenada sin guardar ' + (mal.join(' · ') || 'y todo cuadra')); return; }
+    if (mal.length) throw new Error('no guardo: ' + mal.join(' · '));
+    await fb('PATCH', ruta, { estado: 'guardando' });
+    pulsado = true;
+    const ok = await enFV(page, "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&/btn-guardar__btn-activo/.test(b.className)); if(!b) return false; b.click(); return true;");
+    if (!ok) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
+    await espera(6000);
+    const g = await ver('tras guardar');
+    await fb('PATCH', ruta, { estado: /\/nuevo$/.test(g.url) ? 'revisar' : 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
+    log('Factura de venta: tras guardar ' + g.url + ' ' + g.avisos);
   } catch (e) {
     log('Factura de venta: ' + e.message);
     if (page) await ver('error').catch(() => {});
