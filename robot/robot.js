@@ -994,22 +994,45 @@ async function facturaVentaPedida(browser) {
       const iso = pet.fechaOperacion.split('/').reverse().join('-');
       await escribirFV(page, 'la fecha de operación', "fecha('Fecha operación')", pet.fechaOperacion, 'return v===' + JSON.stringify(iso) + ';');
     }
-    await escribirFV(page, 'el cliente', 'campoCliente()', pet.cliente, "return v.startsWith(a0+' - ');");
-    await espera(1500);
+    const ponerCliente = async cod => { await escribirFV(page, 'el cliente', 'campoCliente()', cod, "return v.startsWith(a0+' - ');"); await espera(1500); };
     // Serie: se elige por su texto en el desplegable, DESPUÉS del cliente (al poner el cliente AmbarX vuelve a su serie por defecto;
     // en la A, un cliente sin NIF como VENTA CONTADO MADRID CESAR no deja añadir líneas; en la C es factura simplificada)
-    if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
+    const ponerSerie = async () => { if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
       const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
         s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
         await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
       if (puesta) throw new Error('serie: ' + puesta);
       await hastaFV(page, 'la serie ' + pet.serie, 8000, 'return serieVista()===a0;', pet.serie);
       await espera(2000);
-    }
+    } };
+    // tipoFactura: 'F2' = simplificada, para clientes sin NIF (al poner el cliente queda en F1)
+    const tipoVisto = () => enFV(page, "const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'),b=s&&s.querySelector('vaadin-select-value-button'); return b?txt(b):'';");
+    const ponerTipo = async () => { if (!pet.tipoFactura || (await tipoVisto()).startsWith(pet.tipoFactura + ' ')) return;
+      const puesto = await page.evaluate(new Function('tipo', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'); if(!s) return 'sin desplegable';
+        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i).startsWith(tipo+' ')&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
+        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está el tipo '+tipo; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.tipoFactura);
+      if (puesto) throw new Error('tipo de factura: ' + puesto);
+      await espera(2000);
+      if (!(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) throw new Error('no consigo poner el tipo de factura ' + pet.tipoFactura); };
+    // clienteLineas: cliente con el que se abren las líneas cuando con el definitivo AmbarX no las deja abrir; el definitivo se pone al final
+    await ponerCliente(pet.clienteLineas || pet.cliente);
+    await ponerSerie();
     for (const l of pet.lineas) {
       const antes = await enFV(page, 'return lineas().length;');
-      for (let i = 0; i < 4 && !await enFV(page, 'return editor();'); i++) { await enFV(page, "const b=boton('Añadir'); if(b) b.click();"); await espera(2000); }
-      if (!await enFV(page, 'return editor();')) throw new Error('AmbarX no abre la línea nueva. Avisos: ' + await enFV(page, "return hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,300);"));
+      // «Añadir» se pulsa UNA vez y se espera: se queda gris mientras AmbarX prepara la línea. Si no se abre, menú de la fila vacía › Editar
+      const abierto = async ms => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await enFV(page, 'return editor();')) return true; await espera(400); } return false; };
+      if (!await abierto(500)) {
+        const estadoFV = () => enFV(page, "const b=hondo(document,'vaadin-button').filter(x=>vis(x)&&txt(x)==='Añadir').map(x=>x.disabled?'gris':'activo').join(','); const c=(window.Vaadin&&window.Vaadin.connectionState)||{}; return 'Añadir '+b+', conexión '+c.state+', '+hondo(document,'vaadin-dialog-overlay,vaadin-confirm-dialog-overlay,vaadin-notification-card').map(x=>(x.innerText||'').trim()).join(' | ').slice(0,300);");
+        const pasosFV = ['antes: ' + await estadoFV()];
+        for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
+        await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
+        if (!await abierto(30000)) {
+          pasosFV.push('a los 30 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
+          await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
+          pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>vis(i)&&txt(i)); const e=o.find(i=>/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
+          if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
+        }
+      }
       await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
       await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
       await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
@@ -1018,8 +1041,11 @@ async function facturaVentaPedida(browser) {
       await espera(700);
     }
     if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await espera(1500); }
+    if (pet.clienteLineas && String(pet.clienteLineas) !== String(pet.cliente)) { await ver('líneas puestas'); await ponerCliente(pet.cliente); await espera(2500); await ponerSerie(); }
+    await ponerTipo();
     const v = await ver('rellena');
     const mal = [];
+    if (pet.tipoFactura && !(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) mal.push('tipo de factura ' + await tipoVisto());
     if (!v.cliente.startsWith(pet.cliente + ' - ')) mal.push('cliente ' + v.cliente);
     if (pet.serie && v.serie !== pet.serie) mal.push('serie ' + v.serie);
     if (pet.fechaOperacion && v.fechaOperacion !== pet.fechaOperacion.split('/').reverse().join('-')) mal.push('fecha de operación ' + v.fechaOperacion);
