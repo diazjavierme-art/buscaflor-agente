@@ -132,12 +132,13 @@ h2{font-size:var(--text-3xl);max-width:none}
 .tiles .tile:first-child .k,.tiles .tile:first-child .d{color:var(--color-lead-soft)}
 .tiles .tile:first-child .up,.tiles .tile:first-child .down{color:var(--color-lead-ink)}
 .tiles .tile:first-child .chip{background:var(--color-cotton);color:var(--color-ink)}
-/* 22-12-2026 (Javier): tarjeta azul partida en dos cifras iguales (pedidos abiertos | etiquetas sin albarán) */
-.tiles .tile.duo{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-lg);align-items:start}
-.tiles .tile.duo>div+div{border-left:1px solid rgba(255,255,255,.22);padding-left:var(--space-lg)}
-.tiles .tile.duo .k{min-height:2.6em}
-.tiles .tile.duo .v{font-size:clamp(1.9rem,5vw,2.6rem)}
-@media print{.tiles .tile.duo>div+div{border-left-color:var(--color-rule)}}
+/* 22-12-2026 (Javier): tarjeta azul partida en dos cifras iguales y a la misma altura (pedidos abiertos | etiquetas sin albarán) */
+.tiles .tile.duo{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto;grid-auto-flow:column;column-gap:0;align-items:end}
+.tiles .tile.duo>.r{padding-left:var(--space-lg)}
+.tiles .tile.duo::after{content:'';position:absolute;left:50%;top:var(--space-md);bottom:var(--space-lg);border-left:1px solid rgba(255,255,255,.22)}
+.tiles .tile.duo>:not(.r){padding-right:var(--space-lg)}
+.tiles .tile.duo .v{font-size:clamp(1.9rem,5vw,2.6rem);align-self:start}
+@media print{.tiles .tile.duo::after{border-left-color:var(--color-rule)}}
 .chip{white-space:nowrap;display:inline-flex;align-items:center;gap:var(--space-2xs);font-size:var(--text-xs);font-weight:500;padding:var(--space-3xs) var(--space-xs);border-radius:var(--radius-pill)}
 .chip.ok{background:var(--color-ok-soft);color:var(--color-up)} .chip.warn{background:var(--color-warn-soft);color:var(--color-warn)} .chip.bad{background:var(--color-bad-soft);color:var(--color-down)}
 .btnF{font:500 var(--text-sm)/1 var(--font-body);min-height:36px;padding:0 var(--space-md);border:0;border-radius:var(--radius-ctl);background:var(--color-board);color:var(--color-board-type);cursor:pointer;box-shadow:var(--cast-stock);transition:transform var(--dur-micro) var(--ease-out),box-shadow var(--dur-micro) var(--ease-out)}
@@ -731,8 +732,14 @@ function pintar(){
   var semUlt = vs.length? vs[0].semana : null, vSem=vs.filter(function(v){return v.semana===semUlt;});
   var fobSem=vSem.reduce(function(s,v){ return s+arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0); },0), cajasSem=vSem.reduce(function(s,v){return s+(+v.cajas||0);},0);
   document.getElementById('tOper').innerHTML =
-    (function(){ var ids=etiqSinCerrar(), n=ids.length, nA=ids.filter(etiqAtrasada).length; return '<div class="tile duo"><div><div class="k">Pedidos abiertos</div><div class="v">'+num(abiertos.length)+'</div></div><div><div class="k">Etiquetas sin albarán ni factura</div><div class="v">'+num(n)+'</div>'+(nA?'<div style="margin-top:6px">'+chip('bad','revisar etiquetas')+'</div>':(n?'<div style="margin-top:6px">'+chip('warn',num(n)+' abiertas hoy')+'</div>':''))+'</div></div>'; })() +   // 22-12-2026 (Javier): pedidos abiertos y etiquetas sin albarán, las dos cifras al mismo tamaño
-    tile('Cajas etiquetadas hoy', num(cajasHoy), 'Últimos 7 días: '+num(cajas7)) +
+    (function(){ var ids=etiqSinCerrar(), n=ids.length, nA=ids.filter(etiqAtrasada).length, ch=nA?chip('bad','revisar etiquetas'):(n?chip('warn',num(n)+' abiertas hoy'):'');
+      // 22-12-2026 (Javier): las dos cifras al mismo tamaño y a la misma altura (rejilla de 2 columnas × 3 filas: título, cifra, aviso)
+      return '<div class="tile duo"><div class="k">Pedidos abiertos</div><div class="v">'+num(abiertos.length)+'</div><div></div><div class="k r">Etiquetas sin albarán ni factura</div><div class="v r">'+num(n)+'</div><div class="r">'+(ch?'<div style="margin-top:6px">'+ch+'</div>':'')+'</div></div>'; })() +
+    // 22-12-2026: si AmbarX ya tiene documentos de hoy y el registro de etiquetas no ha mandado ninguna hoja, el PC de etiquetas no está enviando
+    (function(){ var docsHoy=Object.keys(((D.reparto||{})[hoy]||{}).docs||{}).length, hojasHoy=Object.keys(D.etiq||{}).filter(function(k){ return String((D.etiq[k]||{}).abierto||'').slice(0,10)===hoy; }).length;
+      var ult=Object.keys(D.etiq||{}).map(function(k){ var d=D.etiq[k]||{}; return String(d.actualizado||d.abierto||''); }).sort().pop()||'';
+      var caido=D.etiq&&docsHoy>=3&&!hojasHoy;
+      return tile('Cajas etiquetadas hoy', num(cajasHoy), caido?('AmbarX ya tiene '+num(docsHoy)+' documentos hoy y no ha llegado ninguna etiqueta. Última: '+esc(ult.slice(8,10)+'-'+ult.slice(5,7)+' '+ult.slice(11,16))+'. Mira el aviso «Registro cajas» abajo a la izquierda en el PC de etiquetas.'):('Últimos 7 días: '+num(cajas7)), caido?chip('bad','no llegan etiquetas'):''); })() +
     (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
