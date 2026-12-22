@@ -1005,6 +1005,15 @@ async function facturaVentaPedida(browser) {
       await hastaFV(page, 'la serie ' + pet.serie, 8000, 'return serieVista()===a0;', pet.serie);
       await espera(2000);
     } };
+    // tipoFactura: 'F2' = simplificada, para clientes sin NIF (al poner el cliente queda en F1)
+    const tipoVisto = () => enFV(page, "const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'),b=s&&s.querySelector('vaadin-select-value-button'); return b?txt(b):'';");
+    const ponerTipo = async () => { if (!pet.tipoFactura || (await tipoVisto()).startsWith(pet.tipoFactura + ' ')) return;
+      const puesto = await page.evaluate(new Function('tipo', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'); if(!s) return 'sin desplegable';
+        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i).startsWith(tipo+' ')&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
+        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está el tipo '+tipo; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.tipoFactura);
+      if (puesto) throw new Error('tipo de factura: ' + puesto);
+      await espera(2000);
+      if (!(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) throw new Error('no consigo poner el tipo de factura ' + pet.tipoFactura); };
     // clienteLineas: cliente con el que se abren las líneas cuando con el definitivo AmbarX no las deja abrir; el definitivo se pone al final
     await ponerCliente(pet.clienteLineas || pet.cliente);
     await ponerSerie();
@@ -1033,8 +1042,10 @@ async function facturaVentaPedida(browser) {
     }
     if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await espera(1500); }
     if (pet.clienteLineas && String(pet.clienteLineas) !== String(pet.cliente)) { await ver('líneas puestas'); await ponerCliente(pet.cliente); await espera(2500); await ponerSerie(); }
+    await ponerTipo();
     const v = await ver('rellena');
     const mal = [];
+    if (pet.tipoFactura && !(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) mal.push('tipo de factura ' + await tipoVisto());
     if (!v.cliente.startsWith(pet.cliente + ' - ')) mal.push('cliente ' + v.cliente);
     if (pet.serie && v.serie !== pet.serie) mal.push('serie ' + v.serie);
     if (pet.fechaOperacion && v.fechaOperacion !== pet.fechaOperacion.split('/').reverse().join('-')) mal.push('fecha de operación ' + v.fechaOperacion);
