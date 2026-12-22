@@ -1008,8 +1008,20 @@ async function facturaVentaPedida(browser) {
     }
     for (const l of pet.lineas) {
       const antes = await enFV(page, 'return lineas().length;');
-      for (let i = 0; i < 4 && !await enFV(page, 'return editor();'); i++) { await enFV(page, "const b=boton('Añadir'); if(b) b.click();"); await espera(2000); }
-      if (!await enFV(page, 'return editor();')) throw new Error('AmbarX no abre la línea nueva. Avisos: ' + await enFV(page, "return hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,300);"));
+      // «Añadir» se pulsa UNA vez y se espera: se queda gris mientras AmbarX prepara la línea. Si no se abre, menú de la fila vacía › Editar
+      const abierto = async ms => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await enFV(page, 'return editor();')) return true; await espera(400); } return false; };
+      if (!await abierto(500)) {
+        const estadoFV = () => enFV(page, "const b=hondo(document,'vaadin-button').filter(x=>vis(x)&&txt(x)==='Añadir').map(x=>x.disabled?'gris':'activo').join(','); const c=(window.Vaadin&&window.Vaadin.connectionState)||{}; return 'Añadir '+b+', conexión '+c.state+', '+hondo(document,'vaadin-dialog-overlay,vaadin-confirm-dialog-overlay,vaadin-notification-card').map(x=>(x.innerText||'').trim()).join(' | ').slice(0,300);");
+        const pasosFV = ['antes: ' + await estadoFV()];
+        for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
+        await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
+        if (!await abierto(30000)) {
+          pasosFV.push('a los 30 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
+          await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
+          pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>i.offsetParent!==null&&txt(i)); const e=o.find(i=>txt(i)==='Editar'); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
+          if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
+        }
+      }
       await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
       await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
       await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
