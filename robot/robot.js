@@ -980,7 +980,7 @@ async function facturaVentaPedida(browser) {
   let page = null, n = 0, pulsado = false;
   const base = pet.documento === 'albaran' ? 'ventas/albaranes' : 'ventas/facturas';   // documento:'albaran' hace un albarán en vez de una factura
   const ver = async nombre => {
-    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: (porLabel('Código')||{}).value||'',
+    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{4,6}$/.test(String(f.value))).map(f=>f.value).join(','),
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
       avisos: hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,500), texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,2500) };`);
     const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
@@ -1020,21 +1020,24 @@ async function facturaVentaPedida(browser) {
     const ponerCliente = async cod => { await escribirFV(page, 'el cliente', 'campoCliente()', cod, "return v.startsWith(a0+' - ');"); await espera(1500); };
     // Serie: se elige por su texto en el desplegable, DESPUÉS del cliente (al poner el cliente AmbarX vuelve a su serie por defecto;
     // en la A, un cliente sin NIF como VENTA CONTADO MADRID CESAR no deja añadir líneas; en la C es factura simplificada)
+    // Los desplegables se eligen con el ratón de verdad: puestos por código se ven bien, pero AmbarX por dentro sigue con el valor anterior
+    const codigoVisto = () => enFV(page, "return hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{1,6}$/.test(String(f.value))&&f.getBoundingClientRect().left<300&&f.getBoundingClientRect().top<250).map(f=>f.value).join(',');");
+    const elegirConRaton = async (etiqueta, patron) => {
+      const punto = async (cuerpo, ...x) => { const q = await enFV(page, cuerpo + " if(!e) return null; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};", ...x); if (!q) throw new Error('no encuentro «' + etiqueta + '» para elegir ' + patron); await page.mouse.click(q.x, q.y); };
+      await punto("const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0);", etiqueta); await espera(1500);
+      await punto("const e=hondo(document,'vaadin-select-item').find(i=>vis(i)&&!i.closest('vaadin-select-value-button')&&new RegExp(a0).test(txt(i)));", patron); await espera(1500);
+    };
     const ponerSerie = async () => { if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
-      const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
-        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
-        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
-      if (puesta) throw new Error('serie: ' + puesta);
+      const cod = await codigoVisto();
+      await elegirConRaton('Serie', '^' + pet.serie + '$');
       await hastaFV(page, 'la serie ' + pet.serie, 8000, 'return serieVista()===a0;', pet.serie);
       await espera(2000);
+      log('Factura de venta: serie ' + pet.serie + ', código ' + cod + ' → ' + await codigoVisto());
     } };
     // tipoFactura: 'F2' = simplificada, para clientes sin NIF (al poner el cliente queda en F1)
     const tipoVisto = () => enFV(page, "const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'),b=s&&s.querySelector('vaadin-select-value-button'); return b?txt(b):'';");
     const ponerTipo = async () => { if (!pet.tipoFactura || (await tipoVisto()).startsWith(pet.tipoFactura + ' ')) return;
-      const puesto = await page.evaluate(new Function('tipo', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'); if(!s) return 'sin desplegable';
-        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i).startsWith(tipo+' ')&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
-        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está el tipo '+tipo; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.tipoFactura);
-      if (puesto) throw new Error('tipo de factura: ' + puesto);
+      await elegirConRaton('Tipo factura', '^' + pet.tipoFactura + ' ');
       await espera(2000);
       if (!(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) throw new Error('no consigo poner el tipo de factura ' + pet.tipoFactura); };
     // clienteLineas: cliente con el que se abren las líneas cuando con el definitivo AmbarX no las deja abrir; el definitivo se pone al final
