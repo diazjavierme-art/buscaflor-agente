@@ -934,6 +934,88 @@ async function revisarComprasMirar(browser) {
   finally { if (page) await page.close().catch(() => {}); }
 }
 
+// ---------------- Factura de venta pedida desde Claude (22-12-2026, Javier: «la factura de César hazla desde el servidor») ----------------
+// buscaflor/peticiones/facturaVenta = { estado:'pedida', id, pasos:[...], guardar?: { total, cliente } }. Abre SIEMPRE ventas/facturas/nuevo
+// y sigue los pasos (clic · campo · foco · escribe · tecla · menu · espera · ver). Lo que ve queda en buscaflor/exploraciones/facturaVenta/<id>.
+// Ningún paso puede pulsar «guardar» (✓): solo se guarda al final si viene `guardar` y el Total y el cliente de la pantalla son los pedidos.
+// Guardar no se reintenta nunca (evita duplicar): si algo falla después de pulsar, queda en estado 'revisar'.
+const TECLAS_FV = ['Tab', 'Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Delete', 'Home', 'End'];
+const ES_GUARDAR = "const esGuardar=e=>{const b=e&&(e.localName==='vaadin-button'?e:e.closest&&e.closest('vaadin-button')); return !!b&&(/btn-guardar/.test(b.className)||(b.querySelector('vaadin-icon')||{}).icon==='vaadin:check'||/guardar/i.test(b.textContent||''))};";
+let fvOcupado = false;
+async function verPantallaFV(page, conCaptura) {
+  const r = await page.evaluate(new Function(HONDO + `return {
+    url: location.pathname,
+    campos: hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-number-field,vaadin-integer-field,vaadin-big-decimal-field,vaadin-combo-box,vaadin-select,vaadin-checkbox,vaadin-date-picker').filter(vis).map((c,i)=>i+' '+c.localName.replace('vaadin-','')+' | '+(c.label||c.getAttribute('aria-label')||c.getAttribute('placeholder')||'')+' | '+(typeof c.value==='object'?'':String(c.value==null?'':c.value).slice(0,60))+' | '+String(c.className||'').slice(0,80)),
+    botones: hondo(document,'vaadin-button').filter(vis).map((b,i)=>i+' '+((b.textContent||'').trim()||((b.querySelector('vaadin-icon')||{}).icon||''))+' | '+String(b.className||'').slice(0,80)),
+    items: hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item,vaadin-select-item,vaadin-combo-box-item').filter(vis).map(i=>(i.textContent||'').trim()).slice(0,60),
+    celdas: hondo(document,'vaadin-grid-cell-content').filter(vis).map(c=>(c.innerText||'').trim()).slice(0,400).join(' ¦ '),
+    avisos: hondo(document,'vaadin-notification-card').map(n=>n.innerText).join(' | ').slice(0,500),
+    texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,3000) };`));
+  if (conCaptura) r.jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
+  return r;
+}
+async function pasoFV(page, p) {
+  if (p.a === 'espera') return espera(Math.min(Number(p.ms) || 1000, 15000));
+  if (p.a === 'tecla') { if (!TECLAS_FV.includes(p.k)) throw new Error('tecla no permitida: ' + p.k); for (let i = 0; i < Math.min(p.n || 1, 30); i++) { await page.keyboard.press(p.k); await espera(250); } return; }
+  if (p.a === 'escribe') { await page.keyboard.type(String(p.v), { delay: 30 }); return espera(400); }
+  if (p.a === 'clic' || p.a === 'menu') {
+    const css = p.a === 'menu' ? 'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item,vaadin-select-item,vaadin-combo-box-item' : (p.css || 'vaadin-button');
+    const h = await page.evaluateHandle(new Function('css', 't', 'n', HONDO + ES_GUARDAR + "const l=hondo(document,css).filter(e=>vis(e)&&(!t||new RegExp(t,'i').test((e.textContent||'').trim()))); const e=l[n||0]; if(!e) return null; if(esGuardar(e)) return 'guardar'; return e;"), css, p.t || '', p.i || 0);
+    const el = h.asElement();
+    if (!el) throw new Error((await h.jsonValue()) === 'guardar' ? 'un paso no puede pulsar guardar' : 'no encuentro ' + css + ' «' + (p.t || '') + '» nº ' + (p.i || 0));
+    if (p.doble) await el.click({ clickCount: 2 }); else await el.click();
+    return espera(1200);
+  }
+  if (p.a === 'campo' || p.a === 'foco') {
+    const ok = await page.evaluate(new Function('l', 'n', HONDO + "const f=hondo(document,'vaadin-text-field,vaadin-text-area,vaadin-number-field,vaadin-integer-field,vaadin-big-decimal-field,vaadin-combo-box,vaadin-date-picker').filter(x=>vis(x)&&(!l||new RegExp(l,'i').test(x.label||x.getAttribute('aria-label')||x.getAttribute('placeholder')||'')))[n||0]; if(!f) return false; const i=f.inputElement||f.focusElement; i.focus(); if(i.select) i.select(); return true;"), p.l || '', p.i || 0);
+    if (!ok) throw new Error('no encuentro el campo «' + (p.l || '') + '» nº ' + (p.i || 0));
+    if (p.a === 'foco') return;
+    await page.keyboard.press('Delete'); await page.keyboard.type(String(p.v), { delay: 30 }); if (!p.sinTab) await page.keyboard.press('Tab');
+    return espera(1200);
+  }
+  throw new Error('paso desconocido: ' + p.a);
+}
+async function facturaVentaPedida(browser) {
+  const ruta = 'buscaflor/peticiones/facturaVenta';
+  if (fvOcupado) return;
+  const pet = await fb('GET', ruta).catch(() => null);
+  if (!pet || pet.estado !== 'pedida' || !pet.id || !/^[\w-]+$/.test(pet.id)) return;
+  fvOcupado = true;
+  const dest = 'buscaflor/exploraciones/facturaVenta/' + pet.id;
+  let page = null, n = 0, pulsado = false;
+  const ver = async nombre => { const v = await verPantallaFV(page, true); await fb('PUT', dest + '/' + String(++n).padStart(2, '0'), Object.assign({ nombre, hora: ahoraLocal() }, v)); return v; };
+  try {
+    await fb('PATCH', ruta, { estado: 'enCurso', empezado: ahoraLocal(), error: null });
+    page = await browser.newPage();
+    await abrirAmbarx(page, 'factura de venta');
+    await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
+    for (const [i, p] of (Array.isArray(pet.pasos) ? pet.pasos : []).entries()) {
+      if (p.a === 'ver') { await ver(p.nombre || ('paso ' + i)); continue; }
+      try { await pasoFV(page, p); } catch (e) { throw new Error('paso ' + i + ': ' + e.message); }
+    }
+    const fin = await ver('final');
+    if (pet.guardar) {
+      const total = await page.evaluate(new Function(HONDO + "const f=hondo(document,'vaadin-text-field').filter(x=>vis(x)&&/^Total$/i.test(x.label||'')).pop(); return f?f.value:null;"));
+      const num = Number(String(total || '').replace(/[^\d,-]/g, '').replace(',', '.'));
+      const cli = String(pet.guardar.cliente || '');
+      if (!pet.guardar.total || Math.abs(num - Number(pet.guardar.total)) > 0.001) throw new Error('no guardo: el Total es ' + total + ' y se esperaba ' + pet.guardar.total);
+      if (!cli || !fin.campos.some(c => c.split(' | ')[2].trim().startsWith(cli + ' - '))) throw new Error('no guardo: no veo el cliente ' + cli);
+      await fb('PATCH', ruta, { estado: 'guardando' });
+      pulsado = true;
+      const ok = await page.evaluate(new Function(HONDO + "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&(b.querySelector('vaadin-icon')||{}).icon==='vaadin:check'); if(!b) return false; b.click(); return true;"));
+      if (!ok) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
+      await espera(5000);
+      const g = await ver('tras guardar');
+      await fb('PATCH', ruta, { estado: 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
+      log('Factura de venta: guardada (' + g.url + ') ' + g.avisos);
+    } else { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); log('Factura de venta: mirado, sin guardar'); }
+  } catch (e) {
+    log('Factura de venta: ' + e.message);
+    if (page) await ver('error').catch(() => {});
+    await fb('PATCH', ruta, { estado: pulsado ? 'revisar' : 'error', error: e.message.slice(0, 400), hora: ahoraLocal() }).catch(() => {});
+  } finally { if (page) await page.close().catch(() => {}); fvOcupado = false; }
+}
+
 // Exploración de un informe de ventas (10-12-2026): genera el informe pedido igual que el script y guarda opciones y filas
 async function explorarInformeVentas(browser) {
   const pet = await fb('GET', 'buscaflor/peticiones/explorarInforme').catch(() => null);
@@ -1091,6 +1173,7 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await grabarComprasNacionales(browser).catch(e => log('Compras nacionales:', e.message));
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
+      if (!VISIBLE && !cobOcupado) facturaVentaPedida(browser).catch(e => log('Factura de venta:', e.message));   // sin await: puede tardar más de 3 min
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
