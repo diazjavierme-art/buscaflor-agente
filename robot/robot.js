@@ -975,7 +975,7 @@ async function facturaVentaPedida(browser) {
   const ruta = 'buscaflor/peticiones/facturaVenta';
   if (fvOcupado) return;
   const pet = await fb('GET', ruta).catch(() => null);
-  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && (!pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
+  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && !Array.isArray(pet.verDocumentos) && (!pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
   const base = pet.documento === 'albaran' ? 'ventas/albaranes' : 'ventas/facturas';   // documento:'albaran' hace un albarán en vez de una factura
@@ -997,6 +997,16 @@ async function facturaVentaPedida(browser) {
       const filas = await enFV(page, "return hondo(document,'vaadin-grid').filter(g=>g.shadowRoot).flatMap(g=>[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';}).filter(x=>x).join(' | '))).slice(0,60);");
       await fb('PUT', 'buscaflor/exploraciones/facturaVenta/' + pet.id + '/' + String(++n).padStart(2, '0'), { nombre: 'lista', hora: ahoraLocal(), jpg, url: page.url(), filas }); };
     if (pet.soloLista) { await verLista(); await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return; }
+    // Ver documentos ya hechos (tipo, serie, avisos) sin tocar nada: se buscan en la lista y se abren con su lápiz
+    if (Array.isArray(pet.verDocumentos)) {
+      for (const num of pet.verDocumentos.slice(0, 4)) {
+        await irAmbarx(page, base); await espera(3000);
+        await escribirFV(page, 'Buscar', "porLabel('Buscar')", String(num).split('-').pop(), 'return v===String(a0);'); await espera(4000);
+        const ab = await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden).find(t=>[...t.querySelectorAll('slot')].some(s=>s.assignedElements().some(e=>(e.innerText||'').trim()===a0))); if(!tr) return false; const c=[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('a,vaadin-button,button')).find(Boolean); if(!c) return false; c.click(); return true;", num);
+        await espera(6000); await ver(num + (ab ? '' : ' (no lo encuentro)'));
+      }
+      await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return;
+    }
     await irAmbarx(page, base + '/nuevo'); await espera(4000);
     if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
@@ -1072,6 +1082,8 @@ async function facturaVentaPedida(browser) {
     if (pet.serie && await enFV(page, "return (document.body.innerText||'').replace(/\\s+/g,' ').includes('asignar la serie '+a0+' a la factura');", pet.serie)) {
       await ver('aviso de NIF vacío'); await enFV(page, "const b=boton('Aceptar'); if(b) b.click();"); await espera(12000);
     }
+    // Aviso del límite de la factura simplificada (400 €): solo tiene «Aceptar». Se cierra y se mira qué hace AmbarX
+    if (await enFV(page, "return /debe ser inferior o igual a/.test(document.body.innerText||'');")) { await ver('aviso de límite'); await enFV(page, "const b=boton('Aceptar'); if(b) b.click();"); await espera(8000); }
     const g = await ver('tras guardar');
     await fb('PATCH', ruta, { estado: /\/nuevo$/.test(g.url) ? 'revisar' : 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
     log('Factura de venta: tras guardar ' + g.url + ' ' + g.avisos);
