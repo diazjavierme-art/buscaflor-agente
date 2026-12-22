@@ -1023,9 +1023,16 @@ async function facturaVentaPedida(browser) {
     // Los desplegables se eligen con el ratón de verdad: puestos por código se ven bien, pero AmbarX por dentro sigue con el valor anterior
     const codigoVisto = () => enFV(page, "return hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{1,6}$/.test(String(f.value))&&f.getBoundingClientRect().left<300&&f.getBoundingClientRect().top<250).map(f=>f.value).join(',');");
     const elegirConRaton = async (etiqueta, patron) => {
-      const punto = async (cuerpo, ...x) => { const q = await enFV(page, cuerpo + " if(!e) return null; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};", ...x); if (!q) throw new Error('no encuentro «' + etiqueta + '» para elegir ' + patron); await page.mouse.click(q.x, q.y); };
-      await punto("const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0);", etiqueta); await espera(1500);
-      await punto("const e=hondo(document,'vaadin-select-item').find(i=>vis(i)&&!i.closest('vaadin-select-value-button')&&new RegExp(a0).test(txt(i)));", patron); await espera(1500);
+      const abierto = () => enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); return !!(e&&e.opened);", etiqueta);
+      const BUSCA = "const e=hondo(document,'vaadin-select-item').find(i=>vis(i)&&!i.closest('vaadin-select-value-button')&&new RegExp(a0).test(txt(i))); if(!e) return null; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};";
+      for (let i = 0; i < 3; i++) {
+        // Abrir: primero con el teclado y, si no, por código; lo que cuenta para AmbarX es elegir la opción con un clic real
+        if (!await abierto()) { await enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); if(e){e.scrollIntoView({block:'center'}); e.focus();}", etiqueta); await espera(400); await page.keyboard.press('Enter'); await espera(1500); }
+        if (!await abierto()) { await enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); if(e) e.opened=true;", etiqueta); await espera(1500); }
+        for (let t = 0; t < 8; t++) { let q = await enFV(page, BUSCA, patron); if (q) { await espera(400); q = await enFV(page, BUSCA, patron) || q; await page.mouse.click(q.x, q.y); await espera(1500); return; } await espera(500); }
+      }
+      await ver('desplegable ' + etiqueta).catch(() => {});
+      throw new Error('en «' + etiqueta + '» no sale la opción ' + patron + ' (abierto: ' + await abierto() + ')');
     };
     const ponerSerie = async () => { if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
       const cod = await codigoVisto();
