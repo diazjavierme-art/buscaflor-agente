@@ -1215,7 +1215,7 @@ async function actualizarRobot() {
     if (nuevo.length < actual.length * 0.7) throw new Error('la versión de GitHub es mucho más corta (' + nuevo.length + ' frente a ' + actual.length + '): no la pongo');
     for (const m of ['async function sesion(', 'function actualizarRobot(', 'grabarComprasNacionales', 'altaArticulosPedidos'])
       if (nuevo.indexOf(m) < 0) throw new Error('a la versión de GitHub le falta «' + m + '»: no la pongo');
-    const tmp = path.join(DIR, 'robot.js.nuevo');
+    const tmp = path.join(DIR, 'robot.nuevo.js');
     fs.writeFileSync(tmp, nuevo);
     require('child_process').execFileSync(process.execPath, ['--check', tmp], { timeout: 30000 });
     fs.copyFileSync(__filename, path.join(DIR, 'robot.js.anterior'));
