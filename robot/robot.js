@@ -975,7 +975,7 @@ async function facturaVentaPedida(browser) {
   const ruta = 'buscaflor/peticiones/facturaVenta';
   if (fvOcupado) return;
   const pet = await fb('GET', ruta).catch(() => null);
-  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || !pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length) return;
+  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && (!pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
   const ver = async nombre => {
@@ -988,7 +988,14 @@ async function facturaVentaPedida(browser) {
   try {
     await fb('PATCH', ruta, { estado: 'enCurso', empezado: ahoraLocal(), error: null });
     page = await browser.newPage();
+    page.on('dialog', d => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     await abrirAmbarx(page, 'factura de venta');
+    // Lista de facturas de venta tal como la enseña AmbarX: sirve para comprobar si una factura se grabó, sin tocar nada
+    const verLista = async () => { await irAmbarx(page, 'ventas/facturas'); await espera(6000);
+      const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
+      const filas = await enFV(page, "return hondo(document,'vaadin-grid').filter(g=>g.shadowRoot).flatMap(g=>[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';}).filter(x=>x).join(' | '))).slice(0,60);");
+      await fb('PUT', 'buscaflor/exploraciones/facturaVenta/' + pet.id + '/' + String(++n).padStart(2, '0'), { nombre: 'lista', hora: ahoraLocal(), jpg, url: page.url(), filas }); };
+    if (pet.soloLista) { await verLista(); await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return; }
     await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
     if (pet.fechaOperacion) {
       const iso = pet.fechaOperacion.split('/').reverse().join('-');
@@ -1026,8 +1033,8 @@ async function facturaVentaPedida(browser) {
         const pasosFV = ['antes: ' + await estadoFV()];
         for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
         await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
-        if (!await abierto(30000)) {
-          pasosFV.push('a los 30 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
+        if (!await abierto(8000)) {
+          pasosFV.push('a los 8 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
           await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
           pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>vis(i)&&txt(i)); const e=o.find(i=>/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
           if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
@@ -1058,9 +1065,14 @@ async function facturaVentaPedida(browser) {
     const ok = await enFV(page, "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&/btn-guardar__btn-activo/.test(b.className)); if(!b) return false; b.click(); return true;");
     if (!ok) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
     await espera(6000);
+    // Cliente sin NIF: AmbarX pregunta «Nif vacío… ¿Desea asignar la serie C a la factura?». Solo se acepta si ofrece la serie pedida. No se vuelve a pulsar guardar
+    if (pet.serie && await enFV(page, "return (document.body.innerText||'').replace(/\\s+/g,' ').includes('asignar la serie '+a0+' a la factura');", pet.serie)) {
+      await ver('aviso de NIF vacío'); await enFV(page, "const b=boton('Aceptar'); if(b) b.click();"); await espera(12000);
+    }
     const g = await ver('tras guardar');
     await fb('PATCH', ruta, { estado: /\/nuevo$/.test(g.url) ? 'revisar' : 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
     log('Factura de venta: tras guardar ' + g.url + ' ' + g.avisos);
+    await verLista().catch(e => log('Factura de venta, lista: ' + e.message));
   } catch (e) {
     log('Factura de venta: ' + e.message);
     if (page) await ver('error').catch(() => {});
