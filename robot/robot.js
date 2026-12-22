@@ -951,6 +951,7 @@ const LIB_FV = HONDO + `
   const campoCliente=()=>{const lista=campos().filter(f=>!f.label); const izq=lista.map(f=>f.getBoundingClientRect()); let m=null,mx=-1; lista.forEach((f,i)=>{ if(izq[i].left>mx&&izq[i].width>300&&!editor()){mx=izq[i].left;m=f;} }); return m;};
   const editor=()=>!!porLabel('Uds');
   const campoArticulo=()=>{const c=campos(),i=c.findIndex(f=>f.label==='Descripción'); return i>0?c[i-1]:null;};
+  const serieVista=()=>{const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'),b=s&&s.querySelector('vaadin-select-value-button'); return b?txt(b):'';};
   const boton=t=>hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&!/btn-guardar/.test(b.className)&&txt(b)===t);
   const lineas=()=>{const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot&&[...g.querySelectorAll('vaadin-button')].some(b=>/geditor-menu-fila/.test(b.className))); if(!g) return [];
     return [...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';})).filter(c=>c[1]).map(c=>({codigo:c[1],desc:c[2],uds:c[3],precio:c[4],total:c[8]}));};
@@ -978,7 +979,7 @@ async function facturaVentaPedida(browser) {
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
   const ver = async nombre => {
-    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: hondo(document,'vaadin-select').filter(s=>s.label==='Serie').map(s=>txt(s)).join(' '), codigo: (porLabel('Código')||{}).value||'',
+    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: (porLabel('Código')||{}).value||'',
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
       avisos: hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,500), texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,2500) };`);
     const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
@@ -989,23 +990,26 @@ async function facturaVentaPedida(browser) {
     page = await browser.newPage();
     await abrirAmbarx(page, 'factura de venta');
     await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
-    // Serie: se elige por su texto en el desplegable
-    if (pet.serie) {
-      const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
-        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value||false); const v=it&&it.value; s.opened=false;
-        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
-      if (puesta) throw new Error('serie: ' + puesta);
-      await espera(3000);
-    }
     if (pet.fechaOperacion) {
       const iso = pet.fechaOperacion.split('/').reverse().join('-');
       await escribirFV(page, 'la fecha de operación', "fecha('Fecha operación')", pet.fechaOperacion, 'return v===' + JSON.stringify(iso) + ';');
     }
     await escribirFV(page, 'el cliente', 'campoCliente()', pet.cliente, "return v.startsWith(a0+' - ');");
     await espera(1500);
+    // Serie: se elige por su texto en el desplegable, DESPUÉS del cliente (al poner el cliente AmbarX vuelve a su serie por defecto;
+    // en la A, un cliente sin NIF como VENTA CONTADO MADRID CESAR no deja añadir líneas; en la C es factura simplificada)
+    if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
+      const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
+        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
+        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
+      if (puesta) throw new Error('serie: ' + puesta);
+      await hastaFV(page, 'la serie ' + pet.serie, 8000, 'return serieVista()===a0;', pet.serie);
+      await espera(2000);
+    }
     for (const l of pet.lineas) {
       const antes = await enFV(page, 'return lineas().length;');
       for (let i = 0; i < 4 && !await enFV(page, 'return editor();'); i++) { await enFV(page, "const b=boton('Añadir'); if(b) b.click();"); await espera(2000); }
+      if (!await enFV(page, 'return editor();')) throw new Error('AmbarX no abre la línea nueva. Avisos: ' + await enFV(page, "return hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,300);"));
       await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
       await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
       await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
