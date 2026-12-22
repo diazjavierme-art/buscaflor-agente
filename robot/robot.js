@@ -1001,7 +1001,7 @@ async function facturaVentaPedida(browser) {
     if (Array.isArray(pet.verDocumentos)) {
       for (const num of pet.verDocumentos.slice(0, 4)) {
         await irAmbarx(page, base); await espera(3000);
-        await escribirFV(page, 'Buscar', "porLabel('Buscar')", String(num).split('-').pop(), 'return v===String(a0);'); await espera(4000);
+        await escribirFV(page, 'Buscar', "hondo(document,'*').find(e=>e.label==='Buscar'&&vis(e))", String(num).split('-').pop(), 'return v===String(a0);'); await espera(4000);
         const ab = await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden).find(t=>[...t.querySelectorAll('slot')].some(s=>s.assignedElements().some(e=>(e.innerText||'').trim()===a0))); if(!tr) return false; const c=[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('a,vaadin-button,button')).find(Boolean); if(!c) return false; c.click(); return true;", num);
         await espera(6000); await ver(num + (ab ? '' : ' (no lo encuentro)'));
       }
