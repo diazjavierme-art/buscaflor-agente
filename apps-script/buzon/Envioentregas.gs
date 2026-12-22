@@ -5,7 +5,8 @@
  * (3 intentos fallidos, o 30 minutos sin pasar porque el servidor está parado),
  * manda al cliente desde esta cuenta (facturasbuscaflor@gmail.com) el justificante
  * de entrega firmado en PDF: documento, líneas, total, hora, quién recibe y firma.
- * Responder a: expansion@rosasdebuscaflor.com, con copia oculta a expansion@.
+ * Responder a: expansion@rosasdebuscaflor.com. Sin copia oculta a expansion@ (22-12-2026): esa cuenta reenvía todo a
+ * facturasbuscaflor@gmail.com y Gmail lo rebotaba. La copia de cada envío queda en «Enviados» de facturasbuscaflor@gmail.com.
  *
  * Deja la marca entregas/<nº>/emailDirecto en Firebase. Con esa marca, el script del
  * servidor ya no firma esa entrega por la pantalla de AmbarX móvil (que mandaría un
@@ -172,7 +173,7 @@ function ee_enviar(d, e, k, para) {
   GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + tipo + ' ' + num + ' firmado (entrega ' + fechaE + ')',
     'Buenos días:\n\nLe adjuntamos el justificante de entrega firmado del ' + tipo.toLowerCase() + ' ' + num + ', entregado el ' + fechaE +
     ' a las ' + String(e.hora || '').slice(11, 16) + '.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
-    { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+    { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
 }
 
 // Manda el PDF oficial firmado (una sola copia, el que guardó el robot) desde esta cuenta, con el mismo asunto y texto que AmbarX
@@ -188,7 +189,7 @@ function ee_enviarFirmado(d, e, k, f) {
   var blob = Utilities.newBlob(Utilities.base64Decode(String(pdf).split(',').pop()), 'application/pdf', nombre);
   GmailApp.sendEmail(para.join(','), 'ROSAS DE BUSCAFLOR LAMEJOR, S.L.. ' + (fact ? 'Factura ' : 'Albarán ') + num,
     'Adjunto remitimos ' + (fact ? 'la factura' : 'el albarán') + ' nº ' + num + ' de fecha ' + fecha + '.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
-    { attachments: [blob], name: 'Rosas de Buscaflor La Mejor SL', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+    { attachments: [blob], name: 'Rosas de Buscaflor La Mejor SL', replyTo: EE_RESPONDER });
   var hora = ee_ahora();
   ee_fb('PATCH', f + '/entregas/' + k, { emailBuzon: { hora: hora, para: para } });
   ee_fb('PATCH', f + '/entregas/' + k + '/ambarx', { email: 'enviado', emailHora: hora, emailVia: 'buzon', para: para });
@@ -220,7 +221,7 @@ function ee_salidas(f, ent) {
           GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + (fact ? 'Factura ' : 'Albarán ') + num,
             'Buenos días:\n\nLe adjuntamos ' + (fact ? 'la factura ' : 'el albarán ') + num + ' de su pedido de hoy, que acaba de salir en el reparto. ' +
             'Con la entrega le llevamos también la copia en papel.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
-            { attachments: [blob], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+            { attachments: [blob], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
           reg.estado = 'enviado'; reg.para = para;
         }
       } catch (err) { reg.estado = 'error'; reg.error = String(err && err.message || err); }
@@ -235,7 +236,7 @@ function ee_enviarSoloRecibi(d, e, k, para, rec) {
   var fechaE = String(e.hora || '').slice(0, 10).split('-').reverse().join('/');
   GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · Recibí de la entrega ' + (fact ? 'de la factura ' : 'del albarán ') + num,
     'Buenos días:\n\nLe adjuntamos el recibí firmado de la entrega del ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
-    '.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.', { attachments: [rec], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+    '.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.', { attachments: [rec], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
 }
 
 // Documento sin firmar que manda la oficina (09-12-2026)
@@ -244,7 +245,7 @@ function ee_enviarDoc(d, k, para) {
   var pdf = ee_pdf(d, { tipo: d.tipo, num: num, total: d.total, sinEntrega: true }, k);
   GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + tipo + ' ' + num,
     'Buenos días:\n\nLe adjuntamos el ' + tipo.toLowerCase() + ' ' + num + ' de Rosas de Buscaflor, por importe de ' + ee_eur(d.total) + '.\n\nUn saludo,\nRosas de Buscaflor',
-    { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+    { attachments: [pdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
 }
 
 // Recibí de la entrega (10-12-2026): sin líneas (el albarán o la factura ya le llegó desde AmbarX), con la firma
@@ -263,7 +264,7 @@ function ee_enviarRecibi(d, e, k, para, pdfOf, f) {
   GmailApp.sendEmail(para.join(','), 'Rosas de Buscaflor · ' + (fact ? 'Factura ' : 'Albarán ') + num + ' y recibí de la entrega',
     'Buenos días:\n\nLe adjuntamos ' + (fact ? 'la factura ' : 'el albarán ') + num + ' y el recibí firmado de la entrega del ' + fechaE + ' a las ' + String(e.hora || '').slice(11, 16) +
     '.\n\nPara cualquier consulta, responda a este correo.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.',
-    { attachments: [docPdf, recPdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, bcc: EE_RESPONDER });
+    { attachments: [docPdf, recPdf], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
   if (f) ee_guardarRecibi(f, k, recPdf);
   return via;
 }
