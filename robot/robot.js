@@ -975,10 +975,10 @@ async function facturaVentaPedida(browser) {
   const ruta = 'buscaflor/peticiones/facturaVenta';
   if (fvOcupado) return;
   const pet = await fb('GET', ruta).catch(() => null);
-  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && !Array.isArray(pet.verDocumentos) && (!pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
+  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && !Array.isArray(pet.verDocumentos) && ((!pet.cliente && !(pet.corregir && pet.contiene)) || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
-  const base = pet.documento === 'albaran' ? 'ventas/albaranes' : 'ventas/facturas';   // documento:'albaran' hace un albarán en vez de una factura
+  const base = { albaran: 'ventas/albaranes', compra: 'compras/facturas' }[pet.documento] || 'ventas/facturas';   // 'compra' solo vale para corregir o mirar
   const ver = async nombre => {
     const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{4,6}$/.test(String(f.value))).map(f=>f.value).join(','),
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
@@ -1019,7 +1019,9 @@ async function facturaVentaPedida(browser) {
       if (!Array.isArray(pet.antes) || pet.antes.length !== pet.lineas.length) throw new Error('corregir: faltan las líneas de antes o no casan con las nuevas');
       await abrir();
       const v0 = await ver('antes');
-      if (!(v0.cliente === String(pet.cliente) || v0.cliente.startsWith(pet.cliente + ' - '))) throw new Error('el cliente es ' + v0.cliente);
+      if (pet.cliente && !(v0.cliente === String(pet.cliente) || v0.cliente.startsWith(pet.cliente + ' - '))) throw new Error('el cliente es ' + v0.cliente);
+      if (pet.contiene && !v0.texto.toUpperCase().includes(String(pet.contiene).toUpperCase())) throw new Error('en ' + pet.corregir + ' no pone «' + pet.contiene + '»');   // compras: nombre del proveedor
+      if (pet.totalAntes != null && Math.abs(numFV(v0.total) - Number(pet.totalAntes)) > 0.001) throw new Error('el total era ' + v0.total + ' y no ' + pet.totalAntes + '; no toco nada');
       if (clave(v0.lineas) !== clave(pet.antes)) throw new Error('las líneas de ' + pet.corregir + ' no son las esperadas; no toco nada');
       for (let i = 0; i < pet.lineas.length; i++) {
         const l = pet.lineas[i], o = pet.antes[i]; if (clave([l]) === clave([o])) continue;
@@ -1049,6 +1051,7 @@ async function facturaVentaPedida(browser) {
       await fb('PATCH', ruta, { estado: mal2 ? 'revisar' : 'guardado', hecho: ahoraLocal(), diferencias: mal2 || null });
       log('Corregir ' + pet.corregir + ': ' + (mal2 || 'guardado y comprobado')); return;
     }
+    if (pet.documento === 'compra') throw new Error('las compras nuevas no se hacen por aquí');
     await irAmbarx(page, base + '/nuevo'); await espera(4000);
     if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
