@@ -5,7 +5,7 @@
  *   Cada 5 minutos este script manda el email y marca la petición como enviada.
  * - Automático: el día 1 de cada mes a las 9:00 pide el estado de cuenta a todas las fincas activas.
  * Envía desde esta cuenta (facturasbuscaflor@gmail.com), responder a expansion@rosasdebuscaflor.com
- * (copia oculta a expansion@), así la respuesta con el PDF entra al buzón y se cruza sola.
+ * (sin copia oculta: rebotaba al reenviarse aquí; la copia queda en «Enviados»), así la respuesta con el PDF entra al buzón y se cruza sola.
  *
  * - Cobros pendientes de clientes (pestaña Cobros del cuadro de mando): cuando el robot deja el PDF de AmbarX en
  *   buscaflor/cobros/envios/<id> (estado 'pdfListo'), este script se lo manda al cliente y lo marca 'enviado'.
@@ -42,7 +42,7 @@ function ec_email(c) {
     'con el detalle de facturas pendientes, notas de crédito y pagos recibidos.\n\n' +
     'Por favor, respondan a este correo con el estado de cuenta en PDF o Excel.\n\n' +
     'Muchas gracias.\n\nUn saludo,\nAdministración · Rosas de Buscaflor La Mejor S.L.\nexpansion@rosasdebuscaflor.com';
-  var op = { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, bcc: EC_RESPONDER };
+  var op = { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER };
   if (c.cc && c.cc.length) op.cc = c.cc.join(',');
   GmailApp.sendEmail(c.para.join(','), asunto, cuerpo, op);
 }
@@ -93,7 +93,7 @@ function atenderCobrosClientes() {
         (e.pendiente ? ' (total pendiente: ' + cc_eur(e.pendiente) + ')' : '') + '.\n\n' +
         'Si ya ha realizado algún pago que no aparezca, o ve cualquier diferencia, le agradeceríamos que nos lo indicara respondiendo a este correo.\n\n' +
         'Muchas gracias.\n\nUn saludo,\nAdministración · Rosas de Buscaflor La Mejor S.L.\nexpansion@rosasdebuscaflor.com';
-      GmailApp.sendEmail(e.para, 'Estado de cuenta · Rosas de Buscaflor · ' + hoy, cuerpo, { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, bcc: EC_RESPONDER, attachments: [pdf] });
+      GmailApp.sendEmail(e.para, 'Estado de cuenta · Rosas de Buscaflor · ' + hoy, cuerpo, { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, attachments: [pdf] });
       cc_fb('PATCH', 'envios/' + id, { estado: 'enviado', enviado: ec_ahora(), pdf64: null });
     } catch (err) { cc_fb('PATCH', 'envios/' + id, { estado: 'error', error: String(err.message || err) }); }
   });
