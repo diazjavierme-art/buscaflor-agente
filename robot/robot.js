@@ -1011,6 +1011,44 @@ async function facturaVentaPedida(browser) {
       }
       await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return;
     }
+    // Corregir un documento que ya existe: `antes` son sus líneas actuales y `lineas` cómo deben quedar, en el mismo orden.
+    // Si lo que hay en AmbarX no es exactamente `antes`, no toca nada. Guarda una vez, y después lo vuelve a abrir y lo comprueba
+    if (pet.corregir) {
+      const abrir = async () => { await irAmbarx(page, base); await irAmbarx(page, base + '/editar/' + pet.corregir); await hastaFV(page, 'se abre ' + pet.corregir, 30000, 'return location.pathname.endsWith(a0)&&lineas().length>0;', '/' + pet.corregir); await espera(3000); };
+      const clave = ls => JSON.stringify(ls.map(l => [String(l.codigo), typeof l.uds === 'string' ? numFV(l.uds) : Number(l.uds), typeof l.precio === 'string' ? numFV(l.precio) : Number(l.precio)]));
+      if (!Array.isArray(pet.antes) || pet.antes.length !== pet.lineas.length) throw new Error('corregir: faltan las líneas de antes o no casan con las nuevas');
+      await abrir();
+      const v0 = await ver('antes');
+      if (!(v0.cliente === String(pet.cliente) || v0.cliente.startsWith(pet.cliente + ' - '))) throw new Error('el cliente es ' + v0.cliente);
+      if (clave(v0.lineas) !== clave(pet.antes)) throw new Error('las líneas de ' + pet.corregir + ' no son las esperadas; no toco nada');
+      for (let i = 0; i < pet.lineas.length; i++) {
+        const l = pet.lineas[i], o = pet.antes[i]; if (clave([l]) === clave([o])) continue;
+        const que = ' de la línea ' + (i + 1);
+        if (!await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot&&[...g.querySelectorAll('vaadin-button')].some(b=>/geditor-menu-fila/.test(b.className))); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden)[a0]; const m=tr&&[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('vaadin-button.geditor-menu-fila')).find(Boolean); if(!m) return false; m.scrollIntoView({block:'center'}); m.click(); return true;", i)) throw new Error('no encuentro el menú' + que);
+        await espera(2000);
+        if (!await enFV(page, "const e=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').find(i=>vis(i)&&/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(!e) return false; e.click(); return true;")) throw new Error('no sale «Editar»' + que);
+        await hastaFV(page, 'se abre la edición' + que, 15000, 'return editor()&&(campoArticulo()||{}).value!=null&&String(campoArticulo().value).split(" ")[0]===a0;', String(o.codigo));
+        await espera(700);
+        if (String(l.codigo) !== String(o.codigo)) { await escribirFV(page, 'el artículo' + que, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);"); await espera(1500); }
+        await escribirFV(page, 'las unidades' + que, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
+        await escribirFV(page, 'el precio' + que, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
+        await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
+        await hastaFV(page, 'se cierra la edición' + que, 10000, 'return !editor();');
+        await espera(900);
+      }
+      const comprobar = v => { const mal = []; if (clave(v.lineas) !== clave(pet.lineas)) mal.push('las líneas no son las pedidas'); if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total); return mal.join(' · '); };
+      const mal = comprobar(await ver('corregido sin guardar'));
+      if (pet.guardar !== true) { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal(), diferencias: mal || null }); return; }
+      if (mal) throw new Error('no guardo: ' + mal);
+      await fb('PATCH', ruta, { estado: 'guardando' });
+      pulsado = true;
+      if (!await enFV(page, "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&/btn-guardar__btn-activo/.test(b.className)); if(!b) return false; b.click(); return true;")) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
+      await espera(8000); await ver('tras guardar');
+      await abrir();
+      const mal2 = comprobar(await ver('releído'));
+      await fb('PATCH', ruta, { estado: mal2 ? 'revisar' : 'guardado', hecho: ahoraLocal(), diferencias: mal2 || null });
+      log('Corregir ' + pet.corregir + ': ' + (mal2 || 'guardado y comprobado')); return;
+    }
     await irAmbarx(page, base + '/nuevo'); await espera(4000);
     if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
