@@ -290,6 +290,22 @@ function buscarIgual(nombre, medida, cat) {
   for (const [re, cod] of GENERICOS) if (re.test(n) && cat[cod]) return { codigo: cod, factor: 1, desc: cat[cod].descripcion };
   return null;
 }
+// 22-12-2026 (Javier): los artículos nuevos se creaban con la abreviatura de Verdnatura («HYD PINTADO GRANATE SUP 60CM»)
+// y en el almacén no se reconocen. El nombre se escribe en claro: «HORTENSIA TINTURADA GRANATE», «GERBERA …», «ROSA RAMIFICADA …».
+const SIGLAS_VN = [[/^HYD\b/, 'HORTENSIA'], [/^RSR\b/, 'ROSA RAMIFICADA'], [/^RS\b/, 'ROSA'], [/^GRS\b/, 'ROSA JARDIN'], [/^CL\b/, 'CLAVEL'], [/^ALS\b/, 'ALSTROEMERIA'],
+  [/^GE MI\b/, 'MINI GERBERA'], [/^GE( GR)?\b/, 'GERBERA'], [/^ANT\b/, 'ANTHURIUM'], [/^CRS( SANT)?\b/, 'CRISANTEMO SANTINI'], [/^CR[CU]\b/, 'CRISANTEMO'],
+  [/^PAN TEN\b/, 'PANICULATA TINTURADA'], [/^PAN\b/, 'PANICULATA'], [/^RANUN( ELE)?\b/, 'RANUNCULO']];
+const COLORES_HORTENSIA = { 'CANDY PINK': 'ROSA', 'GREEN EMERALD': 'VERDE ESMERALDA', GREEN: 'VERDE', BLUE: 'AZUL' };
+function nombreClaro(nombre, medida) {
+  let n = sinAcentos(nombre).replace(/[^A-Z0-9 .,+\/&-]/g, '').replace(/[.#$\/\[\]]/g, '-').replace(/\s+/g, ' ').trim();
+  if (/^HYD\b/.test(n)) { // las hortensias de AmbarX van por color, sin calidad ni medida
+    n = n.replace(/^HYD\s*/, '').replace(/\s+(FCY|SEL|SUP|PRE|EXT)$/, '');
+    const tint = /^(PINTAD[OA]|TENID[OA]|TEN)\b/.test(n), color = n.replace(/^(PINTAD[OA]|TENID[OA]|TEN)\s*/, '');
+    return ('HORTENSIA ' + (tint ? 'TINTURADA ' : '') + (COLORES_HORTENSIA[color] || COLORES[color] || color)).trim().slice(0, 60);
+  }
+  for (const [re, t] of SIGLAS_VN) if (re.test(n)) { n = n.replace(re, t); break; }
+  return (n + (medida ? ' ' + medida + 'CM' : '')).slice(0, 60);
+}
 // 09-12-2026 (Javier): AmbarX va muy lento y cada pantalla tarda ~2 min. Al conectarse, el robot espera hasta 2 min
 // a que termine «Cargando escritorio…» antes de hacer nada (sigue antes si ya ha cargado).
 async function esperarCarga(page, motivo) {
@@ -402,13 +418,17 @@ async function grabarVerdnatura(browser) {
             e = buscarIgual(l.nombre, medida, cat);
             if (e) { e = { ...e, origen: 'busqueda' }; usados.push(l.nombre + ' ' + medida + ' → ' + e.codigo + ' ' + e.desc); }
             else {
+              const desc = nombreClaro(l.nombre, medida), igual = Object.values(cat).find(a => a && sinAcentos(a.descripcion) === desc);
+              if (igual) { e = { codigo: String(igual.codigo), factor: 1, desc: igual.descripcion, origen: 'busqueda' }; usados.push(l.nombre + ' ' + medida + ' → ' + e.codigo + ' ' + e.desc); }
+              else {
               const max = Math.max(...Object.keys(cat).filter(c => /^\d+$/.test(c)).map(Number), 0);
-              const codigo = String(max + 1), desc = sinAcentos(l.nombre + (medida ? ' ' + medida + 'CM' : '')).replace(/[.#$\/\[\]]/g, '-').slice(0, 60);
+              const codigo = String(max + 1);
               await crearArticulo(page, codigo, desc);
               cat[codigo] = { codigo, descripcion: desc };
               await fb('PATCH', 'buscaflor/articulos/items/' + codigo, { codigo, descripcion: desc, origen: 'verdnatura robot ' + ahoraLocal().slice(0, 10) }).catch(() => {});   // 10-12-2026: que no se vuelva a usar el código
               e = { codigo, factor: 1, desc, origen: 'nuevo' }; nuevos.push(codigo + ' ' + desc);
               log('Verdnatura: artículo nuevo ' + codigo + ' ' + desc);
+              }
             }
             equiv[clave] = e; await fb('PUT', 'buscaflor/verdnatura/equivalencias/' + encodeURIComponent(clave), e).catch(() => {});
           }
@@ -416,7 +436,7 @@ async function grabarVerdnatura(browser) {
           let cant = Math.round((Number(l.cantidad) / f) * 1000) / 1000, precio = Math.round(Number(l.precio) * f * 10000) / 10000;
           if (t.abono && cant > 0) cant = -cant;
           codigos.push(e.codigo);
-          filas.push(['VN-' + t.numero, 'AC', 'E', fecha, null, '149', String(t.numero), fecha, null, 'Verdnatura ' + (t.abono ? 'abono ' + t.numero + (t.abonoDe ? ' del ticket ' + t.abonoDe : '') : 'ticket ' + t.numero), String(e.codigo), (l.nombre + ' · ' + (l.detalle || '')).slice(0, 100), cant, precio, null, null, null, 10, null, null]);
+          filas.push(['VN-' + t.numero, 'AC', 'E', fecha, null, '149', String(t.numero), fecha, null, 'Verdnatura ' + (t.abono ? 'abono ' + t.numero + (t.abonoDe ? ' del ticket ' + t.abonoDe : '') : 'ticket ' + t.numero), String(e.codigo), ((e.desc ? e.desc + ' · ' : '') + l.nombre + ' · ' + (l.detalle || '')).slice(0, 100), cant, precio, null, null, null, 10, null, null]);
         }
         const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
         const ruta = path.join(dirTmp, 'VN-' + t.numero + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
