@@ -995,11 +995,12 @@ async function facturaVentaPedida(browser) {
   const ruta = 'buscaflor/peticiones/facturaVenta';
   if (fvOcupado) return;
   const pet = await fb('GET', ruta).catch(() => null);
-  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || !pet.cliente || !Array.isArray(pet.lineas) || !pet.lineas.length) return;
+  if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && !Array.isArray(pet.verDocumentos) && ((!pet.cliente && !(pet.corregir && pet.contiene)) || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
+  const base = { albaran: 'ventas/albaranes', compra: 'compras/facturas' }[pet.documento] || 'ventas/facturas';   // 'compra' solo vale para corregir o mirar
   const ver = async nombre => {
-    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: (porLabel('Código')||{}).value||'',
+    const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{4,6}$/.test(String(f.value))).map(f=>f.value).join(','),
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
       avisos: hondo(document,'vaadin-notification-card').map(x=>x.innerText).join(' | ').slice(0,500), texto: (document.body.innerText||'').replace(/\\s+/g,' ').slice(0,2500) };`);
     const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
@@ -1008,8 +1009,75 @@ async function facturaVentaPedida(browser) {
   try {
     await fb('PATCH', ruta, { estado: 'enCurso', empezado: ahoraLocal(), error: null });
     page = await browser.newPage();
+    page.on('dialog', d => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     await abrirAmbarx(page, 'factura de venta');
-    await irAmbarx(page, 'ventas/facturas/nuevo'); await espera(4000);
+    // Lista de facturas de venta tal como la enseña AmbarX: sirve para comprobar si una factura se grabó, sin tocar nada
+    const verLista = async () => { await irAmbarx(page, base); await espera(6000);
+      const jpg = await page.screenshot({ type: 'jpeg', quality: 45, encoding: 'base64' }).catch(() => null);
+      const filas = await enFV(page, "return hondo(document,'vaadin-grid').filter(g=>g.shadowRoot).flatMap(g=>[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(tr=>!tr.hidden).map(tr=>[...tr.querySelectorAll('td')].map(td=>{const s=td.querySelector('slot'),e=s&&s.assignedElements()[0]; return e?(e.innerText||'').trim():'';}).filter(x=>x).join(' | '))).slice(0,60);");
+      await fb('PUT', 'buscaflor/exploraciones/facturaVenta/' + pet.id + '/' + String(++n).padStart(2, '0'), { nombre: 'lista', hora: ahoraLocal(), jpg, url: page.url(), filas }); };
+    if (pet.soloLista) { await verLista(); await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return; }
+    // Ver documentos ya hechos (tipo, serie, avisos) sin tocar nada: se buscan en la lista y se abren con su lápiz
+    if (Array.isArray(pet.verDocumentos)) {
+      for (const num of pet.verDocumentos.slice(0, 4)) {
+        await irAmbarx(page, base); await espera(3000);
+        // Se recorre la lista bajando hasta que aparece el número (las filas que no se ven no existen en la página)
+        let ab = false;
+        for (let i = 0; i < 1000 && !ab; i += 25) {
+          await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot); if(g) g.scrollToIndex(a0);", i); await espera(900);
+          ab = await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden).find(t=>[...t.querySelectorAll('slot')].some(s=>s.assignedElements().some(e=>(e.innerText||'').trim()===a0))); if(!tr) return false; const c=[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('a,vaadin-button,button,vaadin-icon')).find(Boolean); if(!c) return false; c.click(); return true;", num);
+        }
+        await espera(6000); await ver(num + (ab ? '' : ' (no lo encuentro)'));
+      }
+      await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return;
+    }
+    // Corregir un documento que ya existe: `antes` son sus líneas actuales y `lineas` cómo deben quedar, en el mismo orden.
+    // Si lo que hay en AmbarX no es exactamente `antes`, no toca nada. Guarda una vez, y después lo vuelve a abrir y lo comprueba
+    if (pet.corregir) {
+      const abrir = async () => { await irAmbarx(page, base); await irAmbarx(page, base + '/editar/' + pet.corregir); await hastaFV(page, 'se abre ' + pet.corregir, 30000, 'return location.pathname.endsWith(a0)&&lineas().length>0;', '/' + pet.corregir); await espera(3000); };
+      const clave = ls => JSON.stringify(ls.map(l => [String(l.codigo), typeof l.uds === 'string' ? numFV(l.uds) : Number(l.uds), typeof l.precio === 'string' ? numFV(l.precio) : Number(l.precio)]));
+      if (!Array.isArray(pet.antes) || pet.antes.length !== pet.lineas.length) throw new Error('corregir: faltan las líneas de antes o no casan con las nuevas');
+      await abrir();
+      const v0 = await ver('antes');
+      if (pet.cliente && !(v0.cliente === String(pet.cliente) || v0.cliente.startsWith(pet.cliente + ' - '))) throw new Error('el cliente es ' + v0.cliente);
+      if (pet.contiene && !v0.texto.toUpperCase().includes(String(pet.contiene).toUpperCase())) throw new Error('en ' + pet.corregir + ' no pone «' + pet.contiene + '»');   // compras: nombre del proveedor
+      if (pet.totalAntes != null && Math.abs(numFV(v0.total) - Number(pet.totalAntes)) > 0.001) throw new Error('el total era ' + v0.total + ' y no ' + pet.totalAntes + '; no toco nada');
+      if (clave(v0.lineas) !== clave(pet.antes)) throw new Error('las líneas de ' + pet.corregir + ' no son las esperadas; no toco nada');
+      for (let i = 0; i < pet.lineas.length; i++) {
+        const l = pet.lineas[i], o = pet.antes[i]; if (clave([l]) === clave([o])) continue;
+        const que = ' de la línea ' + (i + 1);
+        if (!await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot&&[...g.querySelectorAll('vaadin-button')].some(b=>/geditor-menu-fila/.test(b.className))); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden)[a0]; const m=tr&&[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('vaadin-button.geditor-menu-fila')).find(Boolean); if(!m) return false; m.scrollIntoView({block:'center'}); m.click(); return true;", i)) throw new Error('no encuentro el menú' + que);
+        await espera(2000);
+        if (!await enFV(page, "const e=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').find(i=>vis(i)&&/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(!e) return false; e.click(); return true;")) throw new Error('no sale «Editar»' + que);
+        await hastaFV(page, 'se abre la edición' + que, 15000, 'return editor()&&(campoArticulo()||{}).value!=null&&String(campoArticulo().value).split(" ")[0]===a0;', String(o.codigo));
+        await espera(700);
+        if (String(l.codigo) !== String(o.codigo)) { await escribirFV(page, 'el artículo' + que, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);"); await espera(1500); }
+        await escribirFV(page, 'las unidades' + que, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
+        await escribirFV(page, 'el precio' + que, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
+        await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
+        // Tras «Aceptar» AmbarX abre sola la línea siguiente: se espera a ver el cambio en la tabla y se cierra esa edición con «Cancelar»
+        let puesta = false;
+        for (let t = 0; t < 20 && !puesta; t++) { await espera(500); const ls = await enFV(page, 'return lineas();'); puesta = !!ls[i] && clave([ls[i]]) === clave([l]); }
+        if (!puesta) throw new Error('no se ve el cambio' + que);
+        await espera(900);
+        if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await hastaFV(page, 'se cierra la edición' + que, 10000, 'return !editor();'); await espera(900); }
+      }
+      const comprobar = v => { const mal = []; if (clave(v.lineas) !== clave(pet.lineas)) mal.push('las líneas no son las pedidas'); if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total); return mal.join(' · '); };
+      const mal = comprobar(await ver('corregido sin guardar'));
+      if (pet.guardar !== true) { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal(), diferencias: mal || null }); return; }
+      if (mal) throw new Error('no guardo: ' + mal);
+      await fb('PATCH', ruta, { estado: 'guardando' });
+      pulsado = true;
+      if (!await enFV(page, "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&/btn-guardar__btn-activo/.test(b.className)); if(!b) return false; b.click(); return true;")) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
+      await espera(8000); await ver('tras guardar');
+      await abrir();
+      const mal2 = comprobar(await ver('releído'));
+      await fb('PATCH', ruta, { estado: mal2 ? 'revisar' : 'guardado', hecho: ahoraLocal(), diferencias: mal2 || null });
+      log('Corregir ' + pet.corregir + ': ' + (mal2 || 'guardado y comprobado')); return;
+    }
+    if (pet.documento === 'compra') throw new Error('las compras nuevas no se hacen por aquí');
+    await irAmbarx(page, base + '/nuevo'); await espera(4000);
+    if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
       const iso = pet.fechaOperacion.split('/').reverse().join('-');
       await escribirFV(page, 'la fecha de operación', "fecha('Fecha operación')", pet.fechaOperacion, 'return v===' + JSON.stringify(iso) + ';');
@@ -1017,21 +1085,31 @@ async function facturaVentaPedida(browser) {
     const ponerCliente = async cod => { await escribirFV(page, 'el cliente', 'campoCliente()', cod, "return v.startsWith(a0+' - ');"); await espera(1500); };
     // Serie: se elige por su texto en el desplegable, DESPUÉS del cliente (al poner el cliente AmbarX vuelve a su serie por defecto;
     // en la A, un cliente sin NIF como VENTA CONTADO MADRID CESAR no deja añadir líneas; en la C es factura simplificada)
+    // Los desplegables se eligen con el ratón de verdad: puestos por código se ven bien, pero AmbarX por dentro sigue con el valor anterior
+    const codigoVisto = () => enFV(page, "return hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{1,6}$/.test(String(f.value))&&f.getBoundingClientRect().left<300&&f.getBoundingClientRect().top<250).map(f=>f.value).join(',');");
+    const elegirConRaton = async (etiqueta, patron) => {
+      const abierto = () => enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); return !!(e&&e.opened);", etiqueta);
+      const BUSCA = "const e=hondo(document,'vaadin-select-item').find(i=>vis(i)&&!i.closest('vaadin-select-value-button')&&new RegExp(a0).test(txt(i))); if(!e) return null; e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2};";
+      for (let i = 0; i < 3; i++) {
+        // Abrir: primero con el teclado y, si no, por código; lo que cuenta para AmbarX es elegir la opción con un clic real
+        if (!await abierto()) { await enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); if(e){e.scrollIntoView({block:'center'}); e.focus();}", etiqueta); await espera(400); await page.keyboard.press('Enter'); await espera(1500); }
+        if (!await abierto()) { await enFV(page, "const e=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label===a0); if(e) e.opened=true;", etiqueta); await espera(1500); }
+        for (let t = 0; t < 8; t++) { let q = await enFV(page, BUSCA, patron); if (q) { await espera(400); q = await enFV(page, BUSCA, patron) || q; await page.mouse.click(q.x, q.y); await espera(1500); return; } await espera(500); }
+      }
+      await ver('desplegable ' + etiqueta).catch(() => {});
+      throw new Error('en «' + etiqueta + '» no sale la opción ' + patron + ' (abierto: ' + await abierto() + ')');
+    };
     const ponerSerie = async () => { if (pet.serie && await enFV(page, 'return serieVista();') !== pet.serie) {
-      const puesta = await page.evaluate(new Function('serie', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Serie'); if(!s) return 'sin desplegable';
-        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i)===serie&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
-        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está la serie '+serie; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.serie);
-      if (puesta) throw new Error('serie: ' + puesta);
+      const cod = await codigoVisto();
+      await elegirConRaton('Serie', '^' + pet.serie + '$');
       await hastaFV(page, 'la serie ' + pet.serie, 8000, 'return serieVista()===a0;', pet.serie);
       await espera(2000);
+      log('Factura de venta: serie ' + pet.serie + ', código ' + cod + ' → ' + await codigoVisto());
     } };
     // tipoFactura: 'F2' = simplificada, para clientes sin NIF (al poner el cliente queda en F1)
     const tipoVisto = () => enFV(page, "const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'),b=s&&s.querySelector('vaadin-select-value-button'); return b?txt(b):'';");
     const ponerTipo = async () => { if (!pet.tipoFactura || (await tipoVisto()).startsWith(pet.tipoFactura + ' ')) return;
-      const puesto = await page.evaluate(new Function('tipo', LIB_FV + `return (async()=>{ const s=hondo(document,'vaadin-select').find(x=>vis(x)&&x.label==='Tipo factura'); if(!s) return 'sin desplegable';
-        s.opened=true; await new Promise(r=>setTimeout(r,1200)); const it=hondo(document,'vaadin-select-item').find(i=>txt(i).startsWith(tipo+' ')&&i.value!=null&&i.value!==''&&i.value!==s.value); const v=it&&it.value; s.opened=false;
-        await new Promise(r=>setTimeout(r,400)); if(!v) return 'no está el tipo '+tipo; s.value=v; s.dispatchEvent(new Event('change',{bubbles:true})); return ''; })();`), pet.tipoFactura);
-      if (puesto) throw new Error('tipo de factura: ' + puesto);
+      await elegirConRaton('Tipo factura', '^' + pet.tipoFactura + ' ');
       await espera(2000);
       if (!(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) throw new Error('no consigo poner el tipo de factura ' + pet.tipoFactura); };
     // clienteLineas: cliente con el que se abren las líneas cuando con el definitivo AmbarX no las deja abrir; el definitivo se pone al final
@@ -1046,8 +1124,8 @@ async function facturaVentaPedida(browser) {
         const pasosFV = ['antes: ' + await estadoFV()];
         for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
         await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
-        if (!await abierto(30000)) {
-          pasosFV.push('a los 30 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
+        if (!await abierto(8000)) {
+          pasosFV.push('a los 8 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
           await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
           pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>vis(i)&&txt(i)); const e=o.find(i=>/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
           if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
@@ -1068,6 +1146,7 @@ async function facturaVentaPedida(browser) {
     if (pet.tipoFactura && !(await tipoVisto()).startsWith(pet.tipoFactura + ' ')) mal.push('tipo de factura ' + await tipoVisto());
     if (!v.cliente.startsWith(pet.cliente + ' - ')) mal.push('cliente ' + v.cliente);
     if (pet.serie && v.serie !== pet.serie) mal.push('serie ' + v.serie);
+    if (pet.fecha && v.fecha !== pet.fecha.split('/').reverse().join('-')) mal.push('fecha ' + v.fecha);
     if (pet.fechaOperacion && v.fechaOperacion !== pet.fechaOperacion.split('/').reverse().join('-')) mal.push('fecha de operación ' + v.fechaOperacion);
     if (JSON.stringify(v.lineas.map(l => [l.codigo, numFV(l.uds), numFV(l.precio)])) !== JSON.stringify(pet.lineas.map(l => [String(l.codigo), Number(l.uds), Number(l.precio)]))) mal.push('las líneas no son las pedidas');
     if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total);
@@ -1078,9 +1157,16 @@ async function facturaVentaPedida(browser) {
     const ok = await enFV(page, "const b=hondo(document,'vaadin-button').find(b=>vis(b)&&!b.disabled&&/btn-guardar__btn-activo/.test(b.className)); if(!b) return false; b.click(); return true;");
     if (!ok) { pulsado = false; throw new Error('no encuentro el botón de guardar'); }
     await espera(6000);
+    // Cliente sin NIF: AmbarX pregunta «Nif vacío… ¿Desea asignar la serie C a la factura?». Solo se acepta si ofrece la serie pedida. No se vuelve a pulsar guardar
+    if (pet.serie && await enFV(page, "return (document.body.innerText||'').replace(/\\s+/g,' ').includes('asignar la serie '+a0+' a la factura');", pet.serie)) {
+      await ver('aviso de NIF vacío'); await enFV(page, "const b=boton('Aceptar'); if(b) b.click();"); await espera(12000);
+    }
+    // Aviso del límite de la factura simplificada (400 €): solo tiene «Aceptar». Se cierra y se mira qué hace AmbarX
+    if (await enFV(page, "return /debe ser inferior o igual a/.test(document.body.innerText||'');")) { await ver('aviso de límite'); await enFV(page, "const b=boton('Aceptar'); if(b) b.click();"); await espera(8000); }
     const g = await ver('tras guardar');
     await fb('PATCH', ruta, { estado: /\/nuevo$/.test(g.url) ? 'revisar' : 'guardado', hecho: ahoraLocal(), url: g.url, avisos: g.avisos || null });
     log('Factura de venta: tras guardar ' + g.url + ' ' + g.avisos);
+    await verLista().catch(e => log('Factura de venta, lista: ' + e.message));
   } catch (e) {
     log('Factura de venta: ' + e.message);
     if (page) await ver('error').catch(() => {});
