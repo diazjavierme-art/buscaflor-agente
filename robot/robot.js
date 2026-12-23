@@ -1035,8 +1035,12 @@ async function facturaVentaPedida(browser) {
         await escribirFV(page, 'las unidades' + que, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
         await escribirFV(page, 'el precio' + que, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
         await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
-        await hastaFV(page, 'se cierra la edición' + que, 10000, 'return !editor();');
+        // Tras «Aceptar» AmbarX abre sola la línea siguiente: se espera a ver el cambio en la tabla y se cierra esa edición con «Cancelar»
+        let puesta = false;
+        for (let t = 0; t < 20 && !puesta; t++) { await espera(500); const ls = await enFV(page, 'return lineas();'); puesta = !!ls[i] && clave([ls[i]]) === clave([l]); }
+        if (!puesta) throw new Error('no se ve el cambio' + que);
         await espera(900);
+        if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await hastaFV(page, 'se cierra la edición' + que, 10000, 'return !editor();'); await espera(900); }
       }
       const comprobar = v => { const mal = []; if (clave(v.lineas) !== clave(pet.lineas)) mal.push('las líneas no son las pedidas'); if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total); return mal.join(' · '); };
       const mal = comprobar(await ver('corregido sin guardar'));
