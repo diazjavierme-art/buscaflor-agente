@@ -222,6 +222,8 @@ function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
     'si no aparece, déjala vacía (no pongas los tallos por ramo). OJO: hay fincas (Rosalinda y otras) que no escriben la medida, ' +
     'sino que tienen una COLUMNA por largo (cabeceras 120 110 100 90 80 70 60 50 40) y ponen el nº de ramos debajo de la que toca: ' +
     'entonces la medida de la línea es la CABECERA de la columna donde está su número de ramos (cada línea puede ir en una distinta). ' +
+    'En esas tablas el número suele ir pegado al borde DERECHO de su casilla (Ilusiones Garden / Quimbiamba): pertenece a la columna que ' +
+    'queda a la IZQUIERDA de esa raya, NO a la siguiente. Compruébalo con la fila de totales por columna, si la hay. ' +
     'Comprueba antes de responder que para cada línea ' +
     'paquetes × tallos_paquete × usd_tallo = importe de la línea, y que la suma de todas las líneas da el total de tallos y el total USD. ' +
     'Cargos que NO son flor (documentos, cajas, handling…): una línea tipo OTROS con variedad = el concepto, paquetes 1, tallos_paquete 1 y ' +
@@ -258,10 +260,52 @@ function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
       if (sinMedida(r3) < sm && (c3.ok || !c.ok)) { r = r3; c = c3; }
     }
   }
+  let avisoMedidas = '';
+  if (RX_MEDIDA_EN_COLUMNAS.test(String(r.finca || '') + ' ' + file.getName())) {
+    const v = votarMedidas_(r, () => {
+      const x = iaJson_(prompt + '\n\nATENCIÓN: en esta factura es fácil equivocarse de columna en la MEDIDA. Para cada línea, mira en qué casilla ' +
+        'está el número de ramos (va pegado a la raya derecha de SU casilla) y sube por esa misma casilla hasta la cabecera.',
+        blob, 'application/pdf', 8000, VUELOS.MODELO_FACTURAS);
+      if (x) repararFactura_(x);
+      return x;
+    });
+    r = v.r; avisoMedidas = v.aviso; c = cuadreFactura_(r);
+  }
   if (!c.ok) r._aviso = 'Factura ' + corto_(r.finca) + ' ' + (r.numero || '') + ': las líneas suman ' + c.tallos + ' tallos / ' +
     c.usd.toFixed(2) + ' USD y la factura dice ' + (r.tallos || '?') + ' tallos / ' + (r.total_usd || '?') + ' USD. Revísala.';
+  if (avisoMedidas) r._aviso = (r._aviso ? r._aviso + ' ' : '') + avisoMedidas;
   r._tipo = 'FINCA';
   return r;
+}
+
+// 23-12-2026: Ilusiones Garden (Quimbiamba) pone los ramos en columnas por largo, pegados a la raya derecha, y la IA los leía a veces
+// una medida de más (075-69145812 y 075-69149905: Freedom 80 como 90). Los totales cuadran igual, así que el cuadre no lo detecta.
+const RX_MEDIDA_EN_COLUMNAS = /ILUSIONES|QUIMBIAMBA/i;
+
+/** Variedades, medidas, ramos y precios de una lectura, para comparar dos lecturas de la misma factura */
+function firmaMedidas_(x) {
+  const g = {};
+  (x.lineas || []).forEach(l => {
+    const k = [String(l.variedad || '').toUpperCase().trim(), String(l.medida || '').replace(/\D/g, ''), Number(l.usd_tallo || 0).toFixed(3)].join('|');
+    g[k] = (g[k] || 0) + Number(l.paquetes || 0);
+  });
+  return Object.keys(g).sort().map(k => k + '|' + g[k]).join(';');
+}
+
+/**
+ * Confirma las medidas con otra lectura; si no coinciden, una tercera desempata. Sin dos lecturas iguales se queda la primera con aviso.
+ * Solo cuentan las lecturas que cuadran con el total de la factura.
+ */
+function votarMedidas_(r, releer) {
+  const lecturas = [r];
+  for (let i = 0; i < 2; i++) {
+    const x = releer();
+    if (!x || !cuadreFactura_(x).ok) continue;
+    const igual = lecturas.find(y => cuadreFactura_(y).ok && firmaMedidas_(y) === firmaMedidas_(x));
+    if (igual) return { r: igual, aviso: '' };
+    lecturas.push(x);
+  }
+  return { r: r, aviso: 'Factura ' + corto_(r.finca) + ' ' + (r.numero || '') + ': no se han podido confirmar las MEDIDAS (van en columnas). Compruébalas con el PDF.' };
 }
 
 /** Suma de tallos e importe de las líneas frente a los totales de la factura */
@@ -779,9 +823,10 @@ function normHawb_(h) { return String(h || '').toUpperCase().replace(/[^A-Z0-9]/
 /**
  * HAWB de una factura, normalizados. Una factura puede traer VARIOS (22-12-2026: Thanks Flowers 100 en la 075-69149231,
  * "L02526463, L02526471"): juntos no casaban con ningún HAWB de la Final Alert y la factura se quedaba fuera del inventario.
+ * 23-12-2026: también separados solo por un espacio (Thanks Flowers 102 en la 075-69149905, "S1474484 S1474497").
  */
 function hawbsFactura_(f) {
-  return String((f && f.hawb) || '').toUpperCase().split(/[,;\/&+]|\s+(?:Y|AND)\s+/).map(normHawb_).filter(h => h.length >= 5);
+  return String((f && f.hawb) || '').toUpperCase().replace(/([A-Z]{1,3}\d{6,9})\s+(?=[A-Z]{1,3}\d{6,9})/g, '$1,').split(/[,;\/&+]|\s+(?:Y|AND)\s+/).map(normHawb_).filter(h => h.length >= 5);
 }
 
 /** Filas de la Final Alert del vuelo (las que vuelan, con su HAWB). [] si no hay. */
@@ -2285,6 +2330,12 @@ function guardarPrecios_(p) {
   if (vals.length) sh.getRange(2, 1, vals.length, 3).setValues(vals);
 }
 const MAX_ERRORES_LECTURA = 6;   // 11-12-2026: un documento que falla 6 veces (p. ej. PDF vacío) deja de reintentarse cada hora
+// Facturas de rosas ya leídas con las líneas mal, corregidas a mano con el PDF: id de Drive → [variedad, medida, ramos de 25, USD/tallo]
+const LINEAS_CORREGIDAS = {
+  // 23-12-2026: Ilusiones 001005-0012301 (075-69149905), leída con todas las medidas una de más
+  '18kaIsJT1A53BBvHsNaZipxUGZ_4p6pzT': [['FREEDOM', '80', 13, 0.40], ['FREEDOM', '70', 5, 0.35], ['PINK MONDIAL', '70', 2, 0.35],
+    ['GOTCHA', '60', 4, 0.35], ['MONDIAL', '70', 4, 0.35]]
+};
 function cargarDocs_() {
   const sh = hojaDocs_(), out = {}, errores = {};
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().forEach(r => {
@@ -2303,6 +2354,8 @@ function cargarDocs_() {
       const e = empresaGrupo_(nombreProveedor_(data.finca), data.finca, data.numero);
       if (e) data.finca = e.toUpperCase();
     }
+    if (LINEAS_CORREGIDAS[r[0]]) data.lineas = LINEAS_CORREGIDAS[r[0]].map(l =>
+      ({ tipo: 'ROSAS', variedad: l[0], medida: l[1], paquetes: l[2], tallos_paquete: 25, usd_tallo: l[3] }));
     out[r[0]] = { awb: r[1], tipo: tipo, data: data, nombre: String(r[3] || '') };
   });
   // Errores repetidos: se da el documento por leído (tipo ERROR) para no llamar a la IA cada hora con él
