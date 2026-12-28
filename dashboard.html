@@ -174,6 +174,12 @@ tbody tr:hover td,tr:hover td{background:var(--color-paper)}
 .vacio{color:var(--color-muted);font-size:var(--text-sm);padding:var(--space-lg) 0;text-align:center}
 /* 19-12-2026 (Javier): etiquetas sin albarán ni factura */
 #etqCard{border:1px solid var(--color-down)}
+/* 28-12-2026 (Javier): comprobar antes de pagar a fincas y transitarios */
+.pagForm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--space-sm);margin:var(--space-md) 0}
+@media (max-width:40rem){.pagForm{grid-template-columns:minmax(0,1fr)}}
+#pagRes td{padding-left:0} #pagRes .chip{white-space:normal}
+.pagForm label{font-size:var(--text-sm);color:var(--color-muted);display:grid;gap:var(--space-2xs)}
+.pagForm select,.pagForm input{width:100%;min-height:44px;padding:0 var(--space-sm);font-size:16px;border:var(--rule-hair) solid var(--color-rule-2);border-radius:var(--radius-input);background:var(--color-cotton);color:var(--color-ink)}
 .etq{padding:var(--space-sm) 0;border-top:var(--rule-hair) solid var(--color-rule)}
 .etq:first-child{border-top:0}
 .etq .cli{font-weight:600;font-size:var(--text-md)}
@@ -274,6 +280,10 @@ button:disabled{cursor:not-allowed}
     <div class="card" id="etqCard" style="display:none"><h3>Etiquetas sin albarán ni factura</h3><div class="sub">Siguen abiertas en la app de etiquetas y reservan stock. Ciérralas con su albarán o factura de AmbarX, o anúlalas si no salieron.</div><div id="etqLista"></div></div>
     <div class="card" id="borCard" style="display:none;border:1px solid var(--color-down)"><h3>Cajas borradas que siguen en AmbarX</h3><div class="sub">Se borraron en la app de etiquetas, pero la app las mete igual en el albarán o la factura. Quítalas en AmbarX y pulsa «Ya quitado».</div><div id="borLista"></div></div>
     <div class="card" id="dudaCard" style="display:none"><h3>Facturas de compra en duda</h3><div class="sub">No se han pasado a AmbarX porque falta decidir algo. Siguen aquí hasta que se resuelva la duda.</div><div id="dudaLista"></div></div>
+    <div class="card" id="pagRepCard" style="display:none;border:1px solid var(--color-down)"><h3>Pagos repetidos</h3><div class="sub">La misma factura o guía sale en dos transferencias, o hay dos por el mismo importe. Si es un error, pide al banco que anule la última o al proveedor que la aplique a otra factura.</div><div id="pagRepLista"></div></div>
+    <div class="card" id="pagCard" style="display:none"><h3>Comprobar antes de pagar</h3><div class="sub">Elige el proveedor y pega el concepto de la transferencia, con sus guías o facturas. Te dice cuáles ya están pagadas.</div>
+      <div class="pagForm"><label>Proveedor<select id="pagProv"></select></label><label>Guías o facturas<input id="pagRefs" type="text" autocomplete="off" placeholder="3271 3175 3293, o desde 17858 a 18379"></label></div>
+      <div id="pagRes" aria-live="polite"></div></div>
     <div class="card"><h3>Avisos</h3><div id="rAvisos"></div></div><!-- 19-12-2026 (Javier): avisos arriba, antes de «Clientes que más compran» -->
     <div class="grid2">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
@@ -744,7 +754,7 @@ function pintar(){
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
       horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
     '';   // 10-12-2026 (Javier): sin la información de vuelos
-  pintarEtiq(); pintarDudas(); pintarBorradas();
+  pintarEtiq(); pintarDudas(); pintarBorradas(); pintarPagosRep(); pintarPagos();
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
@@ -866,7 +876,7 @@ function etqPista(d,prods){
 }
 function pintarEtiq(){
   var ids=etiqSinCerrar(), card=document.getElementById('etqCard'); if(!card) return;
-  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.filter(etiqAtrasada).length+nD+borradasPendientes().length},'*'); }catch(e){}
+  try{ var nD=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'dashboard', n:ids.filter(etiqAtrasada).length+nD+borradasPendientes().length+pagosRepetidos().length},'*'); }catch(e){}
   card.style.display=ids.length?'':'none'; if(!ids.length){ document.getElementById('etqLista').innerHTML=''; return; }
   document.getElementById('etqLista').innerHTML=ids.map(function(k){
     var d=D.etiq[k], prods=etqProductos(d), p=etqPista(d,prods), nC=cajasVivas(d).length, ab=String(d.abierto||'');
@@ -908,6 +918,78 @@ function pintarDudas(){
     return '<div class="etq"><div class="cli">'+esc(String(f.proveedor||'Proveedor').replace(/^\d+\s+/,''))+'</div><div class="sub">Factura '+esc(f.numero||f.archivo||'')+' · '+esc(fe.slice(8,10)+'-'+fe.slice(5,7))+(f.total!=null?' · '+esc(eur2(+f.total)):'')+'</div><div class="pista medio" style="margin-top:8px">'+esc(nota||'Sin detalle de la duda.')+'</div></div>'; }).join('');
   return ids.length;
 }
+/* ---------- pagos a fincas y transitarios (28-12-2026, Javier) ----------
+   buscaflor/pagosExterior lo publica el buzón (PagosDuplicados.gs) cada 4 horas y al entrar un justificante.
+   Solo sabe de los pagos cuyo justificante se ha subido. */
+function usd(n,m){ return num(n,2)+' '+(m||'USD'); }
+function pagDia(f){ f=String(f||''); return f.slice(8,10)+'-'+f.slice(5,7)+(f.slice(0,4)!==String(new Date().getFullYear())?'-'+f.slice(0,4):''); }
+function pagNom(x){ return x.a+(x.n?' · '+x.n:''); }
+function pagosRepetidos(){ if(!D.pagosVistos) return []; var R=(D.pagos||{}).repetidos||{}, V=D.pagosVistos; return Object.keys(R).filter(function(k){ return !V[k]; }).map(function(k){ return R[k]; }).sort(function(a,b){ return String(b.ahora.f).localeCompare(String(a.ahora.f)); }); }
+function pintarPagosRep(){
+  var L=pagosRepetidos(), card=document.getElementById('pagRepCard'); if(!card) return;
+  card.style.display=L.length?'':'none';
+  document.getElementById('pagRepLista').innerHTML=L.map(function(r){
+    var its=arr(r.items), que=its.length?its.map(function(x){ return '<span>'+esc(pagNom(x)+' · '+usd(x.i,r.moneda))+'</span>'; }).join(''):arr(r.refs).map(function(x){ return '<span>'+esc(x)+'</span>'; }).join('')||'<span>Mismo importe</span>';
+    var lin=function(t,p){ return t+' el '+pagDia(p.f)+', '+usd(p.i,r.moneda)+' («'+(p.c||'sin concepto')+'»)'; };
+    return '<div class="etq"><div class="cli">'+esc(r.proveedor)+(r.importe?' · '+esc(usd(r.importe,r.moneda)):'')+'</div><div class="prods">'+que+'</div>'+
+      '<div class="pista '+(r.seguro?'no':'medio')+'">'+(r.seguro?'':'Puede no ser un error: los importes no cuadran del todo. ')+esc(lin('Pagado',r.antes)+' y otra vez '+lin('',r.ahora).trim())+'.</div>'+
+      '<div class="btns"><button class="btnF" data-pag-visto="'+esc(r.id)+'">Resuelto</button></div></div>';
+  }).join('');
+}
+function pagProvs(){ var P=(D.pagos||{}).proveedores||{}; return Object.keys(P).sort(function(a,b){ return a.localeCompare(b); }); }
+function pintarPagos(){
+  var card=document.getElementById('pagCard'), sel=document.getElementById('pagProv'); if(!card) return;
+  var ks=pagProvs(); card.style.display=ks.length?'':'none'; if(!ks.length) return;
+  if(sel.dataset.ks!==ks.join('|')){ var v=sel.value; sel.innerHTML='<option value="">Elige proveedor</option>'+ks.map(function(k){ return '<option value="'+esc(k)+'">'+esc(D.pagos.proveedores[k].nombre||k)+'</option>'; }).join(''); sel.value=ks.indexOf(v)>=0?v:''; sel.dataset.ks=ks.join('|'); }
+  pagComprobar();
+}
+/* Qué facturas dice el texto. Igual que el buzón: número exacto, últimas cifras o guía. Los rangos van por fecha, como el estado de cuenta. */
+function pagBuscar(F, texto){
+  var dig=function(s){ return String(s||'').replace(/\D/g,''); }, sin0=function(s){ return dig(s).replace(/^0+/,''); };
+  var hall=[], no=[], dudosos=[], add=function(x){ if(hall.indexOf(x)<0) hall.push(x); };
+  var una=function(t){ var n=sin0(t), d=dig(t), m=F.filter(function(x){ return x.n&&sin0(x.n)===n; });
+    if(!m.length&&n.length>=4) m=F.filter(function(x){ var y=sin0(x.n); return y.length>n.length&&y.slice(-n.length)===n; });
+    if(!m.length&&d.length>=4) m=F.filter(function(x){ return dig(x.a).slice(-d.length)===d; });
+    return m; };
+  var c=' '+String(texto||'')+' ';
+  c=c.replace(/\b\d{3}\s*-?\s*(\d{4})[\s-]?(\d{4})\b/g,'$1$2');   // 075-68013271, 075 6801 3271
+  c=c.replace(/(\d{4,})\s*(?:a|al|hasta)\s+(?:la\s+|el\s+)?(\d{4,})/gi,function(_,a,b){
+    var x=una(a), y=una(b); if(!x.length) no.push(a); if(!y.length) no.push(b);
+    if(x.length&&y.length){ var fs=x.concat(y).map(function(i){return i.f;}).sort(); F.forEach(function(i){ if(i.f>=fs[0]&&i.f<=fs[fs.length-1]) add(i); }); }
+    else x.concat(y).forEach(add);
+    return ' '; });
+  (c.match(/\d{3,}/g)||[]).forEach(function(t){ if(sin0(t).length<3) return; var m=una(t); if(!m.length) no.push(t); else { if(m.length>1) dudosos.push(t); m.forEach(add); } });
+  return {hall:hall.sort(function(a,b){ return a.f<b.f?-1:a.f>b.f?1:0; }), no:no, dudosos:dudosos};
+}
+function pagComprobar(){
+  var k=document.getElementById('pagProv').value, t=document.getElementById('pagRefs').value, el=document.getElementById('pagRes');
+  var P=((D.pagos||{}).proveedores||{})[k]; if(!P){ el.innerHTML=''; return; }
+  var F=arr(P.facturas), act=String(D.pagos.actualizado||''), pie='<div class="sub">Leído el '+esc(pagDia(act)+' a las '+act.slice(11,16))+'. Solo cuentan los pagos con el justificante subido.</div>';
+  var fila=function(x,cl,txt){ return '<tr><td>'+esc(pagNom(x))+'<div class="sub">'+esc(pagDia(x.f))+'</div>'+chip(cl,txt)+'</td><td style="text-align:right;white-space:nowrap">'+esc(usd(x.i,x.m))+'</td></tr>'; };
+  var tot=function(L){ var m={}; L.forEach(function(x){ m[x.m]=(m[x.m]||0)+x.i; }); return Object.keys(m).map(function(c){ return usd(m[c],c); }).join(' + ')||usd(0); };
+  if(!/\d{3}/.test(t)){
+    var pe=F.filter(function(x){ return !x.p; });
+    el.innerHTML='<div class="sub">Pendiente de '+esc(P.nombre||k)+': <b>'+esc(tot(pe))+'</b> en '+pe.length+(pe.length===1?' factura':' facturas')+'.</div>'+(pe.length?'<div class="scroll"><table>'+pe.map(function(x){ return fila(x,'ok','Pendiente'); }).join('')+'</table></div>':'')+pie; return;
+  }
+  var r=pagBuscar(F,t), ya=[], ojo=[], libres=[];
+  var filas=r.hall.map(function(x){ var pg=arr(x.pg), s=pg.filter(function(p){return p.s;}), u=(s.length?s:pg).slice(-1)[0];
+    if(s.length){ ya.push(x); return fila(x,'bad','Ya pagada el '+s.map(function(p){return pagDia(p.f);}).join(' y el ')); }
+    if(pg.length||x.p){ ojo.push(x); return fila(x,'warn',u?'Entró en el pago del '+pagDia(u.f)+', sin cuadrar':'Consta como pagada'); }
+    libres.push(x); return fila(x,'ok','Pendiente'); }).join('');
+  var cab=ya.length?'<div class="pista no"><b>No pagues '+(ya.length===1?'esta':'estas '+ya.length)+':</b> '+esc(ya.map(pagNom).join(', '))+' ya '+(ya.length===1?'está pagada':'están pagadas')+' ('+esc(tot(ya))+').</div>':'';
+  if(ojo.length) cab+='<div class="pista medio">Comprueba antes de pagar: '+esc(ojo.map(pagNom).join(', '))+'.</div>';
+  if(r.no.length) cab+='<div class="pista medio">No encuentro '+esc(r.no.join(', '))+' en '+esc(P.nombre||k)+'.</div>';
+  if(r.dudosos.length) cab+='<div class="pista medio">'+esc(r.dudosos.join(', '))+' coincide con varias facturas. Mira la lista.</div>';
+  if(!ya.length&&!ojo.length&&!r.no.length&&libres.length) cab='<div class="pista ok">Ninguna consta como pagada.</div>';
+  el.innerHTML='<div class="etq">'+cab+(filas?'<div class="scroll"><table>'+filas+'<tr><td><b>Pendiente de esta lista</b></td><td style="text-align:right;white-space:nowrap"><b>'+esc(tot(libres))+'</b></td></tr></table></div>':'')+'</div>'+pie;
+}
+document.getElementById('pagProv').addEventListener('change',pagComprobar);
+document.getElementById('pagRefs').addEventListener('input',pagComprobar);
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-pag-visto]'); if(!b) return;
+  if(!confirm('¿Está resuelto este pago repetido?\n\nSe quita de los avisos.')) return;
+  b.disabled=true; db.ref('buscaflor/pagosRevisados/'+b.dataset.pagVisto).set(new Date().toISOString());
+});
 document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-etq-ok],[data-etq-anular]'); if(!b) return;
   var t=new Date(), iso=hoyISO(t)+'T'+t.toTimeString().slice(0,8), k=b.dataset.etqOk||b.dataset.etqAnular, d=(D.etiq||{})[k]; if(!d) return;
@@ -933,6 +1015,8 @@ oir('buscaflor/stockAmbarx','stock');
 oirUna('buscaflor/vuelos','vuelos', function(v){return v||{};});
 oir('buscaflor/pedidosClientes','pedidos', function(v){return v||{};});
 oir('buscaflor/etiquetas/documentos','etiq', function(v){return v||{};});
+oir('buscaflor/pagosExterior','pagos', function(v){return v||{};});
+oir('buscaflor/pagosRevisados','pagosVistos', function(v){return v||{};});
 oir('buscaflor/importaciones','importaciones', function(v){return v||{};});   // 19-12-2026: facturas de compra en duda (nodo pequeño)
 // 10-12-2026: antes se bajaba todo buscaflor/reparto (12 MB con firmas y PDF) y la app tardaba mucho en abrir.
 // Ahora: los documentos solo del día (el repartidor solo reparte lo del día; Javier 10-12-2026) (lo anterior ya está en las ventas de AmbarX) y un resumen ligero de las entregas.

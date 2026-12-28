@@ -26,3 +26,6 @@ Si alguien cambia algo en el editor, se perderá en la siguiente subida.
 - PedidosDrive.gs: pedidos de clientes que Claude deja en «Buscaflor / 08 Pedidos / _Pedidos para la app»
   (texto con el formato de «Cargar varios pedidos» de la app). Cada 10 min se meten en la app de pedidos
   (Firebase buscaflor/pedidosClientes) y el archivo pasa a «Cargados»; si algo no cuadra va a «_Revisar» con aviso.
+
+- PagosDuplicados.gs: avisa si una factura o guía de una finca o transitario está en dos pagos y publica en Firebase
+  (buscaflor/pagosExterior) lo pendiente y lo pagado, para comprobarlo en el Resumen de la app antes de transferir.

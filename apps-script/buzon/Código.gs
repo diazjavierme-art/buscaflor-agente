@@ -748,6 +748,7 @@ function procesarBuzon() {
     try { recruzarPagos_(false); } catch (e) { Logger.log('Cruce de pagos: ' + e); }
     try { corregirPagosPorImporte0912_(false); } catch (e) { Logger.log('Corrección pagos 09-12: ' + e); }
     try { aplicarPagosPorImporte_(false); } catch (e) { Logger.log('Pagos por importe: ' + e); }
+    try { revisarPagosDuplicados_(false); } catch (e) { Logger.log('Pagos duplicados: ' + e); }
     try { carguerasSoloGuias_(false); } catch (e) { Logger.log('Cargueras solo guías: ' + e); }
     reprocesarPendientes_(ctx, t0);
     recolocarSinVuelo_(ctx, t0);
