@@ -125,18 +125,47 @@ function pdPublicar_(nombre, pagos, items, desde) {
   return { facturas: facturas, repetidos: repetidos };
 }
 
+/** Lo que hay dentro de varias carpetas → [{ id, title, padre }]. */
+function pdHijos_(ids, carpetas) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 25) {
+    const lote = ids.slice(i, i + 25);
+    let token;
+    do {
+      const r = Drive.Files.list({ maxResults: 1000, pageToken: token, fields: 'nextPageToken,items(id,title,parents(id))',
+        q: 'trashed = false and mimeType ' + (carpetas ? '=' : '!=') + " 'application/vnd.google-apps.folder' and (" + lote.map(id => "'" + id + "' in parents").join(' or ') + ')' });
+      (r.items || []).forEach(f => {
+        const p = (f.parents || []).filter(x => lote.indexOf(x.id) >= 0)[0];
+        if (p) out.push({ id: f.id, title: f.title, padre: p.id });
+      });
+      token = r.nextPageToken;
+    } while (token);
+  }
+  return out;
+}
+
 /** A mano: revisarPagosDuplicados(). El buzón la llama cada 4 horas y siempre que entra un justificante. */
 function revisarPagosDuplicados() { revisarPagosDuplicados_(true); }
 function revisarPagosDuplicados_(forzar) {
+  const t0 = Date.now();
+  // el resultado de cada pasada queda en buscaflor/pagosExteriorEstado: el registro de Apps Script no se ve desde fuera
+  const estado = o => UrlFetchApp.fetch(PDUP_DB + 'pagosExteriorEstado.json' + fbAuth_(), { method: 'put', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify(Object.assign({ fecha: Utilities.formatDate(new Date(), 'Europe/Madrid', "yyyy-MM-dd'T'HH:mm:ss"), segundos: Math.round((Date.now() - t0) / 1000) }, o)) });
+  try {
+    const n = pdRevisar_(forzar, t0);
+    if (n) estado(Object.assign({ ok: true }, n));
+  } catch (e) { estado({ ok: false, error: String(e && e.message || e).slice(0, 300) }); throw e; }
+}
+function pdRevisar_(forzar, t0) {
   const props = PropertiesService.getScriptProperties();
   const ss = getRegistro_(), sh = ss.getSheetByName('Pagos exterior');
   if (!sh || sh.getLastRow() < 2) return;
   const filas = sh.getLastRow();
   // cada 4 horas (recorre todas las carpetas de proveedor y gasta cuota de ejecución) o en cuanto entra un pago nuevo
-  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
+  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS2') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
   // si esta pasada no termina, se repite dentro de una hora
-  props.setProperties({ PDUP_FILAS: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
-  const t0 = Date.now(), tz = ss.getSpreadsheetTimeZone();
+  props.setProperties({ PDUP_FILAS2: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
+  const tz = ss.getSpreadsheetTimeZone();
   const dia = (v, z) => v instanceof Date ? Utilities.formatDate(v, z, 'yyyy-MM-dd') : String(v).slice(0, 10);
 
   // pagos por carpeta de proveedor (la misma que usa el cruce, así los alias valen igual)
@@ -150,20 +179,26 @@ function revisarPagosDuplicados_(forzar) {
       concepto: String(r[COL_CRUCE - 1] || ''), pagadas: r[COL_CRUCE + 1], estado: String(r[COL_CRUCE + 3] || ''), procesado: dia(r[9], tz) });
   });
 
-  // facturas de cada carpeta de proveedor
-  const sub = (c, n) => { const it = c.getFoldersByName(n); return it.hasNext() ? it.next() : null; };
-  const provs = getOrCreatePath_([FOLDERS.IMPORTACION, 'Por proveedor']).getFolders(), itemsDe = {};
-  while (provs.hasNext()) {
-    if (Date.now() - t0 > 100 * 1000) { Logger.log('Pagos duplicados: sin tiempo, se deja para la próxima pasada'); return; }
-    const c = provs.next(), nombre = c.getName(), bases = [c];
-    if (GRUPOS_EMPRESAS[nombre]) GRUPOS_EMPRESAS[nombre].forEach(e => { const s = sub(c, e.nombre); if (s) bases.push(s); });
-    let items = [];
-    bases.forEach(b => {
-      const pe = sub(b, 'Pendientes de pago'), pa = sub(b, 'Pagadas');
-      items = items.concat(pe ? facturasDeCarpeta_(pe, false) : [], pa ? facturasDeCarpeta_(pa, true) : []);
-    });
-    itemsDe[nombre] = pdUnicos_(items);
-  }
+  // facturas de cada carpeta de proveedor (en bloque con la API de Drive: carpeta a carpeta no daba tiempo)
+  const itemsDe = {}, provs = pdHijos_([getOrCreatePath_([FOLDERS.IMPORTACION, 'Por proveedor']).getId()], true);
+  const provDe = {}, estadoDe = {};
+  provs.forEach(c => { provDe[c.id] = c.title; itemsDe[c.title] = []; });
+  const subs = pdHijos_(provs.map(c => c.id), true), empresas = [];
+  const anotar = (c, nombre) => { if (c.title === 'Pendientes de pago' || c.title === 'Pagadas') estadoDe[c.id] = { nombre: nombre, pagada: c.title === 'Pagadas' }; };
+  subs.forEach(c => {
+    const nombre = provDe[c.padre];
+    anotar(c, nombre);
+    if ((GRUPOS_EMPRESAS[nombre] || []).some(e => e.nombre === c.title)) { provDe[c.id] = nombre; empresas.push(c.id); }
+  });
+  pdHijos_(empresas, true).forEach(c => anotar(c, provDe[c.padre]));
+  const archivos = {};
+  pdHijos_(Object.keys(estadoDe), false).forEach(f => { (archivos[f.padre] = archivos[f.padre] || []).push({ getName: () => f.title }); });
+  Object.keys(archivos).forEach(id => {
+    let i = 0; const xs = archivos[id], e = estadoDe[id];
+    itemsDe[e.nombre] = itemsDe[e.nombre].concat(facturasDeCarpeta_({ getFiles: () => ({ hasNext: () => i < xs.length, next: () => xs[i++] }) }, e.pagada));
+  });
+  Object.keys(itemsDe).forEach(n => { itemsDe[n] = pdUnicos_(itemsDe[n]); });
+  if (!Object.keys(archivos).length) throw new Error('Drive no ha devuelto ninguna factura');
 
   const lim = new Date(); lim.setMonth(lim.getMonth() - PDUP_MESES);
   const desde = Utilities.formatDate(lim, tz, 'yyyy-MM-dd');
@@ -177,9 +212,10 @@ function revisarPagosDuplicados_(forzar) {
 
   const datos = { actualizado: Utilities.formatDate(new Date(), 'Europe/Madrid', "yyyy-MM-dd'T'HH:mm:ss"), proveedores: proveedores, repetidos: repetidos };
   const resp = UrlFetchApp.fetch(PDUP_DB + 'pagosExterior.json' + fbAuth_(), { method: 'put', contentType: 'application/json', payload: JSON.stringify(datos), muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) Logger.log('Pagos duplicados: Firebase respondió ' + resp.getResponseCode());
-  else props.setProperty('PDUP_TS', String(t0));
+  if (resp.getResponseCode() !== 200) throw new Error('Firebase respondió ' + resp.getResponseCode());
+  props.setProperty('PDUP_TS', String(t0));
   pdAvisar_(Object.keys(repetidos).map(k => repetidos[k]), props);
+  return { proveedores: Object.keys(proveedores).length, repetidos: Object.keys(repetidos).length };
 }
 
 /** Un solo aviso por cada par de pagos. */
