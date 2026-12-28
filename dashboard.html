@@ -965,6 +965,8 @@ function pagComprobar(){
   var k=document.getElementById('pagProv').value, t=document.getElementById('pagRefs').value, el=document.getElementById('pagRes');
   var P=((D.pagos||{}).proveedores||{})[k]; if(!P){ el.innerHTML=''; return; }
   var F=arr(P.facturas), act=String(D.pagos.actualizado||''), pie='<div class="sub">Leído el '+esc(pagDia(act)+' a las '+act.slice(11,16))+'. Solo cuentan los pagos con el justificante subido.</div>';
+  var sue=arr(P.sinEnlazar).sort(function(a,b){ return a.f<b.f?1:-1; });
+  if(sue.length) pie='<div class="etq"><div class="pista medio"><b>Ojo:</b> '+(sue.length===1?'hay un pago que no he podido enlazar con sus facturas. Lo que cubre puede':'hay '+sue.length+' pagos que no he podido enlazar con sus facturas. Lo que cubren puede')+' salir como pendiente.'+sue.map(function(x){ return '<br>'+esc(pagDia(x.f)+' · '+usd(x.i,x.m)+' · «'+(x.c||'sin concepto')+'»'); }).join('')+'</div></div>'+pie;
   var fila=function(x,cl,txt){ return '<tr><td>'+esc(pagNom(x))+'<div class="sub">'+esc(pagDia(x.f))+'</div>'+chip(cl,txt)+'</td><td style="text-align:right;white-space:nowrap">'+esc(usd(x.i,x.m))+'</td></tr>'; };
   var tot=function(L){ var m={}; L.forEach(function(x){ m[x.m]=(m[x.m]||0)+x.i; }); return Object.keys(m).map(function(c){ return usd(m[c],c); }).join(' + ')||usd(0); };
   if(!/\d{3}/.test(t)){
