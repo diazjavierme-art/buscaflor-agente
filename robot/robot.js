@@ -998,7 +998,7 @@ async function facturaVentaPedida(browser) {
   if (!pet || pet.estado !== 'pedida' || !/^[\w-]+$/.test(String(pet.id || '')) || (!pet.soloLista && !Array.isArray(pet.verDocumentos) && ((!pet.cliente && !(pet.corregir && pet.contiene)) || !Array.isArray(pet.lineas) || !pet.lineas.length))) return;
   fvOcupado = true;
   let page = null, n = 0, pulsado = false;
-  const base = { albaran: 'ventas/albaranes', compra: 'compras/facturas' }[pet.documento] || 'ventas/facturas';   // 'compra' solo vale para corregir o mirar
+  const base = { albaran: 'ventas/albaranes', compra: 'compras/facturas', albaranCompra: 'compras/albaranes' }[pet.documento] || 'ventas/facturas';   // 'compra' y 'albaranCompra' solo valen para corregir o mirar
   const ver = async nombre => {
     const v = await enFV(page, `return { url: location.pathname, cliente: (campoCliente()||{}).value||'', serie: serieVista(), codigo: hondo(document,'vaadin-text-field,vaadin-integer-field,vaadin-number-field,vaadin-big-decimal-field').filter(f=>vis(f)&&/^\\d{4,6}$/.test(String(f.value))).map(f=>f.value).join(','),
       fecha: (fecha('Fecha')||{}).value||'', fechaOperacion: (fecha('Fecha operación')||{}).value||'', bases: (porLabel('Bases')||{}).value||'', total: (porLabel('Total')||{}).value||'', lineas: lineas(),
@@ -1075,7 +1075,7 @@ async function facturaVentaPedida(browser) {
       await fb('PATCH', ruta, { estado: mal2 ? 'revisar' : 'guardado', hecho: ahoraLocal(), diferencias: mal2 || null });
       log('Corregir ' + pet.corregir + ': ' + (mal2 || 'guardado y comprobado')); return;
     }
-    if (pet.documento === 'compra') throw new Error('las compras nuevas no se hacen por aquí');
+    if (pet.documento === 'compra' || pet.documento === 'albaranCompra') throw new Error('las compras nuevas no se hacen por aquí');
     await irAmbarx(page, base + '/nuevo'); await espera(4000);
     if (pet.fecha) await escribirFV(page, 'la fecha', "fecha('Fecha')", pet.fecha, 'return v===' + JSON.stringify(pet.fecha.split('/').reverse().join('-')) + ';');
     if (pet.fechaOperacion) {
