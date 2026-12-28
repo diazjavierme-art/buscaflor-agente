@@ -20,6 +20,8 @@ const PDUP_MESES = 12;                    // facturas pagadas más antiguas que 
 
 function pdDig_(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
 function pdSin0_(s) { return pdDig_(s).replace(/^0+/, ''); }
+/** Número de factura para comparar: solo cifras sin ceros delante o, si no lleva ninguna cifra, el texto tal cual. */
+function pdNum_(s) { return pdSin0_(s) || String(s == null ? '' : s).trim().toUpperCase(); }
 function pdTol_(importe) { return Math.max(1, Math.min(25, Math.abs(importe) * 0.01)); }
 function pdSuma_(items) { return Math.round(items.reduce((a, it) => a + it.importe, 0) * 100) / 100; }
 
@@ -27,13 +29,13 @@ function pdSuma_(items) { return Math.round(items.reduce((a, it) => a + it.impor
 function pdUnicos_(items) {
   const m = {}, porNum = {};
   items.forEach(it => {
-    const k = [pdSin0_(it.num), pdDig_(it.awb), it.importe.toFixed(2), it.moneda].join('|');
+    const k = [pdNum_(it.num), pdDig_(it.awb), it.importe.toFixed(2), it.moneda].join('|');
     if (!m[k]) m[k] = { num: it.num || '', awb: it.awb, fecha: it.fecha, importe: it.importe, moneda: it.moneda, pagada: false };
     if (it.pagada) m[k].pagada = true;
   });
   const out = Object.keys(m).map(k => m[k]).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
-  out.forEach(it => { const n = pdSin0_(it.num); if (n) (porNum[n] = porNum[n] || {})[pdDig_(it.awb)] = 1; });
-  out.forEach(it => { it.ambiguo = !!it.num && Object.keys(porNum[pdSin0_(it.num)]).length > 1; });
+  out.forEach(it => { const n = pdNum_(it.num); if (n) (porNum[n] = porNum[n] || {})[pdDig_(it.awb)] = 1; });
+  out.forEach(it => { it.ambiguo = !!it.num && Object.keys(porNum[pdNum_(it.num)] || {}).length > 1; });
   return out;
 }
 
@@ -41,7 +43,7 @@ function pdUnicos_(items) {
 function pdCobertura_(p, items) {
   if (/^(DESHECHO|APLICADO|NO APLICA)/.test(p.estado)) return null;
   const ids = String(p.pagadas == null ? '' : p.pagadas).split(',').map(s => s.trim()).filter(Boolean);
-  const cub = items.filter(it => ids.some(id => /^Gu[ií]a/i.test(id) ? pdDig_(it.awb) === pdDig_(id) : !!it.num && pdSin0_(it.num) === pdSin0_(id)));
+  const cub = items.filter(it => ids.some(id => /^Gu[ií]a/i.test(id) ? pdDig_(it.awb) === pdDig_(id) : !!it.num && pdNum_(it.num) === pdNum_(id)));
   const dif = xs => Math.abs(p.importe - pdSuma_(xs));
   const tol = pdTol_(p.importe);
   const misma = xs => xs.every(it => it.moneda === p.moneda);
@@ -162,9 +164,9 @@ function pdRevisar_(forzar, t0) {
   if (!sh || sh.getLastRow() < 2) return;
   const filas = sh.getLastRow();
   // cada 4 horas (recorre todas las carpetas de proveedor y gasta cuota de ejecución) o en cuanto entra un pago nuevo
-  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS2') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
+  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS3') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
   // si esta pasada no termina, se repite dentro de una hora
-  props.setProperties({ PDUP_FILAS2: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
+  props.setProperties({ PDUP_FILAS3: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
   const tz = ss.getSpreadsheetTimeZone();
   const dia = (v, z) => v instanceof Date ? Utilities.formatDate(v, z, 'yyyy-MM-dd') : String(v).slice(0, 10);
 
