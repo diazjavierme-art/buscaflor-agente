@@ -124,7 +124,10 @@ function pdPublicar_(nombre, pagos, items, desde) {
       procesado: r.ahora.procesado || ''
     };
   });
-  return { facturas: facturas, repetidos: repetidos };
+  // pagos que no se han podido enlazar con facturas: lo que cubren puede seguir saliendo como pendiente, y la app lo avisa
+  const sinEnlazar = pagos.filter((p, i) => p.fecha >= desde && !/^CUADRA/.test(p.estado) && (!cob[i] || !cob[i].items.length))
+    .map(p => ({ f: p.fecha, i: p.importe, m: p.moneda, c: p.concepto }));
+  return { facturas: facturas, repetidos: repetidos, sinEnlazar: sinEnlazar };
 }
 
 /** Lo que hay dentro de varias carpetas → [{ id, title, padre }]. */
@@ -164,9 +167,9 @@ function pdRevisar_(forzar, t0) {
   if (!sh || sh.getLastRow() < 2) return;
   const filas = sh.getLastRow();
   // cada 4 horas (recorre todas las carpetas de proveedor y gasta cuota de ejecución) o en cuanto entra un pago nuevo
-  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS3') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
+  if (!forzar && String(filas) === props.getProperty('PDUP_FILAS4') && Date.now() - Number(props.getProperty('PDUP_TS') || 0) < 4 * 3600 * 1000 - 5 * 60 * 1000) return;
   // si esta pasada no termina, se repite dentro de una hora
-  props.setProperties({ PDUP_FILAS3: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
+  props.setProperties({ PDUP_FILAS4: String(filas), PDUP_TS: String(Date.now() - 3 * 3600 * 1000) });
   const tz = ss.getSpreadsheetTimeZone();
   const dia = (v, z) => v instanceof Date ? Utilities.formatDate(v, z, 'yyyy-MM-dd') : String(v).slice(0, 10);
 
@@ -209,7 +212,7 @@ function pdRevisar_(forzar, t0) {
     const pagos = (porProv[nombre] || []).sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
     const r = pdPublicar_(nombre, pagos, itemsDe[nombre] || [], desde);
     r.repetidos.forEach(x => { repetidos[x.id] = x; });
-    if (r.facturas.length) proveedores[pdClave_(nombre)] = { nombre: nombre, facturas: r.facturas };
+    if (r.facturas.length || r.sinEnlazar.length) proveedores[pdClave_(nombre)] = { nombre: nombre, facturas: r.facturas, sinEnlazar: r.sinEnlazar };
   });
 
   const datos = { actualizado: Utilities.formatDate(new Date(), 'Europe/Madrid', "yyyy-MM-dd'T'HH:mm:ss"), proveedores: proveedores, repetidos: repetidos };
