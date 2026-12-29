@@ -152,6 +152,8 @@ input[type=checkbox]{width:20px;height:20px;}
 .card-head b{font-size:16.5px;}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;}
 .chips .tag{margin-left:0;}
+.chip.porconf{background:var(--rojo);color:#fff;}
+.card.porconf,.pa-card.porconf{border:2px dashed var(--rojo);}
 .lin{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--filo);}
 .lin-a{min-width:0;font-size:14.5px;}
 .lin-n{text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap;font-size:15px;}
@@ -285,7 +287,7 @@ body.pantalla header#cab{position:static;}
       <button class="btn primario ancho" id="btnInterpretar" onclick="interpretar()">Interpretar pedido</button>
       <div class="cargando" id="cargando">Leyendo el pedido…</div>
       <details id="detLote"><summary>Cargar varios pedidos de una vez</summary>
-        <p class="nota">Pega el bloque que te pasa Claude: cada pedido empieza por «Cliente:» y cada línea lleva el código del artículo entre paréntesis, como (#584). Se carga tal cual, sin interpretar.</p>
+        <p class="nota">Pega el bloque que te pasa Claude: cada pedido empieza por «Cliente:» y cada línea lleva el código del artículo entre paréntesis, como (#584). Con «Estado: por confirmar» el pedido queda marcado hasta que lo confirmes. Se carga tal cual, sin interpretar.</p>
         <textarea id="inLote" placeholder="Cliente: FRANCISCO MANUEL EGEA (#1)&#10;Fecha de entrega: 06/11/2026&#10;11 paq FREEDOM 60 (#4)&#10;1500 tallos CLAVEL FCY MIXTO (#346) - 3 cajas&#10;&#10;Cliente: …" oninput="_lote=null;document.getElementById('btnLote').disabled=true;"></textarea>
         <div class="fila-btn">
           <button class="btn" onclick="comprobarLote()">Comprobar</button>
@@ -635,15 +637,19 @@ function pintar(){
   document.getElementById('listaCerrados').innerHTML = ce.length ? ce.map(tarjeta).join('') : '<div class="vacio">Sin pedidos cerrados todavía.</div>';
   pintarExtras();
 }
+// Pedido que Claude ha subido solo desde WhatsApp y que Javier aún no ha dado por bueno.
+// Reserva stock como cualquier pedido abierto, pero se ve marcado y no sale en el Excel de AmbarX.
+function porConf(p){ return !!(p && p.porConfirmar && p.estado==='abierto'); }
 function tarjeta(id){
   var p=_pedidos[id], c=calcularPedido(p), abierto=p.estado==='abierto', pct=Math.round(c.avance*100);
   var chips=[];
+  if(porConf(p)) chips.push('<span class="chip porconf">POR CONFIRMAR</span>');
   if(c.cierres.length) chips.push('<span class="tag cerr">'+esc(c.cierres.join(' + '))+'</span>');
   if(!abierto) chips.push('<span class="tag ab">'+esc(p.estado)+'</span>');
   if(esSV(p)) chips.push('<span class="chip warn">San Valentín</span>');
   if(p.confirmacion) chips.push('<span class="chip ok">Confirmado</span>');
   if(p.exportado) chips.push('<span class="chip n">En AmbarX</span>');
-  var h='<div class="card"><div class="card-head"><div style="min-width:0;"><b>'+esc(p.cliente.nombre||'Sin cliente')+'</b>'+
+  var h='<div class="card'+(porConf(p)?' porconf':'')+'"><div class="card-head"><div style="min-width:0;"><b>'+esc(p.cliente.nombre||'Sin cliente')+'</b>'+
     (p.cliente.codigo?' <span class="cod">#'+esc(p.cliente.codigo)+'</span>':'')+
     '<div class="sub">Entrega '+fmtFecha(p.fechaEntrega)+' · '+c.cajas+' caja'+(c.cajas!==1?'s':'')+'</div>'+
     (chips.length?'<div class="chips">'+chips.join('')+'</div>':'')+'</div>'+
@@ -663,7 +669,8 @@ function tarjeta(id){
   if(p.nota) h+='<div class="sub" style="margin-top:8px;">📝 '+esc(p.nota)+'</div>';
   if(abierto && esContado(p.cliente)) h+='<div class="alerta oro" style="margin-top:8px;">Cliente de contado: las cajas no se asignan solas. Vincúlalas desde ⋯</div>';
   if(abierto && c.cierres.length) h+='<div class="alerta ok">Ya hay albarán/factura en AmbarX para estas cajas. Si está todo, termínalo.</div>';
-  if(abierto) h+='<div class="fila-btn"><button class="btn primario" onclick="terminarPedido(\''+id+'\')">✓ Terminado · '+pct+'%</button></div>';
+  if(porConf(p)) h+='<div class="fila-btn"><button class="btn primario" onclick="darPorConfirmado(\''+id+'\')">✓ Confirmar pedido</button></div>';
+  else if(abierto) h+='<div class="fila-btn"><button class="btn primario" onclick="terminarPedido(\''+id+'\')">✓ Terminado · '+pct+'%</button></div>';
   return h+'<div id="conf-'+id+'"></div></div>';
 }
 
@@ -729,8 +736,9 @@ function elegirOp(i){ var o=_ops[i]; cerrarMenu(); if(o && o.fn) setTimeout(o.fn
 function menuPedido(id){
   var p=_pedidos[id]; if(!p) return; var ab=p.estado==='abierto', cod=p.cliente.codigo;
   abrirMenu(p.cliente.nombre||'Pedido', [
+    porConf(p) && {i:'✓', t:'Confirmar pedido', d:'Quita la marca «Por confirmar»', fn:function(){ darPorConfirmado(id); }},
     ab && {i:'✎', t:'Editar pedido', fn:function(){ editarPedido(id); }},
-    p.estado!=='cancelado' && {i:'✉', t:'Confirmar al cliente', d:'Email, WhatsApp o copiar el texto', fn:function(){ abrirConfirmar(id); }},
+    p.estado!=='cancelado' && {i:'✉', t:'Enviar confirmación al cliente', d:'Email, WhatsApp o copiar el texto', fn:function(){ abrirConfirmar(id); }},
     cod && {i:'📄', t:'Pedidos de este cliente en PDF', fn:function(){ listadoCliente(cod); }},
     ab && esContado(p.cliente) && {i:'🔗', t:'Vincular cajas impresas', fn:function(){ vincularCajas(id); }},
     !ab && {i:'↺', t:'Reabrir pedido', fn:function(){ reabrirPedido(id); }},
@@ -895,11 +903,11 @@ function pintarPantalla(ids, fu){
       return '<div class="pa-lin '+cls+(flash?' flash':'')+'"><span>'+esc(nombre)+' <span class="cod">#'+esc(l.codigo)+'</span>'+(l.nota?'<span class="nt">'+esc(l.nota)+'</span>':'')+'</span><span class="n">'+num+' <span class="sub">'+unidadDe(l.codigo)+'</span></span></div>';
     }).join('');
     filas+=x.c.fuera.map(function(f){ return '<div class="pa-lin fuera"><span>+ '+esc(nombreArt(f.codigo))+' (no estaba en el pedido)</span><span class="n">'+f.servido+'</span></div>'; }).join('');
-    return '<div class="pa-card'+(x.c.completo?' completo':'')+(cambio?' flash':'')+'"><h2>'+esc(x.p.cliente.nombre)+(x.c.completo?' ✓':'')+'</h2>'+
+    return '<div class="pa-card'+(porConf(x.p)?' porconf':'')+(x.c.completo?' completo':'')+(cambio?' flash':'')+'"><h2>'+esc(x.p.cliente.nombre)+(x.c.completo?' ✓':'')+'</h2>'+(porConf(x.p)?'<span class="chip porconf">POR CONFIRMAR</span>':'')+
       (x.p.vieneDe?'<div class="sub" style="color:#8a6a1f;">'+esc(x.p.nota||'Pendiente de un pedido anterior')+'</div>':'')+
       '<div class="sub">Entrega '+fmtFecha(x.p.fechaEntrega)+' · '+x.c.cajas+' caja'+(x.c.cajas!==1?'s':'')+' · '+Math.round(x.c.avance*100)+'%'+(x.c.cierres.length?' · <span class="tag cerr">'+esc(x.c.cierres.join(' + '))+'</span>':'')+'</div>'+
       '<div class="barra"><div style="width:'+Math.round(x.c.avance*100)+'%"></div></div>'+filas+
-      '<div class="fila-btn" style="margin:10px 0 0;"><button class="btn peq" onclick="terminarPedido(\''+x.id+'\')">✓ Terminado</button></div></div>';
+      '<div class="fila-btn" style="margin:10px 0 0;">'+(porConf(x.p)?'<button class="btn peq primario" onclick="darPorConfirmado(\''+x.id+'\')">✓ Confirmar pedido</button>':'<button class="btn peq" onclick="terminarPedido(\''+x.id+'\')">✓ Terminado</button>')+'</div></div>';
   }).join('')+'</div>';
   _servPrevio=nuevoPrevio;
   el.innerHTML=h;
@@ -926,6 +934,26 @@ function cerrarPedido(id){
   refPedidos.child(id).update({estado:'cerrado', cerrado:ahoraISO(), docsVinculados: objDocs(c.docs)});
   toast('Pedido cerrado');
 }
+// Suma unas líneas a las de un pedido (mismo código: se suman cantidades y se juntan notas)
+function sumarLineas(actuales, nuevas){
+  var ex={};
+  lineasArray(actuales).forEach(function(l){ ex[l.codigo]=Object.assign({},l); });
+  lineasArray(nuevas).forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
+  return Object.values(ex);
+}
+// Quita la marca «Por confirmar». Si el cliente ya tiene otro pedido confirmado para ese día, se juntan
+// en ese (un solo pedido abierto por cliente y día), avisando antes.
+function darPorConfirmado(id){
+  var p=_pedidos[id]; if(!porConf(p)) return;
+  var otro=pedidoAbiertoDe(p.cliente, id, p.fechaEntrega, false), ahora=ahoraISO(), upd={};
+  if(otro){
+    if(!confirm(p.cliente.nombre+' ya tiene otro pedido confirmado para el '+fmtFecha(p.fechaEntrega)+'.\n\n¿Juntar los dos? Las cantidades se suman.\n\nSi es el mismo pedido repetido, pulsa Cancelar y cancela este.')) return;
+    var o=_pedidos[otro];
+    upd[otro+'/lineas']=sumarLineas(o.lineas, p.lineas); upd[otro+'/nota']=[o.nota,p.nota].filter(Boolean).join(' · '); upd[otro+'/actualizado']=ahora;
+    upd[id+'/estado']='cancelado'; upd[id+'/cerrado']=ahora; upd[id+'/pasaA']=otro; upd[id+'/porConfirmar']=null;
+  } else { upd[id+'/porConfirmar']=null; upd[id+'/confirmadoEl']=ahora; upd[id+'/actualizado']=ahora; }
+  refPedidos.update(upd).then(function(){ toast(otro?'Confirmado y sumado al otro pedido':'Pedido confirmado'); }).catch(function(e){ toast('⚠ No se guardó: '+e.message); });
+}
 function objDocs(arr){ var o={}; arr.forEach(function(d){o[d]=true;}); return o; }
 function cancelarPedido(id){ if(!confirm('¿Cancelar este pedido? Deja de reservar stock.')) return; refPedidos.child(id).update({estado:'cancelado', cerrado:ahoraISO()}); toast('Pedido cancelado'); }
 function reabrirPedido(id){
@@ -934,9 +962,10 @@ function reabrirPedido(id){
   if(otro){ toast('Ese cliente ya tiene otro pedido abierto para ese día'); return; }
   refPedidos.child(id).update({estado:'abierto', cerrado:null}); toast('Pedido reabierto');
 }
-function pedidoAbiertoDe(cli, excluir, fecha){
+// marca: true = solo los «por confirmar»; false = solo los confirmados; sin indicar = cualquiera
+function pedidoAbiertoDe(cli, excluir, fecha, marca){
   if(esContado(cli)) return null;
-  return Object.keys(_pedidos).find(function(id){ var p=_pedidos[id]; return p && id!==excluir && p.estado==='abierto' && String(p.cliente.codigo)===String(cli.codigo) && (!fecha || (p.fechaEntrega||'')===fecha); }) || null;
+  return Object.keys(_pedidos).find(function(id){ var p=_pedidos[id]; return p && id!==excluir && p.estado==='abierto' && String(p.cliente.codigo)===String(cli.codigo) && (!fecha || (p.fechaEntrega||'')===fecha) && (marca===undefined || porConf(p)===marca); }) || null;
 }
 function vincularCajas(id){
   var p=_pedidos[id];
@@ -1219,12 +1248,14 @@ function leerLote(texto){
     var mc=t.match(/^cliente\s*:\s*(.*)$/i);
     if(mc){
       var cod=(mc[1].match(/\(#\s*(\d+)\)/)||[])[1]||null;
-      act={cliente:{codigo:cod, nombre:mc[1].replace(/\(#\s*\d+\)/,'').trim()}, fecha:'', nota:'', lineas:[], errores:[]};
+      act={porConfirmar:false, cliente:{codigo:cod, nombre:mc[1].replace(/\(#\s*\d+\)/,'').trim()}, fecha:'', nota:'', lineas:[], errores:[]};
       pedidos.push(act); return;
     }
     if(!act) return;
     var mf=t.match(/^fecha(?: de entrega)?\s*:\s*(.*)$/i);
     if(mf){ act.fecha=fechaDeTexto(mf[1]); if(!act.fecha) act.errores.push('Fecha no válida: '+mf[1]); return; }
+    var me=t.match(/^estado\s*:\s*(.*)$/i);
+    if(me){ if(/^por confirmar$/i.test(me[1].trim())) act.porConfirmar=true; else act.errores.push('Estado no válido: '+me[1]); return; }
     var mn=t.match(/^nota\s*:\s*(.*)$/i);
     if(mn){ act.nota=mn[1].trim(); return; }
     var ml=t.match(/^(\d+(?:[.,]\d+)?)\s+.*?\(#\s*(\d+)\)\s*(?:[-–—]\s*(.*))?$/);
@@ -1238,7 +1269,7 @@ function leerLote(texto){
     if(!p.fecha) p.fecha=diaSiguiente(fechaISO());
     if(!p.lineas.length) p.errores.push('Sin líneas');
     p.lineas.forEach(function(l){ if(!art(l.codigo)) p.errores.push('Artículo #'+l.codigo+' no existe'); });
-    p.existente=pedidoAbiertoDe(p.cliente, null, p.fecha);
+    p.existente=pedidoAbiertoDe(p.cliente, null, p.fecha, p.porConfirmar); p.otraMarca=pedidoAbiertoDe(p.cliente, null, p.fecha, !p.porConfirmar);
   });
   return pedidos;
 }
@@ -1248,6 +1279,8 @@ function comprobarLote(){
   var malos=ps.filter(function(p){return p.errores.length;}).length;
   el.innerHTML=ps.map(function(p){
     return '<div class="alerta'+(p.errores.length?'':' ok')+'"><b>'+esc(p.cliente.nombre)+'</b> <span class="cod">#'+esc(p.cliente.codigo)+'</span> · entrega '+fmtFecha(p.fecha)+' · '+p.lineas.length+' línea'+(p.lineas.length!==1?'s':'')+
+      (p.porConfirmar?' <span class="chip porconf">POR CONFIRMAR</span>':'')+
+      (p.otraMarca?'<div class="sub">Ojo: ya tiene otro pedido '+(p.porConfirmar?'confirmado':'por confirmar')+' ese día. Este se guarda aparte.</div>':'')+
       (p.existente?'<div class="sub">Ya tiene pedido abierto ese día: las líneas se sumarán a ese pedido.</div>':'')+
       p.errores.map(function(e){return '<div>⚠ '+esc(e)+'</div>';}).join('')+
       '<div class="sub">'+p.lineas.map(function(l){return esc(l.cantidad+' '+nombreArt(l.codigo));}).join(' · ')+'</div></div>';
@@ -1267,15 +1300,15 @@ function cargarLote(){
       if(l.nota) porCod[l.codigo].nota = porCod[l.codigo].nota ? porCod[l.codigo].nota+' · '+l.nota : l.nota;
     });
     var finales=Object.keys(porCod).map(function(c){ var l=porCod[c]; var disp=fisico(c)-(pend[c]||0); l.pedir = disp < l.cantidad; return l; });
-    var otro=pedidoAbiertoDe(r.cliente, null, r.fecha);
+    var otro=pedidoAbiertoDe(r.cliente, null, r.fecha, r.porConfirmar);
     if(otro){
-      var p=_pedidos[otro], ex={};
-      lineasArray(p.lineas).forEach(function(l){ ex[l.codigo]=Object.assign({},l); });
-      finales.forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
-      promesas.push(refPedidos.child(otro).update({lineas:Object.values(ex), actualizado:ahora, nota:[p.nota,r.nota].filter(Boolean).join(' · ')}));
+      var p=_pedidos[otro];
+      promesas.push(refPedidos.child(otro).update({lineas:sumarLineas(p.lineas, finales), actualizado:ahora, nota:[p.nota,r.nota].filter(Boolean).join(' · ')}));
     } else {
       var id='P'+sello+'_'+r.cliente.codigo+'_'+i;
-      promesas.push(refPedidos.child(id).set({ id:id, cliente:r.cliente, fechaEntrega:r.fecha, nota:r.nota, lineas:finales, origen:'lote', textoOriginal:'', creado:ahora, actualizado:ahora, estado:'abierto' }));
+      var nuevo={ id:id, cliente:r.cliente, fechaEntrega:r.fecha, nota:r.nota, lineas:finales, origen:'lote', textoOriginal:'', creado:ahora, actualizado:ahora, estado:'abierto' };
+      if(r.porConfirmar) nuevo.porConfirmar=true;
+      promesas.push(refPedidos.child(id).set(nuevo));
     }
   });
   Promise.all(promesas).then(function(){
@@ -1432,7 +1465,7 @@ function menuConfirmar(id){
     {i:'💬', t:'Por WhatsApp', d:wa?'Al '+wa.slice(2):'Eliges el contacto en WhatsApp', fn:function(){ confirmarWhatsApp(id); }},
     {i:'📋', t:'Copiar el texto', fn:function(){ confirmarCopiar(id); }}]);
 }
-function marcarConfirmado(id, via, a){ refPedidos.child(id).update({confirmacion:{via:via, fecha:ahoraISO(), a:a||''}}); }
+function marcarConfirmado(id, via, a){ refPedidos.child(id).update({confirmacion:{via:via, fecha:ahoraISO(), a:a||''}}); if(porConf(_pedidos[id])) darPorConfirmado(id); }
 function confirmarEmail(id){
   var p=_pedidos[id], to=(document.getElementById('cfEm-'+id).value||'').trim();
   var lst=listaEmails(to); if(!lst.length){ toast('Escribe un email válido (varios, separados por punto y coma)'); return; }
@@ -1474,7 +1507,7 @@ function listadoCliente(c){
     var body=cp.lineas.map(function(l){
       var u=unidadDe(l.codigo), d=nombreArt(l.codigo), pr=esSV(p)?precioSV(l.codigo):null;
       tot[d]=tot[d]||{q:0,u:u}; tot[d].q+=l.cantidad; if(pr!=null) importe+=pr*l.cantidad; else if(esSV(p)) sinPrecio=true;
-      var x=a[l.codigo], st = x&&x.st==='espera' ? 'En espera' : (x&&x.st==='parcial' ? nf(x.ok)+' aseguradas' : (l.pendiente===0 ? 'Servido' : (l.servido ? 'Servido '+nf(l.servido) : 'Pedido')));
+      var x=a[l.codigo], st = x&&x.st==='espera' ? 'En espera' : (x&&x.st==='parcial' ? nf(x.ok)+' aseguradas' : (l.pendiente===0 ? 'Servido' : (l.servido ? 'Servido '+nf(l.servido) : (porConf(p) ? 'Por confirmar' : 'Pedido'))));
       if(x && (x.st==='espera'||x.st==='parcial')) hayEspera=true;
       return [d, nf(l.cantidad)+' '+u, pr!=null?eur(pr):(esSV(p)?'Tarifa':''), st];
     });
@@ -1513,7 +1546,7 @@ function pdfPreparacion(fecha){
     if(y>250){ doc.addPage(); y=18; }
     if(x.z!==z0){ z0=x.z; doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(z0.toUpperCase(),15,y); y+=6; }
     doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text(String(x.p.cliente.nombre||'')+(x.p.cliente.codigo?' (#'+x.p.cliente.codigo+')':''), 15, y);
-    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text(x.p.id+(esSV(x.p)?' · San Valentín':''), 195, y, {align:'right'}); y+=4;
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text((porConf(x.p)?'POR CONFIRMAR · ':'')+x.p.id+(esSV(x.p)?' · San Valentín':''), 195, y, {align:'right'}); y+=4;
     if(x.p.nota){ doc.text(doc.splitTextToSize('Notas: '+x.p.nota,180),15,y); y+=4; }
     var body=x.c.lineas.filter(function(l){return l.pendiente>0;}).map(function(l){
       var d=nombreArt(l.codigo), u=unidadDe(l.codigo); tot[d]=tot[d]||{q:0,u:u}; tot[d].q+=l.pendiente;
@@ -1536,9 +1569,9 @@ function pdfPreparacion(fecha){
 function exportarAmbarx(todos){
   if(typeof XLSX==='undefined'){ toast('No se ha cargado el generador de Excel. Recarga la página.'); return; }
   var ps=Object.keys(_pedidos).map(function(id){return _pedidos[id];}).filter(function(p){
-    return p && p.estado==='abierto' && p.cliente && p.cliente.codigo && (todos || !p.exportado);
+    return p && p.estado==='abierto' && !porConf(p) && p.cliente && p.cliente.codigo && (todos || !p.exportado);
   }).sort(function(a,b){ return String(a.creado||'').localeCompare(String(b.creado||'')); });
-  if(!ps.length){ toast(todos?'No hay pedidos abiertos con cliente de AmbarX':'No hay pedidos pendientes de pasar a AmbarX'); return; }
+  if(!ps.length){ toast(todos?'No hay pedidos confirmados con cliente de AmbarX':'No hay pedidos pendientes de pasar a AmbarX'); return; }
   var rows=[['DOC','TIPO','SERIE','FECHA','CLIENTE','PROVEEDOR','REFERENCIA','FECHA_REFERENCIA','ALMACEN','OBSERVACIONES','ARTICULO','DESCRIPCION','CANTIDAD','PRECIO','DTO1','DTO2','DTO3','IVA%','LOTE','CADUCIDAD']];
   ps.forEach(function(p){
     var f=new Date((p.creado||ahoraISO()).slice(0,10)+'T12:00:00');
