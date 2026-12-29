@@ -26,6 +26,8 @@ function me_clave_(s) { return String(s == null ? '' : s).replace(/[.#$\/\[\]\s]
 
 /** Para comparar nombres de proveedor: «HNOS. PALACIOS» = «Hnos. Palacios». */
 function me_igual_(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+/** TFDC SAS factura por The Farm Direct (Javier, 29-12-2026): en Mermas sale con ese nombre y va a su carpeta. */
+function me_finca_(n) { return /^tfdc\b/i.test(n) ? 'The Farm Direct' : n; }
 /** Un nombre todo en mayúsculas se escribe normal («FLORES MIRANDA» → «Flores Miranda»), para que salga una sola vez. */
 function me_nombreEs_(s) {
   s = String(s || '').trim();
@@ -58,7 +60,7 @@ function me_lineas_(docs, nac, dias) {
     var hs = hawbsFactura_(f), hv = vuelan[x.awb];
     if (hv && hs.length && !hs.some(function (h) { return hv.set[h]; })) return;
     corregirTipoOtros_(f);
-    var finca = provFactura_(f), kf = [finca, f.numero, normHawb_(f.hawb), x.awb].join('|');
+    var finca = me_finca_(provFactura_(f)), kf = [finca, f.numero, normHawb_(f.hawb), x.awb].join('|');
     if (vistas[kf]) return; vistas[kf] = 1;
     // La misma flor en dos cajas de la factura (mismo paquete y precio) es una sola línea: «4 de 24», no 14 y 10 por separado
     var juntas = {};
@@ -105,7 +107,7 @@ function me_proveedores_(lineas, nac) {
   while (it.hasNext()) {
     var n = it.next().getName();
     if (/^[_.]/.test(n) || CARGUERAS_GUIA.indexOf(n) >= 0 || /cargo|vallinoto|cargex|transitario/i.test(n)) continue;
-    if (GRUPOS_EMPRESAS[n]) GRUPOS_EMPRESAS[n].forEach(function (e) { poner(e.nombre, 'EXT'); }); else poner(n, 'EXT');
+    if (GRUPOS_EMPRESAS[n]) GRUPOS_EMPRESAS[n].forEach(function (e) { poner(e.nombre, 'EXT'); }); else poner(me_finca_(n), 'EXT');
   }
   Object.keys(nac.compras || {}).forEach(function (id) { poner(me_nombreEs_((nac.compras[id] || {}).nombre), 'ES'); });
   poner('Verdnatura', 'ES');
