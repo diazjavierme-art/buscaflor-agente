@@ -515,6 +515,12 @@ function casaVuelo(c, nota, x){
   if(t==='CLAVEL') return false;
   var n=atributos(nota).color; return !n || n===i.color;
 }
+// Nota con varios colores y cantidades («10 blanca, 5 rosa»): [{q:10,nota:'blanca'},{q:5,nota:'rosa'}] si suman lo que falta; si no, la nota entera
+function partesNota(nota, falta){
+  var ps=[], rx=/(\d+)\s*(?:paq\w*\.?\s*)?(?:de\s+)?([^\d,;·+]+)/gi, m;
+  while((m=rx.exec(String(nota||'')))) if(atributos(m[2]).color) ps.push({q:+m[1], nota:m[2]});
+  return ps.length>1 && ps.reduce(function(s,x){return s+x.q;},0)===falta ? ps : [{q:falta, nota:nota}];
+}
 function sumarDias(iso, n){ var d=new Date(iso.slice(0,10)+'T12:00:00'); d.setDate(d.getDate()+n); return fechaISO(d); }
 // Llegada a Sevilla: la confirmada, la prevista o, si no hay, la salida del vuelo + 2 días (la misma regla que AmbarX)
 function llegadaVuelo(v){ return (v.llegada&&v.llegada.fecha) || v.llegadaPrevista || (v.salida ? sumarDias(v.salida,2) : ''); }
@@ -561,12 +567,12 @@ function repartir(pedidos){
       if(sinColor(l)!==cualquiera) return;
       var o=res[p.id][i];
       [l.codigo].concat(l.alternativas||[]).forEach(function(c){
-        viene.forEach(function(x){
-          if(!o.pedir || !x.queda || x.fecha>((p.fecha||'')>hoy?p.fecha:hoy) || !casaVuelo(c,l.nota,x)) return;
-          var t=Math.min(o.pedir,x.queda); x.queda-=t; o.pedir-=t;
+        partesNota(l.nota, +l.falta||0).forEach(function(n){ viene.forEach(function(x){
+          if(!o.pedir || !n.q || !x.queda || x.fecha>((p.fecha||'')>hoy?p.fecha:hoy) || !casaVuelo(c,n.nota,x)) return;
+          var t=Math.min(o.pedir,n.q,x.queda); x.queda-=t; o.pedir-=t; n.q-=t;
           var ya=o.camino.find(function(y){ return y.guia===x.guia; });
           if(ya) ya.q+=t; else o.camino.push({q:t, guia:x.guia, fecha:x.fecha});
-        });
+        }); });
       });
     });
   }); });
