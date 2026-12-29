@@ -279,8 +279,11 @@ function xlsx(filas) { // filas: array de arrays; Date -> fecha dd/mm/yyyy; núm
 const sinAcentos = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const COLORES = { RED: 'ROJO', WHITE: 'BLANCO', PINK: 'ROSA', 'LIGHT PINK': 'ROSA', YELLOW: 'AMARILLO', ORANGE: 'NARANJA', PURPLE: 'MORADO', CARAMEL: 'CARAMELO', BURGUNDY: 'BURGUNDY', FUCHSIA: 'FUCSIA', FUCSIA: 'FUCSIA', 'DARK PINK': 'FUCSIA', BICOLOR: 'BICOLOR', MIX: 'MIXTO', MIXED: 'MIXTO' };
 const GENERICOS = [[/^CALA\b/, '868'], [/^LO\b|^LILIUM ORIENTAL/, '352'], [/^HC\b|^HYPERICUM|^HIPERICUM/, '587'], [/^TANACETUM|^MANZANILLA/, '298'], [/^EUCALIPTO/, '903']];
+// 29-12-2026 (Javier): Verdnatura escribió «· Rosa Mondial SEL» en vez de «RS Mondial SEL» y el robot creó un artículo repetido.
+// Se quita lo que haya delante del nombre y «Rosa <variedad> <calidad>» se lee como «RS <variedad> <calidad>».
+const formaRS = nombre => String(nombre || '').replace(/^[^\p{L}\p{N}]+/u, '').replace(/^rosas?\s+(?=.+\s(?:SEL|SUP|FCY|PRE|EXT)\s*$)/i, 'RS ');
 function buscarIgual(nombre, medida, cat) {
-  const n = sinAcentos(nombre), porDesc = d => Object.values(cat).find(a => sinAcentos(a.descripcion) === d);
+  const n = sinAcentos(formaRS(nombre)), porDesc = d => Object.values(cat).find(a => sinAcentos(a.descripcion) === d);
   let m = /^CL (.+?) (FCY|FANCY|SEL|SELECT)\b/.exec(n);
   if (m) { const col = COLORES[m[1]]; if (col) { const f = /^F/.test(m[2]); const a = porDesc(f ? 'CLAVEL FCY ' + col : 'CLAVEL SELECT ' + col) || (f ? porDesc('CLAVEL FANCY ' + col) : porDesc('CLAVEL ' + col + ' SELECT')); if (a) return { codigo: a.codigo, factor: 1, desc: a.descripcion }; } return null; }
   m = /^ALS\b.*\b(FCY|SEL|SUP)\b/.exec(n);
@@ -297,7 +300,7 @@ const SIGLAS_VN = [[/^HYD\b/, 'HORTENSIA'], [/^RSR\b/, 'ROSA RAMIFICADA'], [/^RS
   [/^PAN TEN\b/, 'PANICULATA TINTURADA'], [/^PAN\b/, 'PANICULATA'], [/^RANUN( ELE)?\b/, 'RANUNCULO']];
 const COLORES_HORTENSIA = { 'CANDY PINK': 'ROSA', 'GREEN EMERALD': 'VERDE ESMERALDA', GREEN: 'VERDE', BLUE: 'AZUL' };
 function nombreClaro(nombre, medida) {
-  let n = sinAcentos(nombre).replace(/[^A-Z0-9 .,+\/&-]/g, '').replace(/[.#$\/\[\]]/g, '-').replace(/\s+/g, ' ').trim();
+  let n = sinAcentos(formaRS(nombre)).replace(/[^A-Z0-9 .,+\/&-]/g, '').replace(/[.#$\/\[\]]/g, '-').replace(/\s+/g, ' ').trim();
   if (/^HYD\b/.test(n)) { // las hortensias de AmbarX van por color, sin calidad ni medida
     n = n.replace(/^HYD\s*/, '').replace(/\s+(FCY|SEL|SUP|PRE|EXT)$/, '');
     const tint = /^(PINTAD[OA]|TENID[OA]|TEN)\b/.test(n), color = n.replace(/^(PINTAD[OA]|TENID[OA]|TEN)\s*/, '');
@@ -413,7 +416,7 @@ async function grabarVerdnatura(browser) {
         for (const l of t.lineas || []) {
           const medida = ((/(\d+)\s*cm/i.exec(l.detalle || '') || [])[1]) || '';
           const clave = (l.nombre + '|' + medida).replace(/[.#$\/\[\]]/g, '-');
-          let e = equiv[clave];
+          let e = equiv[clave] || equiv[(formaRS(l.nombre) + '|' + medida).replace(/[.#$\/\[\]]/g, '-')];   // la misma rosa escrita «RS …» ya puede tener su equivalencia
           if (!e) {
             e = buscarIgual(l.nombre, medida, cat);
             if (e) { e = { ...e, origen: 'busqueda' }; usados.push(l.nombre + ' ' + medida + ' → ' + e.codigo + ' ' + e.desc); }
