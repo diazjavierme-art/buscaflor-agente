@@ -55,7 +55,7 @@ td:first-child{font-family:'IBM Plex Sans',sans-serif;}
 .cod{color:var(--gris);font-size:10.5px;font-family:'IBM Plex Mono',monospace;}
 .ok{color:var(--verde);} .pend{color:var(--oro);font-weight:600;} .exceso{color:var(--rojo);}
 .tag{display:inline-block;font-size:10px;font-weight:600;padding:1px 6px;border-radius:10px;margin-left:4px;vertical-align:middle;}
-.tag.pedir{background:var(--rojo);color:#fff;} .tag.cerr{background:var(--verde);color:#fff;} .tag.ab{background:var(--navy-suave);color:var(--navy);}
+.tag.pedir{background:var(--rojo);color:#fff;} .tag.camino{background:var(--navy);color:#fff;} .tag.llego{background:#f3e3b3;color:#5c4510;} .tag.cerr{background:var(--verde);color:#fff;} .tag.ab{background:var(--navy-suave);color:var(--navy);}
 .linea{border:1px solid var(--filo);border-radius:6px;padding:8px;margin:6px 0;background:var(--papel);}
 .linea.duda{border-color:var(--oro);}
 .linea .top{display:flex;gap:6px;align-items:center;}
@@ -309,7 +309,7 @@ body.pantalla header#cab{position:static;}
       </div>
       <div class="sub" id="revClienteInfo"></div>
       <label>Fecha de entrega</label>
-      <input type="date" id="revFecha">
+      <input type="date" id="revFecha" onchange="_rev.fecha=this.value;_rev.nota=document.getElementById('revNota').value;pintarRevision()">
       <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:13px;color:var(--tinta);"><input type="checkbox" id="revSV" style="width:auto;"> Pedido de San Valentín 2027 (flor por orden de llegada)</label>
       <label>Líneas</label>
       <div id="revLineas"></div>
@@ -361,6 +361,7 @@ var refPet       = db.ref('buscaflor/peticiones'); // petición de actualizar el
 var refProvArt   = db.ref('buscaflor/proveedoresArticulo'); // fincas/proveedores de cada artículo (última fecha de compra)
 
 var _pedidos = {}, _articulos = {}, _clientes = {}, _stock = {}, _etiq = {};
+var _mapeo = {}; // TIPO|VARIEDAD|MEDIDA de las facturas → código de AmbarX
 var _stockAmb = null, _vuelos = {}, _contactos = {}, _config = {}, _provArt = {}, _pet = {};
 var _listos = {};
 var CLAVE_API = 'bf_ak';
@@ -448,7 +449,7 @@ function calcularPedido(p){
   // ("SWEETNESS 60 / MANDALA 60" vale con cualquiera de las dos).
   var resto = Object.assign({}, servido);
   var base = lineasArray(p.lineas);
-  var lineas = base.map(function(l){ return { codigo:l.codigo, alternativas:lineasArray(l.alternativas).map(String), cantidad:+l.cantidad||0, servido:0, pedir:!!l.pedir, nota:l.nota||'' }; });
+  var lineas = base.map(function(l,i){ return { i:i, codigo:l.codigo, alternativas:lineasArray(l.alternativas).map(String), cantidad:+l.cantidad||0, servido:0, pedir:!!l.pedir, nota:l.nota||'' }; });
   lineas.forEach(function(l){ var t=Math.min(resto[l.codigo]||0, l.cantidad); l.servido+=t; resto[l.codigo]=(resto[l.codigo]||0)-t; });
   lineas.forEach(function(l){ l.alternativas.forEach(function(a){ var t=Math.min(resto[a]||0, l.cantidad-l.servido); if(t>0){ l.servido+=t; resto[a]-=t; } }); });
   // lo que sobra de un artículo del pedido cuenta como servido de más en su línea
@@ -475,6 +476,123 @@ function fisico(c){
 function codigosConStock(){
   return hayStockAmb() ? Object.keys(_stockAmb.items) : Object.keys(_stock);
 }
+/* ══ EN CAMINO (Javier, 29-12-2026) ══
+   Lo que falta en cada pedido se cubre, por orden de fecha de entrega, primero con el stock y después con los vuelos
+   que tienen inventario definitivo y llegan a tiempo. Cada paquete se reparte una sola vez; lo que no cubre nadie es PEDIR.
+   Un vuelo ya grabado en AmbarX no cuenta como «en camino»: su flor ya está en el stock. */
+var COLORES=[['FU',/\bROSA FUCSIA\b|\bHOT PINK\b|\bFUCSIAS?\b/g],['RO',/\bROSA OSCUR[OA]\b|\bDARK ?PINK\b|\bDP\b/g],
+  ['RJ',/\bROJ[OA]S?\b|\bRED\b|\bRD\b/g],['BL',/\bBLANC[OA]S?\b|\bWHITE\b|\bWHI?\b/g],['RS',/\bROSAS?\b|\bPINK\b|\bPK\b/g],
+  ['NA',/\bNARANJAS?\b|\bORANGE\b|\bOR\b/g],['AM',/\bAMARILL[OA]S?\b|\bYELLOW\b|\bYW\b/g],['MO',/\bMORAD[OA]S?\b|\bPURPLE\b/g],
+  ['LA',/\bLAVANDAS?\b|\bLAVENDER\b/g],['MIX',/\bMIX(?:TO|TA|TOS|TAS|ED)?\b|\bASSORTED\b/g]];
+function sinTildes(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); }
+// «ALSTROEMERIA ROJO SELECT PLAZOLETA» y «Red · Select» → mismo grado y mismo color. Lo que no se reconoce queda en «resto».
+function atributos(txt){
+  var s=sinTildes(txt).replace(/[^A-Z0-9]+/g,' '), grado='', finca='', col=[];
+  [['SUPER',/\bSUPER ?SELECT\b|\bSUPER\b/],['PERFECTION',/\bPERFECTION\b/],['FANCY',/\bFANCY\b|\bFCY\b/],['SELECT',/\bSELECT\b|\bSEL\b/]].forEach(function(g){
+    if(!grado && g[1].test(s)){ grado=g[0]; s=s.replace(g[1],' '); } });
+  if(/\bPLAZOLETA\b/.test(s)){ finca='PLAZOLETA'; s=s.replace(/\bPLAZOLETA\b/g,' '); }
+  COLORES.forEach(function(c){ var t=s.replace(c[1],' '); if(t!==s){ col.push(c[0]); s=t; } });
+  s=s.replace(/\b(ALSTRO|ALSTROEMERIAS?|CLAVEL|CARN|CARNATION|POR|TALLOS|60CM|MOONLIGHT)\b/g,' ').replace(/\bCARAMEL\b/,'CARAMELO').replace(/\bBICOLORES\b/,'BICOLOR').replace(/\s+/g,' ').trim();
+  return {grado:grado, finca:finca, color:col.sort().join('+'), resto:s};
+}
+function claveRosa(v){ return sinTildes(v).replace(/[^A-Z0-9]/g,'').replace(/(.)\1+/g,'$1'); }
+// Equivalencias ya decididas por Javier que no salen por el nombre (METODO_IMPORTACION_AMBARX)
+var ALIAS_VUELO={'CLAVEL|PEPPERMINT|FANCY':'616','CLAVEL|DARKPINK MIX|FANCY':'599'};
+// ¿La línea x del inventario de un vuelo es el artículo c? Ante la duda, no: mejor que ponga PEDIR de más que de menos.
+function casaVuelo(c, nota, x){
+  var k=[x.t, x.v, x.m==='-'?'':x.m].join('|').toUpperCase(), directo=_mapeo[k]||ALIAS_VUELO[k]; if(directo) return String(directo)===String(c);
+  var d=sinTildes(nombreArt(c)), t=x.t;
+  if(t==='ROSAS'){ var r=d.match(/^(.+?)\s+(\d{2,3})\s*CM\b/); return !!r && r[2]===String(x.m) && claveRosa(r[1])===claveRosa(x.v); }
+  if(t==='PANICULATA') return String(c)==='464';
+  if(t==='HORTENSIAS'){ if(String(c)!=='902') return false; var h=atributos(nota).color; return !h || h===atributos(x.v).color; }
+  if(t!=='ALSTROEMERIA' && t!=='CLAVEL') return false;
+  if(!(t==='CLAVEL' ? /\bCLAVEL\b/ : /\bALSTRO/).test(d) || /\bMINI\b|\bPETALOS\b/.test(d)) return false;
+  var a=atributos(d), i=atributos(x.v+' '+(x.m==='-'?'':x.m));
+  if(!a.grado || a.grado!==i.grado) return false;
+  if(a.finca && !/^PLAZOLETA[^,]*$/.test(sinTildes(x.p))) return false;
+  if(a.color || a.resto) return a.color===i.color && a.resto===i.resto;
+  // Artículo sin color (245, 367, 454, 938): vale cualquiera, salvo que la nota de la línea pida un color
+  if(t==='CLAVEL') return false;
+  var n=atributos(nota).color; return !n || n===i.color;
+}
+function sumarDias(iso, n){ var d=new Date(iso.slice(0,10)+'T12:00:00'); d.setDate(d.getDate()+n); return fechaISO(d); }
+// Llegada a Sevilla: la confirmada, la prevista o, si no hay, la salida del vuelo + 2 días (la misma regla que AmbarX)
+function llegadaVuelo(v){ return (v.llegada&&v.llegada.fecha) || v.llegadaPrevista || (v.salida ? sumarDias(v.salida,2) : ''); }
+// Artículo de AmbarX sin color donde se graba la alstroemeria al llegar
+function alstroGenerica(c){
+  if(!/\bALSTRO/.test(sinTildes(nombreArt(c)))) return null;
+  var g={SELECT:'245',FANCY:'367',SUPER:'454',PERFECTION:'938'}[atributos(nombreArt(c)).grado];
+  return g && g!==String(c) ? g : null;
+}
+// pedidos: [{id, fecha, creado, lineas:[{codigo, alternativas, falta, nota}]}] → {id: [{stock, llego, camino:[{q,guia,fecha}], pedir}]}
+function repartir(pedidos){
+  var hoy=fechaISO(), resto={}, res={}, viene=[], llegado=[];
+  function queda(c){ if(resto[c]==null) resto[c]=Math.max(0,fisico(c)); return resto[c]; }
+  Object.keys(_vuelos||{}).forEach(function(g){
+    var v=_vuelos[g], f=v && llegadaVuelo(v); if(!f || !v.inventario || v.inventario.estado!=='DEFINITIVO') return;
+    var ls=lineasArray(v.lineas).map(function(x){ return {t:x.t, v:x.v, m:String(x.m), p:x.p, queda:+x.q||0, guia:g, fecha:f}; });
+    if(v.ambarx==='completo'){ if(f>=sumarDias(hoy,-7)) llegado=llegado.concat(ls); }
+    else if((!v.ambarx || v.ambarx==='pendiente' || v.ambarx==='bloqueado') && f>=sumarDias(hoy,-3)) viene=viene.concat(ls);
+  });
+  viene.sort(function(a,b){ return a.fecha.localeCompare(b.fecha); });
+  var orden=pedidos.slice().sort(function(a,b){ return (a.fecha||'').localeCompare(b.fecha||'') || (a.creado||'').localeCompare(b.creado||''); });
+  // 1.º el stock, para todos los pedidos
+  orden.forEach(function(p){
+    res[p.id]=p.lineas.map(function(l){
+      var o={stock:0, llego:0, camino:[], pedir:+l.falta||0};
+      [l.codigo].concat(l.alternativas||[]).forEach(function(c){ var t=Math.min(queda(c), o.pedir); resto[c]-=t; o.stock+=t; o.pedir-=t; });
+      return o;
+    });
+  });
+  // 2.º la alstroemeria con color que ya ha llegado: AmbarX la guarda sin color
+  orden.forEach(function(p){
+    p.lineas.forEach(function(l,i){
+      var o=res[p.id][i];
+      [l.codigo].concat(l.alternativas||[]).forEach(function(c){
+        var g=alstroGenerica(c);
+        if(g) llegado.forEach(function(x){ if(!o.pedir || !x.queda || !casaVuelo(c,l.nota,x)) return; var t=Math.min(o.pedir,x.queda,queda(g)); x.queda-=t; resto[g]-=t; o.llego+=t; o.pedir-=t; });
+      });
+    });
+  });
+  // 3.º lo que viene volando y llega a tiempo; antes las líneas con color, para que una «select» cualquiera no se quede con las rojas
+  function sinColor(l){ return ['245','367','454','938'].indexOf(String(l.codigo))>=0 && !atributos(l.nota).color; }
+  [false,true].forEach(function(cualquiera){ orden.forEach(function(p){
+    p.lineas.forEach(function(l,i){
+      if(sinColor(l)!==cualquiera) return;
+      var o=res[p.id][i];
+      [l.codigo].concat(l.alternativas||[]).forEach(function(c){
+        viene.forEach(function(x){
+          if(!o.pedir || !x.queda || x.fecha>((p.fecha||'')>hoy?p.fecha:hoy) || !casaVuelo(c,l.nota,x)) return;
+          var t=Math.min(o.pedir,x.queda); x.queda-=t; o.pedir-=t;
+          var ya=o.camino.find(function(y){ return y.guia===x.guia; });
+          if(ya) ya.q+=t; else o.camino.push({q:t, guia:x.guia, fecha:x.fecha});
+        });
+      });
+    });
+  }); });
+  return res;
+}
+function pedidosARepartir(excluirId){
+  return Object.keys(_pedidos).filter(function(id){ var p=_pedidos[id]; return p && p.estado==='abierto' && id!==excluirId && reservaStock(p); }).map(function(id){
+    var p=_pedidos[id];
+    return {id:id, fecha:p.fechaEntrega||'', creado:p.creado||'', lineas:calcularPedido(p).lineas.map(function(l){ return {codigo:l.codigo, alternativas:l.alternativas, falta:l.pendiente, nota:l.nota}; })};
+  });
+}
+var _reparto={};   // se rehace en cada pintar()
+function calcularReparto(){ _reparto = (_listos.stockAmb && _listos.stock && _listos.vuelos && _listos.articulos && _listos.etiq && _listos.pedidos) ? repartir(pedidosARepartir(null)) : {}; }
+function etiquetasReparto(o, falta, codigo){
+  var h='', u=unidadDe(codigo), tot=function(q){ return q<falta ? ' '+nf(q)+' '+u : ''; };
+  if(o.llego) h+=' <span class="tag llego">YA LLEGÓ'+tot(o.llego)+' · MIRA EL COLOR</span>';
+  o.camino.forEach(function(x){ h+=' <span class="tag camino" title="Vuelo '+esc(x.guia)+'">EN CAMINO'+tot(x.q)+' · '+(x.fecha<fechaISO()?'debía llegar ':'llega ')+fmtFecha(x.fecha)+'</span>'; });
+  if(o.pedir) h+=' <span class="tag pedir">PEDIR'+tot(o.pedir)+'</span>';
+  return h;
+}
+function etiquetasLinea(id, l){
+  if(!(l.pendiente>0)) return '';
+  var i=l.i, o=_reparto[id] && _reparto[id][i];
+  if(!o) return l.pedir ? ' <span class="tag pedir">PEDIR</span>' : '';   // aún cargando, o San Valentín que todavía no reserva stock
+  return etiquetasReparto(o, l.pendiente, l.codigo);
+}
 function stockDisponible(codigo, excluirId){
   return fisico(codigo) - (pendientesAbiertos(excluirId)[codigo]||0);
 }
@@ -498,6 +616,7 @@ function pintar(){
   if(!_listos.pedidos || !_listos.articulos) return;
   var ids = Object.keys(_pedidos).filter(function(id){return _pedidos[id];});
   var hoy = fechaISO();
+  calcularReparto();
   var todos = ids.filter(function(id){return _pedidos[id].estado==='abierto';});
   var ab = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) <= hoy;}).sort(function(a,b){return (_pedidos[b].creado||'').localeCompare(_pedidos[a].creado||'');});
   var fu = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) > hoy;});
@@ -528,7 +647,7 @@ function tarjeta(id){
     var cls = l.pendiente===0 ? 'hecha' : (l.servido>0 ? 'parcial' : '');
     h+='<div class="lin '+cls+'"><div class="lin-a">'+esc(nombreArt(l.codigo))+' <span class="cod">#'+esc(l.codigo)+'</span>'+
       (l.alternativas.length?'<div class="sub">o '+l.alternativas.map(function(a){return esc(nombreArt(a));}).join(' o ')+'</div>':'')+
-      (l.pedir&&l.pendiente>0?' <span class="tag pedir">PEDIR</span>':'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
+      (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
       '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">faltan '+nf(l.pendiente)+'</span>')+
       '<small>'+(l.pendiente===0?'':'de '+nf(l.cantidad)+(l.servido?' · '+(l.servido>l.cantidad?'<span class="exceso">':'')+'servido '+nf(l.servido)+(l.servido>l.cantidad?'</span>':''):''))+' '+unidadDe(l.codigo)+'</small></div></div>';
   });
@@ -729,14 +848,18 @@ function pintarFuturos(fu){
   fu.forEach(function(id){ var f=_pedidos[id].fechaEntrega; (porDia[f]=porDia[f]||[]).push(id); });
   el.innerHTML=Object.keys(porDia).sort().map(function(f){
     var ids=porDia[f].sort(function(a,b){ return (_pedidos[a].cliente.nombre||'').localeCompare(_pedidos[b].cliente.nombre||''); });
-    var tot={};
-    ids.forEach(function(id){ calcularPedido(_pedidos[id]).lineas.forEach(function(l){ tot[l.codigo]=(tot[l.codigo]||0)+l.pendiente; }); });
+    var tot={}, cam={}, ped={};
+    ids.forEach(function(id){ calcularPedido(_pedidos[id]).lineas.forEach(function(l){
+      tot[l.codigo]=(tot[l.codigo]||0)+l.pendiente;
+      var o=(_reparto[id]||[])[l.i]; if(!o) return;
+      cam[l.codigo]=(cam[l.codigo]||0)+o.camino.reduce(function(s,x){return s+x.q;},0); ped[l.codigo]=(ped[l.codigo]||0)+o.pedir;
+    }); });
     var cods=Object.keys(tot).filter(function(c){return tot[c]>0;}).sort(function(a,b){ return nombreArt(a).localeCompare(nombreArt(b)); });
     var tabla='<details class="card"><summary><b>Total del día por artículo</b> · '+cods.length+' artículo'+(cods.length!==1?'s':'')+'</summary>'+
-      '<table><tr><th>Artículo</th><th>Total</th><th>Stock libre</th></tr>'+cods.map(function(c){
+      '<table><tr><th>Artículo</th><th>Total</th><th>Stock libre</th><th>En camino</th><th>Pedir</th></tr>'+cods.map(function(c){
         var disp=stockDisponible(c);
-        return '<tr><td>'+esc(nombreArt(c))+' <span class="cod">#'+esc(c)+'</span></td><td>'+tot[c]+' <span class="sub">'+unidadDe(c)+'</span></td><td class="'+(disp<0?'exceso':'')+'">'+disp+'</td></tr>';
-      }).join('')+'</table><div class="nota">Stock libre = stock actual menos todo lo reservado por pedidos abiertos (hoy y próximos). En rojo, lo que hay que comprar.</div></details>';
+        return '<tr><td>'+esc(nombreArt(c))+' <span class="cod">#'+esc(c)+'</span></td><td>'+tot[c]+' <span class="sub">'+unidadDe(c)+'</span></td><td>'+nf(disp)+'</td><td>'+(cam[c]?nf(cam[c]):'—')+'</td><td class="'+(ped[c]?'exceso':'')+'">'+(ped[c]?nf(ped[c]):'—')+'</td></tr>';
+      }).join('')+'</table><div class="nota">Stock libre = stock actual menos todo lo reservado por pedidos abiertos (hoy y próximos). En camino = lo que viene para estos pedidos en vuelos con inventario. En rojo, lo que hay que comprar.</div></details>';
     return '<div class="dia-cab"><b>'+fmtFecha(f)+'</b><span class="sub">'+ids.length+' pedido'+(ids.length!==1?'s':'')+' · <a href="#" onclick="pdfPreparacion(\''+f+'\');return false;">PDF de preparación</a></span></div>'+tabla+ids.map(tarjeta).join('');
   }).join('');
 }
@@ -987,10 +1110,12 @@ function pintarRevision(){
   document.getElementById('revClienteInfo').innerHTML=info;
   var dudas = r.lineas.filter(function(l){return !l.codigo;}).length;
   document.getElementById('avisosRev').innerHTML = dudas ? '<div class="alerta oro"><b>'+dudas+' línea'+(dudas!==1?'s':'')+' con duda.</b> Elige el artículo en cada una (las opciones con stock salen primero).</div>' : '<div class="alerta ok">Todas las líneas tienen artículo de AmbarX. Revisa cantidades y guarda.</div>';
-  var pend = pendientesAbiertos(r.id);
+  var pend = pendientesAbiertos(r.id), previo = r.id && _pedidos[r.id], serv={};
+  if(previo) calcularPedido(previo).lineas.forEach(function(l){ serv[l.codigo]=Math.min(l.servido,l.cantidad); });
+  var rep = repartir(pedidosARepartir(r.id).concat([{id:'_rev', fecha:r.fecha, creado:previo?previo.creado:ahoraISO(),
+    lineas:r.lineas.map(function(l){ var s=Math.min(serv[l.codigo]||0,l.cantidad); serv[l.codigo]-=s; return {codigo:l.codigo, alternativas:l.alternativas, falta:l.codigo?l.cantidad-s:0, nota:l.nota}; })}]))['_rev'];
   document.getElementById('revLineas').innerHTML = r.lineas.map(function(l,i){
     var disp = l.codigo ? (fisico(l.codigo) - (pend[l.codigo]||0)) : null;
-    var sinStock = l.codigo && disp < l.cantidad;
     var h='<div class="linea'+(l.codigo?'':' duda')+'">';
     if(l.texto) h+='<div class="orig">«'+esc(l.texto)+'»</div>';
     h+='<div class="top"><input type="number" min="0" value="'+l.cantidad+'" onchange="_rev.lineas['+i+'].cantidad=+this.value;pintarRevision()">'+
@@ -1004,7 +1129,7 @@ function pintarRevision(){
       h+='<div class="opciones">'+ops.map(function(c){ var s=fisico(c)-(pend[c]||0); return '<button class="'+(c===l.codigo?'sel':'')+'" onclick="_rev.lineas['+i+'].codigo=\''+c+'\';pintarRevision()">#'+c+' '+esc(nombreArt(c))+' · stock '+s+'</button>'; }).join('')+'</div>';
     }
     if(l.codigo){
-      h+='<div class="sub" style="margin-top:4px;">Disponible: '+disp+' '+unidadDe(l.codigo)+(sinStock?' <span class="tag pedir">PEDIR</span> no llega con el stock actual':'')+'</div>';
+      h+='<div class="sub" style="margin-top:4px;">Disponible: '+disp+' '+unidadDe(l.codigo)+etiquetasReparto(rep[i], l.cantidad, l.codigo)+'</div>';
     }
     h+='<input style="margin-top:5px;font-size:12px;padding:5px 7px;" placeholder="Nota de la línea (color, servido…)" value="'+esc(l.nota)+'" onchange="_rev.lineas['+i+'].nota=this.value">';
     return h+'</div>';
@@ -1621,6 +1746,7 @@ escuchar(refStock,'stock',function(v){_stock=v;});
 escuchar(refEtiq,'etiq',function(v){_etiq=v;});
 escuchar(refStockAmb,'stockAmb',function(v){_stockAmb=(v&&v.items)?v:null;});
 escuchar(refVuelos,'vuelos',function(v){_vuelos=v;});
+escuchar(db.ref('buscaflor/mapeoImportacion/items'),'mapeo',function(v){_mapeo=v;});
 escuchar(refContactos,'contactos',function(v){_contactos=v;});
 escuchar(refConfig,'config',function(v){_config=v;});
 escuchar(refProvArt,'provArt',function(v){_provArt=v;});
