@@ -127,12 +127,23 @@ h2{font-size:var(--text-3xl);max-width:none}
 .tile .v{font:600 clamp(1.6rem,4vw,2.1rem)/1.1 var(--font-display);letter-spacing:-.03em;margin-top:var(--space-xs);white-space:nowrap;font-variant-numeric:tabular-nums}
 .tile .d{font-size:var(--text-xs);color:var(--color-muted);margin-top:var(--space-xs)}
 /* la cifra que manda: tarjeta coral */
-.tiles .tile:first-child{grid-column:span 2;background:radial-gradient(120% 160% at 0% 0%,var(--color-lead-hi),var(--color-board) 70%);color:var(--color-lead-ink);box-shadow:var(--shadow-lead)}
-.tiles .tile:first-child .v{font-size:clamp(2.2rem,6vw,3.2rem);letter-spacing:-.045em}
-.tiles .tile:first-child .k,.tiles .tile:first-child .d{color:var(--color-lead-soft)}
-.tiles .tile:first-child .up,.tiles .tile:first-child .down{color:var(--color-lead-ink)}
-.tiles .tile:first-child .chip{background:var(--color-cotton);color:var(--color-ink)}
+.tiles:not(.par) .tile:first-child{grid-column:span 2;background:radial-gradient(120% 160% at 0% 0%,var(--color-lead-hi),var(--color-board) 70%);color:var(--color-lead-ink);box-shadow:var(--shadow-lead)}
+.tiles:not(.par) .tile:first-child .v{font-size:clamp(2.2rem,6vw,3.2rem);letter-spacing:-.045em}
+.tiles:not(.par) .tile:first-child .k,.tiles:not(.par) .tile:first-child .d{color:var(--color-lead-soft)}
+.tiles:not(.par) .tile:first-child .up,.tiles:not(.par) .tile:first-child .down{color:var(--color-lead-ink)}
+.tiles:not(.par) .tile:first-child .chip{background:var(--color-cotton);color:var(--color-ink)}
 /* 22-12-2026 (Javier): tarjeta azul partida en dos cifras iguales y a la misma altura (pedidos abiertos | etiquetas sin albarán) */
+.navN{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-down);color:#fff;font-size:11px;font-weight:600;display:grid;place-items:center} .navN[hidden]{display:none}
+details.card summary{cursor:pointer;font-weight:500;min-height:44px;display:flex;align-items:center} details.card summary::before{content:'';width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);margin-right:var(--space-sm);flex:none} details.card[open] summary::before{transform:rotate(45deg)}
+details.card>h3,details.card>#tablaCifras{margin-top:var(--space-lg)}
+#s-fondo .prvB{border:0;background:none;padding:0;min-height:40px;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;align-items:center;gap:var(--space-xs)}
+.prvB::before{content:'';width:6px;height:6px;border-right:2px solid var(--color-muted);border-bottom:2px solid var(--color-muted);transform:rotate(-45deg);flex:none} .prvB[aria-expanded=true]::before{transform:rotate(45deg)}
+#s-fondo .duda{color:var(--color-warn);font-weight:500} #s-fondo .btnL{margin-top:var(--space-sm)} #s-fondo .edad{display:block;font-size:var(--text-xs);color:var(--color-muted);font-weight:400} #s-fondo .edad.down{color:var(--color-down)} #s-fondo td .down,#s-fondo td .duda{white-space:normal} .tile .chip{white-space:normal}
+.grid2.arriba{align-items:start}
+/* 29-12-2026 (Javier): en el móvil sale menos información. .solo-pc no se ve hasta pulsar «Ver todo»; los avisos nunca llevan esa clase */
+#verTodo{display:none}
+@media screen and (max-width:47.99rem){html:not(.todo) .solo-pc{display:none!important} html:not(.todo) #rTiles .tile,html:not(.todo) #tOper .tile{grid-column:1/-1} #verTodo{display:block;width:100%;margin-top:var(--space-lg);min-height:44px}}
+.tiles.par{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tiles .tile.duo{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto;grid-auto-flow:column;column-gap:0;align-items:end}
 .tiles .tile.duo>.r{padding-left:var(--space-lg)}
 .tiles .tile.duo::after{content:'';position:absolute;left:50%;top:var(--space-md);bottom:var(--space-lg);border-left:1px solid rgba(255,255,255,.22)}
@@ -254,9 +265,9 @@ button:disabled{cursor:not-allowed}
   <nav role="tablist">
     <button role="tab" data-s="resumen" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg><span>Resumen</span></button>
     <button role="tab" data-s="anio" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span id="navAnio">Año</span></button>
-    <button role="tab" data-s="ratios" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg><span>Ratios</span></button>
-    <button role="tab" data-s="hist" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Histórico</span></button>
-    <button role="tab" data-s="transporte" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Transporte</span></button>
+    <button role="tab" data-s="fondo" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3.5 14.5L7 18l3.5-3.5M17 20V6M13.5 9.5L17 6l3.5 3.5"/></svg><span>Fondo de maniobra</span><span class="navN" id="navProvN" hidden></span></button>
+    <button role="tab" class="solo-pc" data-s="transporte" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Transporte</span></button>
+    <button role="tab" class="solo-pc" data-s="cuentas" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Cuentas</span></button>
       <span class="navsep">Otras apps</span>
     <a class="navapp" href="pedidos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg><span>Pedidos</span></a>
     <a class="navapp" href="reparto.html"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Reparto</span></a>
@@ -273,62 +284,52 @@ button:disabled{cursor:not-allowed}
       <div class="pernav"><button id="perAnt" aria-label="Periodo anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><span id="perEtq"></span><button id="perSig" aria-label="Periodo siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
     </div>
     <div class="tiles" id="rTiles"></div>
+    <!-- 29-12-2026 (Javier): los periodos medios de cobro y de pago van aquí y solo aquí; no dependen del periodo elegido arriba -->
+    <div class="tiles par" id="rPlazos"></div>
     <div><h3>Operativa</h3><div class="sub">En vivo: app de pedidos, etiquetas y stock de AmbarX.</div></div>
     <div class="tiles" id="tOper"></div>
     <div class="card" id="etqCard" style="display:none"><h3>Etiquetas sin albarán ni factura</h3><div class="sub">Siguen abiertas en la app de etiquetas y reservan stock. Ciérralas con su albarán o factura de AmbarX, o anúlalas si no salieron.</div><div id="etqLista"></div></div>
     <div class="card" id="borCard" style="display:none;border:1px solid var(--color-down)"><h3>Cajas borradas que siguen en AmbarX</h3><div class="sub">Se borraron en la app de etiquetas, pero la app las mete igual en el albarán o la factura. Quítalas en AmbarX y pulsa «Ya quitado».</div><div id="borLista"></div></div>
     <div class="card" id="dudaCard" style="display:none"><h3>Facturas de compra en duda</h3><div class="sub">No se han pasado a AmbarX porque falta decidir algo. Siguen aquí hasta que se resuelva la duda.</div><div id="dudaLista"></div></div>
-    <div class="card" id="pagRepCard" style="display:none;border:1px solid var(--color-down)"><h3>Pagos repetidos</h3><div class="sub">La misma factura o guía sale en dos transferencias, o hay dos por el mismo importe. Si es un error, pide al banco que anule la última o al proveedor que la aplique a otra factura.</div><div id="pagRepLista"></div></div>
-    <div class="card" id="pagCard" style="display:none"><h3>Comprobar antes de pagar</h3><div class="sub">Elige el proveedor y pega el concepto de la transferencia, con sus guías o facturas. Te dice cuáles ya están pagadas.</div>
-      <div class="pagForm"><label>Proveedor<select id="pagProv"></select></label><label>Guías o facturas<input id="pagRefs" type="text" autocomplete="off" placeholder="3271 3175 3293, o desde 17858 a 18379"></label></div>
-      <div id="pagRes" aria-live="polite"></div></div>
     <div class="card"><h3>Avisos</h3><div id="rAvisos"></div></div><!-- 19-12-2026 (Javier): avisos arriba, antes de «Clientes que más compran» -->
-    <div class="grid2">
+    <div class="grid2 solo-pc">
       <div class="card"><h3>Clientes que más compran</h3><div class="sub">Venta sin IVA del periodo.</div><div class="scroll" id="rCli"></div></div>
       <div class="card"><h3>Lo que más se vende</h3><div class="sub">Por familia y por artículo.</div><div class="scroll" id="rArt"></div></div>
     </div>
-    <div class="grid2">
+    <div class="grid2 solo-pc">
       <div class="card" id="rDiasCard"><h3>Venta por día</h3><div class="chart" id="rDias"></div></div>
     </div>
     <div class="ejec" style="display:none"><h3>Resumen ejecutivo</h3><ul id="rTexto"></ul></div><!-- 19-12-2026 (Javier): oculto para que Resumen no sea tan larga -->
-    <div class="nota" id="rNota"></div>
+    <div class="nota solo-pc" id="rNota"></div>
   </section>
 
   <!-- AÑO EN CURSO -->
   <section id="s-anio">
     <div><h2 id="anioTit">Margen del año</h2><div class="sub" id="acuEtq"></div></div>
     <div class="tiles" id="tAcu"></div>
-    <div class="grid2">
+    <div class="grid2 solo-pc">
       <div class="card"><h3>Venta de flor por mes (€)</h3><div class="sub">Venta del informe de AmbarX. Coral: el año anterior (el mes completo) · azul: este año.</div><div class="chart" id="cVentaMes"></div></div>
       <div class="card"><h3>Margen bruto por mes (%)</h3><div class="sub">Venta AmbarX menos flor puesta en Madrid y flor nacional, <b>sin el transporte a clientes</b> (por eso es más alto que el acumulado). Los meses sueltos bailan por el stock y por cuándo llega la factura de Vallinoto: el dato fiable es el acumulado.</div><div class="chart" id="cMargenMes"></div></div>
     </div>
     <div class="card"><h3>Venta por mes: este año contra el anterior</h3><div class="sub" id="mvEtq"></div><div class="scroll" id="tMesVs"></div></div>
-    <div class="card"><h3>Margen bruto y estructura (acumulado)</h3><div class="scroll" id="tPyG"></div></div>
-    <div class="card"><h3>Última semana controlada</h3><div class="sub" id="semEtq"></div><div class="scroll" id="tSemana"></div></div>
-    <!-- 29-12-2026 (Javier): fuera las pestañas Clientes y Equipo; cobros, pagos y vigilados pasan aquí -->
-    <div><h3>Cobros y pagos</h3></div>
-    <div class="tiles" id="clPlazos"></div>
-    <div class="card"><h3>Clientes vigilados por margen bajo</h3><div class="sub" id="vigEtq"></div><div class="scroll" id="tVig"></div></div>
+    <div class="card solo-pc"><h3>Margen bruto y estructura (acumulado)</h3><div class="scroll" id="tPyG"></div></div>
+    <div class="card solo-pc"><h3>Última semana controlada</h3><div class="sub" id="semEtq"></div><div class="scroll" id="tSemana"></div></div>
+    <div class="card solo-pc"><h3>Clientes vigilados por margen bajo</h3><div class="sub" id="vigEtq"></div><div class="scroll" id="tVig"></div></div>
   </section>
 
-  <!-- RATIOS -->
-  <section id="s-ratios">
-    <div><h2>Ratios financieros y de gestión</h2><div class="sub">De las cuentas anuales (Modelo 200 2019-2024 y cierre 2025). Verde: mejora frente al año anterior; rojo: empeora (en crecimiento de ventas: verde si crece, rojo si cae).</div></div>
-    <div class="tiles" id="tRatios"></div>
-    <div class="card scroll" id="tablaRatios"></div>
-    <div class="card"><h3>Notas</h3><div id="notas"></div></div>
-  </section>
-
-  <!-- HISTÓRICO -->
-  <section id="s-hist">
-    <div><h2>Evolución 2019-2025</h2></div>
-    <div class="grid2">
-      <div class="card"><h3>Cifra de negocios (€)</h3><div class="chart" id="cVentasAnio"></div></div>
-      <div class="card"><h3>Resultado antes de impuestos (€)</h3><div class="chart" id="cBAI"></div></div>
-      <div class="card"><h3>Margen bruto (%)</h3><div class="chart" id="cMBAnio"></div></div>
-      <div class="card"><h3>Días de cobro</h3><div class="sub">Saldo de clientes ÷ ventas con IVA × 365.</div><div class="chart" id="cDias"></div></div>
+  <!-- FONDO DE MANIOBRA (29-12-2026, Javier): lo que nos deben los clientes menos lo que debemos a proveedores, sin stock ni caja.
+       También los pagos repetidos y comprobar antes de pagar, que estaban en Resumen -->
+  <section id="s-fondo">
+    <div><h2>Fondo de maniobra</h2><div class="sub">Lo que nos deben los clientes menos lo que debemos a fincas y transitarios. No incluye stock, caja ni proveedores españoles.</div></div>
+    <div class="tiles" id="fonTiles"></div>
+    <div class="card" id="pagRepCard" style="display:none;border:1px solid var(--color-down)"><h3>Pagos repetidos</h3><div class="sub">La misma factura o guía sale en dos transferencias, o hay dos por el mismo importe. Si es un error, pide al banco que anule la última o al proveedor que la aplique a otra factura.</div><div id="pagRepLista"></div></div>
+    <div class="grid2 arriba">
+      <div class="card"><h3>Lo que nos deben los clientes</h3><div class="sub">Pulsa en un cliente para ver sus facturas. En rojo, lo que tiene más de 60 días.</div><div class="scroll" id="fonCli"></div></div>
+      <div class="card"><h3>Lo que debemos a proveedores</h3><div class="sub">Pulsa en un proveedor para ver sus facturas. En amarillo, lo que puede estar ya pagado.</div><div class="scroll" id="fonProv"></div></div>
     </div>
-    <div class="card scroll" id="tablaCifras"></div>
+    <div class="card" id="pagCard" style="display:none"><h3>Comprobar antes de pagar</h3><div class="sub">Elige el proveedor y pega el concepto de la transferencia, con sus guías o facturas. Te dice cuáles ya están pagadas.</div>
+      <div class="pagForm"><label>Proveedor<select id="pagProv"></select></label><label>Guías o facturas<input id="pagRefs" type="text" autocomplete="off" placeholder="3271 3175 3293, o desde 17858 a 18379"></label></div>
+      <div id="pagRes" aria-live="polite"></div></div>
   </section>
 
   <!-- TRANSPORTE POR CLIENTE (Javier 21-12-2026) -->
@@ -341,6 +342,23 @@ button:disabled{cursor:not-allowed}
     <div class="tiles" id="trTiles"></div>
     <div class="card"><h3>Clientes, de peor a mejor</h3><div class="scroll" id="trTabla"></div></div>
   </section>
+
+  <!-- CUENTAS (29-12-2026, Javier): Ratios e Histórico juntos y resumidos; el detalle, plegado -->
+  <section id="s-cuentas">
+    <div><h2>Cuentas anuales</h2><div class="sub">De las cuentas presentadas de 2019 a 2024 y el cierre de 2025.</div></div>
+    <div class="tiles" id="tRatios"></div>
+    <div class="grid2">
+      <div class="card"><h3>Cifra de negocios (€)</h3><div class="chart" id="cVentasAnio"></div></div>
+      <div class="card"><h3>Resultado antes de impuestos (€)</h3><div class="chart" id="cBAI"></div></div>
+    </div>
+    <details class="card"><summary>Ver todos los ratios, cifras y notas</summary>
+      <h3>Ratios</h3><div class="sub">Verde: mejora frente al año anterior. Rojo: empeora.</div>
+      <div class="scroll" id="tablaRatios"></div>
+      <div class="scroll" id="tablaCifras"></div>
+      <h3>Notas</h3><div id="notas"></div>
+    </details>
+  </section>
+  <button type="button" class="btnL" id="verTodo">Ver todo</button>
 </main>
 
 <script type="text/plain" id="bfApp">
@@ -362,6 +380,12 @@ document.querySelectorAll('nav button').forEach(function(b){ b.onclick=function(
   document.querySelectorAll('section').forEach(function(s){s.classList.toggle('on', s.id==='s-'+b.dataset.s);});
   pintar();
 };});
+
+/* en el móvil: «Ver todo» / «Ver menos» (se recuerda en ese teléfono) */
+(function(){ var b=document.getElementById('verTodo'), h=document.documentElement, pon=function(t){ h.classList.toggle('todo',t); b.textContent=t?'Ver menos':'Ver todo'; };
+  try{ pon(localStorage.getItem('bf_ver_todo')==='1'); }catch(e){}
+  b.onclick=function(){ var t=!h.classList.contains('todo'); pon(t); try{ localStorage.setItem('bf_ver_todo',t?'1':''); }catch(e){}
+    var s=document.querySelector('nav button[aria-selected=true]'); if(!t){ if(s&&s.classList.contains('solo-pc')) document.querySelector('nav button[data-s=resumen]').click(); window.scrollTo(0,0); } }; })();
 
 /* ---------- gráfico de barras SVG con tooltip ---------- */
 function barras(el, datos, opt){
@@ -415,7 +439,7 @@ var ESTRUCTURA_DIA_MN=280;   // € por día trabajado (L-S) en «Margen neto»:
 var COSTE_ENTREGA=12;   // € por entrega: reparto, renting, gasolina, etc. (Javier 21-12-2026, antes 10 €)
 var CAMPANA_SIN_FACTURA={'02':10,'05':10,'10':10};   // San Valentín, Día de la Madre y Santos: venta extra sin factura (% sobre AmbarX), según Javier 09-12-2026
 function extraCampana(dias){ var x=0; Object.keys(dias||{}).forEach(function(f){ var p=CAMPANA_SIN_FACTURA[f.slice(5,7)]; if(p) x+=(+dias[f]||0)*p/100; }); return x; }   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
-function tile(k,v,d,chip){ return '<div class="tile"><div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'+(d?'<div class="d">'+d+'</div>':'')+(chip?'<div style="margin-top:6px">'+chip+'</div>':'')+'</div>'; }
+function tile(k,v,d,chip,cl){ return '<div class="tile'+(cl?' '+cl:'')+'"><div class="k">'+esc(k)+'</div><div class="v">'+v+'</div>'+(d?'<div class="d">'+d+'</div>':'')+(chip?'<div style="margin-top:6px">'+chip+'</div>':'')+'</div>'; }
 function chip(n,t){ return '<span class="chip '+n+'">'+(n==='ok'?'✓ ':n==='bad'?'✕ ':'! ')+esc(t)+'</span>'; }
 
 /* ---------- ratios a partir de las cifras ---------- */
@@ -527,9 +551,9 @@ function pintarResumen(){
   if(PER.tipo==='mes'){ var mm=(dash.mensual||{})[r.desde.slice(0,7)]; if(mm){ mg=mm.pct; mgEtq='Cierre mensual'; } }
   document.getElementById('rTiles').innerHTML =
     tile('Ventas (sin IVA)', eur(o.venta), antCompleto&&completo&&oa.venta?variacion(o.venta,oa.venta,vsTxt):(PER.tipo==='dia'?'Sin dato del mismo día del año anterior':'Datos desde el '+(primero?primero.split('-').reverse().slice(0,2).join('/'):'—'))) +
-    tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'') +
-    tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'') +
-    tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'') +
+    tile('Albaranes y facturas', num(o.docs), ticket?'Ticket medio '+eur(ticket):'','','solo-pc') +
+    tile('Clientes que compran', num(ncli), oa.venta&&antCompleto?num(Object.keys(oa.cli).length)+' '+vsTxt.replace('vs la ','en la ').replace('vs ','en el '):'','','solo-pc') +
+    tile('Entregas firmadas', num(o.firmadas), o.entregas?'Cobrado en reparto '+eur(cob,2):'','','solo-pc') +
     (function(){ var mgE=o.venta*MARGEN_EBITDA/100, rep=o.entregas*COSTE_ENTREGA, est=ESTRUCTURA_DIA_MN*diasL, res=mgE-rep-est, emp=Math.abs(res)<=Math.max(est*0.03,1);
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
       // Javier 21-12-2026: «Beneficio (EBITDA)» (se llamó un rato «Margen neto») = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 280 € de estructura por día trabajado (sueldo de Juan, renting, nave, asesoría…).
@@ -586,16 +610,15 @@ function pintarFincas(){
 
 /* ---------- COBROS PENDIENTES ---------- */
 var cobAbierto={};
-function eur2(x){ return (Math.round((+x||0)*100)/100).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+function eur2(x){ return (Math.round((+x||0)*100)/100).toLocaleString('es-ES',{useGrouping:'always',minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
 function pedirCobrosPdf(cod){ return db.ref('buscaflor/cobros/pdf/'+cod).set({estado:'pedido', pedido:new Date().toISOString()}); }
 function abrirPdf64(b64, nombre){ var bin=atob(b64), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); var url=URL.createObjectURL(new Blob([u],{type:'application/pdf'})); var a=document.createElement('a'); a.href=url; a.target='_blank'; a.download=nombre||'cobros.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(url);},60000); }
-// 10-12-2026 (Javier): fuera las pestañas Cobros y Fincas (pesaban mucho); los plazos de cobro y pago están en la pestaña del año (29-12-2026)
-function pintarPlazos(){ var el=document.getElementById('clPlazos'); if(!el) return;
-  var R=D.cobRes||{}, cr=(D.dash||{}).cobroReal||{}, pf=(D.dash||{}).pagoFincas||{};
-  el.innerHTML = tile('Pendiente de cobro', R.pendiente!=null? eur(R.pendiente):'—', R.documentos!=null? num(R.documentos)+' documentos (informe de cobros de AmbarX)':'') +
-    tile('Cobramos a', cr.dias!=null? num(cr.dias)+' días':'—', cr.dias!=null? 'Real: '+num(cr.cobros||0)+' cobros de '+(cr.periodo||'')+', desde la fecha de factura':'') +
-    tile('Pagamos a las fincas a', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios '+num(pf.transitarios)+' días · todo junto '+num(pf.dias)+' días':'',
-      (cr.dias!=null&&pf.fincas!=null)? (pf.fincas>=cr.dias? chip('ok','cobramos antes de pagar') : chip('warn','pagamos antes de cobrar')) : ''); }
+// 10-12-2026 (Javier): fuera las pestañas Cobros y Fincas (pesaban mucho). 29-12-2026: los periodos medios están en Resumen y lo pendiente de cobro, en Fondo de maniobra
+function pintarPlazos(){
+  var cr=(D.dash||{}).cobroReal||{}, pf=(D.dash||{}).pagoFincas||{}, calc=function(f){ return f? ' Calculado el '+esc(String(f).slice(0,10).split('-').reverse().join('/'))+'.':''; };
+  document.getElementById('rPlazos').innerHTML =
+    tile('Periodo medio de cobro', cr.dias!=null? num(cr.dias)+' días':'—', cr.dias!=null? 'Desde la fecha de factura, sin Hermanos Palacios.'+calc(cr.fecha):'Sin calcular') +
+    tile('Periodo medio de pago a fincas', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios: '+num(pf.transitarios)+' días. Todo junto: '+num(pf.dias)+' días.'+calc(pf.fecha):'Sin calcular'); }
 function pintarCobros(){
   var C={resumen:D.cobRes||{}, pdf:D.cobPdf||{}, envios:D.cobEnv||{}}, R=C.resumen||{}, cl=R.clientes||{}, con=D.contactos||{}, pdfs=C.pdf||{}, env=C.envios||{};
   var lista=(Array.isArray(cl)?cl.filter(Boolean):Object.values(cl)).filter(function(c){return c&&c.codigo!==undefined;});
@@ -735,12 +758,12 @@ function pintar(){
     (function(){ var docsHoy=Object.keys(((D.reparto||{})[hoy]||{}).docs||{}).length, hojasHoy=Object.keys(D.etiq||{}).filter(function(k){ return String((D.etiq[k]||{}).abierto||'').slice(0,10)===hoy; }).length;
       var ult=Object.keys(D.etiq||{}).map(function(k){ var d=D.etiq[k]||{}; return String(d.actualizado||d.abierto||''); }).sort().pop()||'';
       var caido=D.etiq&&docsHoy>=3&&!hojasHoy;
-      return tile('Cajas etiquetadas hoy', num(cajasHoy), caido?('AmbarX ya tiene '+num(docsHoy)+' documentos hoy y no ha llegado ninguna etiqueta. Última: '+esc(ult.slice(8,10)+'-'+ult.slice(5,7)+' '+ult.slice(11,16))+'. Mira el aviso «Registro cajas» abajo a la izquierda en el PC de etiquetas.'):('Últimos 7 días: '+num(cajas7)), caido?chip('bad','no llegan etiquetas'):''); })() +
+      return tile('Cajas etiquetadas hoy', num(cajasHoy), caido?('AmbarX ya tiene '+num(docsHoy)+' documentos hoy y no ha llegado ninguna etiqueta. Última: '+esc(ult.slice(8,10)+'-'+ult.slice(5,7)+' '+ult.slice(11,16))+'. Mira el aviso «Registro cajas» abajo a la izquierda en el PC de etiquetas.'):('Últimos 7 días: '+num(cajas7)), caido?chip('bad','no llegan etiquetas'):'',caido?'':'solo-pc'); })() +
     (function(){ var n=Object.values(D.importaciones||{}).filter(function(f){return f&&f.estado==='duda';}).length; return tile('Facturas de compra en duda', num(n), 'Sin pasar a AmbarX', n?chip('warn','resolver'):chip('ok','al día')); })() +
     tile('Stock AmbarX', num(refs)+' art.', num(uds)+' unidades',
-      horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}))) +
+      horasStock==null?chip('bad','sin dato'):horasStock>24?chip('warn','de hace '+Math.round(horasStock)+' h'):chip('ok','de las '+hStock.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})),horasStock==null||horasStock>24?'':'solo-pc') +
     '';   // 10-12-2026 (Javier): sin la información de vuelos
-  pintarEtiq(); pintarDudas(); pintarBorradas(); pintarPagosRep(); pintarPagos();
+  pintarEtiq(); pintarDudas(); pintarBorradas(); pintarPagosRep(); pintarFondo(); pintarPagos();
   if(document.getElementById('cReparto')) barras('cReparto', repDias.slice(-14).map(function(f){ return {l:f.slice(8)+'/'+f.slice(5,7), t:f.split('-').reverse().join('/'), v:Math.round(ventaDia[f])}; }), {fmt:eur, titulo:'Ventas del reparto por día'});
   if(document.getElementById('tVuelos')) document.getElementById('tVuelos').innerHTML = vs.length? '<table><tr><th>Guía</th><th>Sem.</th><th>Cajas</th><th>FOB $</th><th>Inventario</th><th>AmbarX</th></tr>'+vs.slice(0,8).map(function(v){
       var fob=arr(v.facturas).reduce(function(a,f){return a+(+f.usd||0);},0)||v.fobMaster;
@@ -801,21 +824,19 @@ function pintar(){
   if(ul){
     var cmp=function(k,dir){ var a=R[ul][k], b=R[pe]?R[pe][k]:null; if(b==null) return ''; var mejor=(a-b)*dir>0; return chip(mejor?'ok':'bad',(mejor?'mejora':'empeora')+' vs '+pe); };
     document.getElementById('tRatios').innerHTML =
-      tile('Margen bruto '+ul, pct(R[ul].mb), '', cmp('mb',1)) + tile('EBITDA / ventas '+ul, pct(R[ul].ebitda), eur(R[ul].ebitdaE), cmp('ebitda',1)) +
-      tile('ROE '+ul, pct(R[ul].roe), '', cmp('roe',1)) + tile('ROA '+ul, pct(R[ul].roa), '', cmp('roa',1)) +
-      tile('Días de cobro '+ul, num(R[ul].dias)+' d', 'Clientes ÷ ventas con IVA', cmp('dias',-1)) +
-      tile('Autonomía '+ul, pct(R[ul].auto), 'Fondos propios / activo', cmp('auto',1));
+      tile('Ventas '+ul, eur(an[ul].ventas), R[ul].crec==null?'':(R[ul].crec>=0?'+':'')+pct(R[ul].crec)+' frente a '+pe) +
+      tile('Margen bruto '+ul, pct(R[ul].mb), '', cmp('mb',1)) +
+      tile('Resultado antes de impuestos '+ul, eur(an[ul].resultadoAntesImpuestos), pct(R[ul].bai)+' de las ventas', cmp('bai',1)) +
+      tile('Autonomía '+ul, pct(R[ul].auto), 'Fondos propios sobre el activo', cmp('auto',1));
     document.getElementById('tablaRatios').innerHTML='<table><tr><th>Ratio</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+DEF_R.map(function(d){
       return '<tr><td>'+d[1]+'</td>'+ys.map(function(y,i){ var v=R[y][d[0]], p=i?R[ys[i-1]][d[0]]:null, cl=d[0]==='crec'?(v==null?'':v>=0?'pos':'neg'):((p==null||v==null)?'':((v-p)*d[3]>0?'pos':(v-p)*d[3]<0?'neg':'')); return '<td class="'+cl+'">'+fmtR(v,d[2])+'</td>'; }).join('')+'</tr>';
     }).join('')+'</table>';
   }
   document.getElementById('notas').innerHTML = arr(dash.notas).map(function(n){return '<div class="nota">'+esc(n)+'</div>';}).join('') || '<div class="vacio">Sin notas.</div>';
 
-  /* HISTÓRICO */
+  /* Cuentas: gráficos y cifras */
   barras('cVentasAnio', ys.map(function(y){return {l:y, v:an[y].ventas, extra:R[y].crec==null?'':'Crecimiento '+pct(R[y].crec)};}), {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Cifra de negocios'});
   barras('cBAI', ys.map(function(y){return {l:y, v:an[y].resultadoAntesImpuestos, extra:pct(R[y].bai)+' sobre ventas'};}), {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Resultado antes de impuestos'});
-  barras('cMBAnio', ys.map(function(y){return {l:y, v:Math.round(R[y].mb*10)/10};}), {fmt:pct, fmtEje:function(v){return num(v)+'%';}, ref:obj.margenBrutoPct, titulo:'Margen bruto'});
-  barras('cDias', ys.map(function(y){return {l:y, v:Math.round(R[y].dias)};}), {fmt:function(v){return num(v)+' días';}, ref:obj.diasCobro, titulo:'Días de cobro'});
   var CIF=[['ventas','Cifra de negocios'],['aprovisionamientos','Aprovisionamientos',-1],['otrosIngresos','Otros ingresos'],['personal','Personal',-1],['otrosGastos','Otros gastos explotación',-1],['amortizacion','Amortización',-1],['resultadoExplotacion','Resultado de explotación'],['resultadoAntesImpuestos','Resultado antes de impuestos'],['resultadoEjercicio','Resultado del ejercicio'],['totalActivo','Total activo'],['activoCorriente','Activo corriente'],['clientes','Clientes'],['efectivo','Efectivo'],['patrimonioNeto','Patrimonio neto'],['pasivoCorriente','Pasivo corriente']];
   document.getElementById('tablaCifras').innerHTML='<h3>Cifras principales (€)</h3><table><tr><th>Concepto</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+CIF.map(function(c){ return '<tr><td>'+c[1]+'</td>'+ys.map(function(y){ var v=an[y][c[0]]*(c[2]||1); return '<td class="'+(v<0?'neg':'')+'">'+num(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</table>';
 
@@ -916,6 +937,64 @@ function pintarPagosRep(){
       '<div class="btns"><button class="btnF" data-pag-visto="'+esc(r.id)+'">Resuelto</button></div></div>';
   }).join('');
 }
+/* ---------- lo que se debe a cada proveedor (29-12-2026, Javier) ----------
+   Mismo dato que «Comprobar antes de pagar» (buscaflor/pagosExterior): cada factura sale una vez y las pagadas no cuentan.
+   ordenarPagos junta las carpetas repetidas de un mismo proveedor y corrige las fechas con el día y el mes cambiados
+   (12-01 en vez de 01-12): solo si otra factura de la misma guía confirma la fecha corregida. */
+var PROV_IGUAL={'MONTEROSASLIMITADA':'Monterosas','THANKS':'Thanks Flowers','TFDC':'The Farm Direct','BOANERGES RODRIGO ORELLANA SANCHEZ':'Boanerges Rodrigo Orellana Sanchez','BUSCAFLOR':'Finca sin identificar'};
+function ordenarPagos(v){ v=v||{}; var P={}, porGuia={}, src=v.proveedores||{};
+  Object.keys(src).forEach(function(k){ var p=src[k]||{}, n=PROV_IGUAL[String(p.nombre||k).trim().toUpperCase()]||p.nombre||k, id=n.replace(/[.#$\/\[\]]/g,'-');
+    var d=P[id]=P[id]||{nombre:n, facturas:[], sinEnlazar:[]};
+    d.facturas=d.facturas.concat(arr(p.facturas).map(function(x){ return Object.assign({},x); })); d.sinEnlazar=d.sinEnlazar.concat(arr(p.sinEnlazar)); });
+  var todas=[]; Object.keys(P).forEach(function(k){ todas=todas.concat(P[k].facturas); });
+  todas.forEach(function(x){ if(x.a) (porGuia[x.a]=porGuia[x.a]||[]).push(x.f); });
+  var dias=function(a,b){ return Math.abs(new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5; };
+  todas.map(function(x){ var f=String(x.f||''), g=f.slice(0,4)+'-'+f.slice(8,10)+'-'+f.slice(5,7), o=(porGuia[x.a]||[]).filter(function(y){ return y!==f; });
+    return (+f.slice(8,10)<=12 && g!==f && o.some(function(y){ return dias(y,g)<=12; }) && !o.some(function(y){ return dias(y,f)<=12; }))? [x,g]:null;
+  }).filter(Boolean).forEach(function(c){ c[0].f=c[1]; });
+  Object.keys(P).forEach(function(k){ P[k].facturas.sort(function(a,b){ return a.f<b.f?-1:a.f>b.f?1:0; }); });
+  return Object.assign({}, v, {proveedores:P}); }
+function sumaMon(L){ var m={}; L.forEach(function(x){ var c=x.m||'USD'; m[c]=(m[c]||0)+(+x.i||0); }); return m; }
+function txtMon(m){ return Object.keys(m).filter(function(c){ return Math.abs(m[c])>=0.005; }).map(function(c){ return usd(m[c],c); }).join(' + '); }
+/* Deuda de un proveedor. dudoso: lo pendiente que puede estar ya pagado, porque hay pagos posteriores sin enlazar con sus facturas. */
+function deudaProv(k){ var p=D.pagos.proveedores[k], pe=arr(p.facturas).filter(function(x){ return !x.p && Math.abs(+x.i||0)>=0.005; }), du={};
+  Object.keys(sumaMon(pe)).forEach(function(c){ var F=pe.filter(function(x){ return (x.m||'USD')===c; }), S=arr(p.sinEnlazar).filter(function(s){ return (s.m||'USD')===c && F.some(function(x){ return x.f<=s.f; }); }); if(!S.length) return;
+    var ult=S.map(function(s){ return s.f; }).sort().pop(), t=function(L){ return L.reduce(function(a,x){ return a+(+x.i||0); },0); }, q=Math.min(t(F.filter(function(x){ return x.f<=ult; })), t(S)); if(q>0) du[c]=q; });
+  return {k:k, nombre:p.nombre, pe:pe, total:sumaMon(pe), dudoso:du}; }
+/* Cambio EUR/USD del BCE (el último publicado) para pasar a euros lo que se debe en dólares. 1,12 es la cobertura de Ebury y aquí no se usa. */
+(function(){ fetch('https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=1&detail=dataonly&format=csvdata').then(function(x){ if(!x.ok) throw new Error(x.status); return x.text(); }).then(function(t){
+  var f=t.trim().split(/\r?\n/), c=f[0].split(','), v=f[f.length-1].split(','), n=+v[c.indexOf('OBS_VALUE')]; if(!(n>0.5&&n<2)) throw new Error('dato'); D.fx={n:n, f:v[c.indexOf('TIME_PERIOD')]}; luego(); }).catch(function(){ D.fx={error:true}; luego(); }); })();
+function aEur(m){ var t=0; for(var c in m){ if(c==='EUR') t+=m[c]; else if(c==='USD'&&(D.fx||{}).n) t+=m[c]/D.fx.n; else return null; } return t; }
+var fonAb={}, fonTodo={};
+function fonFila(tipo,k,nombre,edad,celdas,det){ var id=tipo+':'+k, ab=!!fonAb[id];
+  return '<tr><td><button type="button" class="prvB" data-fon="'+esc(id)+'" aria-expanded="'+ab+'">'+'<span>'+esc(nombre)+'<span class="edad'+(edad>60?' down':'')+'">La más antigua, de '+(edad===1?'1 día':num(edad)+' días')+'</span></span></button></td>'+celdas+'</tr>'+(ab?'<tr><td colspan="2">'+det()+'</td></tr>':''); }
+function fonTabla(tipo,cab,filas){ var n=filas.length, t=fonTodo[tipo];
+  return '<table><tr>'+cab.map(function(c){ return '<th>'+c+'</th>'; }).join('')+'</tr>'+(t?filas:filas.slice(0,10)).join('')+'</table>'+(n>10?'<button type="button" class="btnL" data-fontodo="'+tipo+'">'+(t?'Ver solo los 10 mayores':'Ver los '+n)+'</button>':''); }
+function pintarFondo(){
+  var nRep=pagosRepetidos().length, b=document.getElementById('navProvN'); b.textContent=nRep; b.hidden=!nRep; b.title=nRep===1?'1 pago repetido':nRep+' pagos repetidos';
+  var hoy=hoyISO(), dd=function(f){ return Math.round((new Date(hoy+'T12:00:00')-new Date(f+'T12:00:00'))/864e5); };
+  // clientes: informe «Cobros pendientes por cliente» de AmbarX, que el robot lee cada mañana
+  var R=D.cobRes, C=arr((R||{}).clientes).filter(function(c){ return c.codigo!==undefined && Math.abs(+c.pendiente||0)>=0.005; }).sort(function(a,z){ return z.pendiente-a.pendiente; });
+  var viejo=function(c){ return arr(c.docs).reduce(function(s,d){ return s+(d.dias>60?+d.pendiente||0:0); },0); }, deben=R? C.reduce(function(s,c){ return s+(+c.pendiente||0); },0):null, m60=C.reduce(function(s,c){ return s+Math.max(0,viejo(c)); },0);
+  document.getElementById('fonCli').innerHTML=!R?'<div class="vacio">Cargando…</div>':!C.length?'<div class="vacio">Nadie debe nada.</div>':fonTabla('cli',['Cliente','Nos debe'],C.map(function(c){ var v=viejo(c);
+    return fonFila('cli',String(c.codigo),c.nombre||c.codigo,+c.masAntiguo||0,'<td><b>'+eur2(c.pendiente)+'</b>'+(v>0.005?'<div class="down">'+(Math.abs(v-c.pendiente)<0.01?'todo':eur2(v))+' de más de 60 días</div>':'')+'</td>',function(){
+      return (/PALACIOS\s*FLOR/i.test(c.nombre||'')?'<div class="sub">Se compensa con sus facturas de compra.</div>':'')+'<table class="mini"><tr><th>Documento</th><th>Fecha</th><th>Pendiente</th></tr>'+arr(c.docs).map(function(d){ return '<tr><td>'+(d.tipo==='albaran'?'Albarán ':'Factura ')+esc(d.numero)+'</td><td>'+esc(d.fecha)+'</td><td'+(d.dias>60?' class="down"':'')+'>'+eur2(d.pendiente)+'</td></tr>'; }).join('')+'</table>'; }); }));
+  // proveedores: facturas y pagos que lee el buzón
+  var act=String((D.pagos||{}).actualizado||''), val=function(m){ var e=aEur(m); return e!=null?e:Object.keys(m).reduce(function(s,c){ return s+m[c]; },0); };
+  var L=pagProvs().map(deudaProv).filter(function(x){ return x.pe.length; }).sort(function(a,z){ return val(z.total)-val(a.total); });
+  var junta=function(c){ var m={}; L.forEach(function(x){ Object.keys(x[c]).forEach(function(k){ m[k]=(m[k]||0)+x[c][k]; }); }); return m; }, T=junta('total'), Du=junta('dudoso'), debE=act?aEur(T):null, duE=aEur(Du);
+  document.getElementById('fonProv').innerHTML=!act?'<div class="vacio">Cargando…</div>':!L.length?'<div class="vacio">No se debe nada.</div>':fonTabla('prov',['Proveedor','Le debemos'],L.map(function(x){ var ed=dd(x.pe[0].f);
+    return fonFila('prov',x.k,x.nombre,ed,'<td><b>'+esc(txtMon(x.total))+'</b>'+(Object.keys(x.dudoso).length?'<div class="duda">'+esc(txtMon(x.dudoso))+' puede estar pagado</div>':'')+'</td>',function(){
+      return '<table class="mini"><tr><th>Factura</th><th>Fecha</th><th>Importe</th></tr>'+x.pe.map(function(f){ return '<tr><td>'+esc(f.n||'Sin número')+'<div class="sub">Guía '+esc(f.a||'—')+'</div></td><td>'+esc(pagDia(f.f))+'</td><td>'+esc(usd(f.i,f.m))+'</td></tr>'; }).join('')+'</table>'; }); }));
+  var fx=D.fx||{}, dif=deben!=null&&debE!=null?deben-debE:null;
+  document.getElementById('fonTiles').innerHTML=
+    tile('Fondo de maniobra', dif!=null?eur(dif):'—', dif!=null?(dif<0?'Debemos más de lo que nos deben.':'Nos deben más de lo que debemos.')+(duE>0?' Si los pagos sin enlazar cubren facturas de esta lista, serían '+eur(dif+duE)+'.':''):fx.error?'No se ha podido leer el cambio del BCE para pasar los dólares a euros.':'Calculando…')+
+    tile('Nos deben los clientes', deben!=null?eur(deben):'—', deben!=null?num(C.length)+' clientes, con IVA. AmbarX del '+pagDia(R.leido)+' a las '+String(R.leido||'').slice(11,16):'', m60>0?chip('bad',eur(m60)+' de más de 60 días'):'')+
+    tile('Debemos a proveedores', debE!=null?eur(debE):act?esc(txtMon(T)):'—', act?esc(txtMon(T))+(fx.n?', al cambio del BCE del '+pagDia(fx.f)+' ('+num(fx.n,4)+')':'')+'. Leído el '+pagDia(act)+' a las '+act.slice(11,16):'', duE>0?chip('warn',eur(duE)+' puede estar pagado'):'');
+}
+document.addEventListener('click',function(e){ var c=e.target.closest; if(!c) return; var b=e.target.closest('[data-fon]'), t=e.target.closest('[data-fontodo]'); if(!b&&!t) return;
+  var at=b?'data-fon':'data-fontodo', k=(b||t).getAttribute(at); if(b) fonAb[k]=!fonAb[k]; else fonTodo[k]=!fonTodo[k]; pintarFondo();
+  [].forEach.call(document.querySelectorAll('['+at+']'),function(x){ if(x.getAttribute(at)===k) x.focus({preventScroll:!!b}); }); });
 function pagProvs(){ var P=(D.pagos||{}).proveedores||{}; return Object.keys(P).sort(function(a,b){ return a.localeCompare(b); }); }
 function pintarPagos(){
   var card=document.getElementById('pagCard'), sel=document.getElementById('pagProv'); if(!card) return;
@@ -997,7 +1076,7 @@ oir('buscaflor/stockAmbarx','stock');
 oirUna('buscaflor/vuelos','vuelos', function(v){return v||{};});
 oir('buscaflor/pedidosClientes','pedidos', function(v){return v||{};});
 oir('buscaflor/etiquetas/documentos','etiq', function(v){return v||{};});
-oir('buscaflor/pagosExterior','pagos', function(v){return v||{};});
+oir('buscaflor/pagosExterior','pagos', ordenarPagos);
 oir('buscaflor/pagosRevisados','pagosVistos', function(v){return v||{};});
 oir('buscaflor/importaciones','importaciones', function(v){return v||{};});   // 19-12-2026: facturas de compra en duda (nodo pequeño)
 // 10-12-2026: antes se bajaba todo buscaflor/reparto (12 MB con firmas y PDF) y la app tardaba mucho en abrir.
