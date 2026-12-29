@@ -135,19 +135,19 @@ h2{font-size:var(--text-3xl);max-width:none}
 .tiles:not(.par) .tile:first-child .chip{background:var(--color-cotton);color:var(--color-ink)}
 /* 22-12-2026 (Javier): tarjeta azul partida en dos cifras iguales y a la misma altura (pedidos abiertos | etiquetas sin albarán) */
 .navN{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--color-down);color:var(--color-cotton);font-size:11px;font-weight:600;display:grid;place-items:center} .navN[hidden]{display:none}
-details.card summary{cursor:pointer;font-weight:500;min-height:44px;display:flex;align-items:center} details.card summary::before{content:'';width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(-45deg);margin-right:var(--space-sm);flex:none} details.card[open] summary::before{transform:rotate(45deg)}
-details.card>h3,details.card>#tablaCifras{margin-top:var(--space-lg)}
 #s-fondo .prvB{border:0;background:none;padding:0;min-height:40px;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;align-items:center;gap:var(--space-xs)}
 .prvB::before{content:'';width:6px;height:6px;border-right:2px solid var(--color-muted);border-bottom:2px solid var(--color-muted);transform:rotate(-45deg);flex:none} .prvB[aria-expanded=true]::before{transform:rotate(45deg)}
 #s-fondo .duda{color:var(--color-warn);font-weight:500} #s-fondo .btnL{margin-top:var(--space-sm)} #s-fondo .edad{display:block;font-size:var(--text-xs);color:var(--color-muted);font-weight:400} #s-fondo .edad.down{color:var(--color-down)} #s-fondo td .down,#s-fondo td .duda{white-space:normal} .tile .chip{white-space:normal}
 .grid2.arriba{align-items:start}
-/* 29-12-2026 (Javier): en el móvil sale menos información. .solo-pc no se ve hasta pulsar «Ver todo»; los avisos nunca llevan esa clase */
+/* 29-12-2026 (Javier): en el móvil sale menos información, pero con todas las pestañas (Transporte y Cuentas también). .solo-pc no se ve hasta pulsar «Ver todo»; los avisos nunca llevan esa clase */
 #verTodo{display:none}
-@media screen and (max-width:47.99rem){html:not(.todo) .solo-pc{display:none!important} html:not(.todo) #rTiles .tile,html:not(.todo) #tOper .tile{grid-column:1/-1} #verTodo{display:block;width:100%;margin-top:var(--space-lg);min-height:44px}}
+@media screen and (max-width:47.99rem) and (pointer:coarse){html:not(.todo) .solo-pc{display:none!important} html:not(.todo) #rTiles .tile,html:not(.todo) #tOper .tile{grid-column:1/-1} #verTodo{display:block;width:100%;margin-top:var(--space-lg);min-height:44px}}
 .sec{font-size:var(--text-lg)}
 @media (max-width:47.99rem),(pointer:coarse){html nav button,html nav .navapp,html .seg button,html .btnF,html .btnL,html #s-fondo .prvB{min-height:44px} html .pernav button{width:44px;height:44px} .btnAct{position:relative} .btnAct::after{content:'';position:absolute;inset:-10px 0}}
 /* Resumen: ventas y beneficio arriba, a la par; así la cifra del beneficio no se corta */
 @media (min-width:48rem){#rTiles{grid-template-columns:repeat(6,minmax(0,1fr))} #rTiles .tile{grid-column:span 2} #rTiles .tile:first-child,#rTiles .tile.ancha{grid-column:span 3} #rTiles .tile.ancha{order:1} #rTiles .tile.ped{grid-column:span 4;order:2} #rTiles .tile.solo-pc{order:3}}
+@media (max-width:47.99rem){#rTiles .tile{grid-column:1/-1}}
+@media (min-width:64rem){#tRatios{grid-template-columns:repeat(4,minmax(0,1fr))} #tRatios .tile:first-child{grid-column:auto} #tRatios .tile:first-child .v{font-size:clamp(1.6rem,2.2vw,2.2rem)}}
 @media (max-width:40rem){.tiles:not(.par) .tile:last-child:nth-child(even){grid-column:1/-1}}
 .tiles.par{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tiles .tile.duo{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto;grid-auto-flow:column;column-gap:0;align-items:end}
@@ -273,8 +273,8 @@ button:disabled{cursor:not-allowed}
     <button role="tab" data-s="resumen" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM13 3v6h8V3zM3 21h8v-6H3z"/></svg><span>Resumen</span></button>
     <button role="tab" data-s="anio" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg><span id="navAnio">Año</span></button>
     <button role="tab" data-s="fondo" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M3.5 14.5L7 18l3.5-3.5M17 20V6M13.5 9.5L17 6l3.5 3.5"/></svg><span>Fondo de maniobra</span><span class="navN" id="navProvN" hidden></span></button>
-    <button role="tab" class="solo-pc" data-s="transporte" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Transporte</span></button>
-    <button role="tab" class="solo-pc" data-s="cuentas" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Cuentas</span></button>
+    <button role="tab" data-s="transporte" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Transporte</span></button>
+    <button role="tab" data-s="cuentas" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>Cuentas</span></button>
       <span class="navsep">Otras apps</span>
     <a class="navapp" href="pedidos.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg><span>Pedidos</span></a>
     <a class="navapp" href="reparto.html"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="6" width="14" height="11" rx="1"/><path d="M15 9h4l3 4v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Reparto</span></a>
@@ -350,20 +350,19 @@ button:disabled{cursor:not-allowed}
     <div class="card"><h3>Clientes, de peor a mejor</h3><div class="scroll" id="trTabla"></div></div>
   </section>
 
-  <!-- CUENTAS (29-12-2026, Javier): Ratios e Histórico juntos y resumidos; el detalle, plegado -->
+  <!-- CUENTAS (29-12-2026, Javier): Ratios e Histórico juntos, al final: el resumen arriba y el detalle debajo, sin plegar (lo plegado le pareció demasiado simplificado) -->
   <section id="s-cuentas">
     <div><h2>Cuentas anuales</h2><div class="sub">De las cuentas presentadas de 2019 a 2024 y el cierre de 2025.</div></div>
     <div class="tiles" id="tRatios"></div>
     <div class="grid2">
       <div class="card"><h3>Cifra de negocios (€)</h3><div class="chart" id="cVentasAnio"></div></div>
       <div class="card"><h3>Resultado antes de impuestos (€)</h3><div class="chart" id="cBAI"></div></div>
+      <div class="card"><h3>Margen bruto (%)</h3><div class="chart" id="cMBAnio"></div></div>
+      <div class="card"><h3>Días de cobro</h3><div class="sub">Saldo de clientes ÷ ventas con IVA × 365.</div><div class="chart" id="cDias"></div></div>
     </div>
-    <details class="card"><summary>Ver todos los ratios, cifras y notas</summary>
-      <h3>Ratios</h3><div class="sub">Verde: mejora frente al año anterior. Rojo: empeora.</div>
-      <div class="scroll" id="tablaRatios"></div>
-      <div class="scroll" id="tablaCifras"></div>
-      <h3>Notas</h3><div id="notas"></div>
-    </details>
+    <div class="card"><h3>Ratios</h3><div class="sub">Verde: mejora frente al año anterior. Rojo: empeora (en crecimiento de ventas: verde si crece, rojo si cae).</div><div class="scroll" id="tablaRatios"></div></div>
+    <div class="card scroll" id="tablaCifras"></div>
+    <div class="card"><h3>Notas</h3><div id="notas"></div></div>
   </section>
   <button type="button" class="btnL" id="verTodo">Ver todo</button>
 </main>
@@ -629,8 +628,9 @@ function abrirPdf64(b64, nombre){ var bin=atob(b64), u=new Uint8Array(bin.length
 function pintarPlazos(){
   var cr=(D.dash||{}).cobroReal||{}, pf=(D.dash||{}).pagoFincas||{}, calc=function(f){ return f? ' Calculado el '+esc(String(f).slice(0,10).split('-').reverse().join('/'))+'.':''; };
   document.getElementById('rPlazos').innerHTML =
-    tile('Periodo medio de cobro', cr.dias!=null? num(cr.dias)+' días':'—', cr.dias!=null? 'Desde la fecha de factura, sin Hermanos Palacios.'+calc(cr.fecha):'Sin calcular') +
-    tile('Periodo medio de pago a fincas', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios: '+num(pf.transitarios)+' días. Todo junto: '+num(pf.dias)+' días.'+calc(pf.fecha):'Sin calcular'); }
+    tile('Periodo medio de cobro', cr.dias!=null? num(cr.dias)+' días':'—', cr.dias!=null? (cr.cobros?'Real: '+num(cr.cobros)+' cobros de este año, d':'D')+'esde la fecha de factura, sin Hermanos Palacios.'+calc(cr.fecha):'Sin calcular') +
+    tile('Periodo medio de pago a fincas', pf.fincas!=null? num(pf.fincas)+' días':'—', pf.fincas!=null? 'Transitarios: '+num(pf.transitarios)+' días. Todo junto: '+num(pf.dias)+' días.'+calc(pf.fecha):'Sin calcular',
+      (cr.dias!=null&&pf.fincas!=null)? (pf.fincas>=cr.dias? chip('ok','cobramos antes de pagar') : chip('warn','pagamos antes de cobrar')) : ''); }
 function pintarCobros(){
   var C={resumen:D.cobRes||{}, pdf:D.cobPdf||{}, envios:D.cobEnv||{}}, R=C.resumen||{}, cl=R.clientes||{}, con=D.contactos||{}, pdfs=C.pdf||{}, env=C.envios||{};
   var lista=(Array.isArray(cl)?cl.filter(Boolean):Object.values(cl)).filter(function(c){return c&&c.codigo!==undefined;});
@@ -731,8 +731,8 @@ function pintarTransporte(){
     tile('Clientes', num(filas.length), num(nE)+' entregas en reparto'+(falta?' (cargando '+num(falta)+'…)':'')) +
     tile('No cubren el transporte', '<span style="color:'+(no.length?'var(--color-down)':'inherit')+'">'+num(no.length)+'</span>', no.length?'Entre todos dejan '+eur(perd):'') +
     tile('Total tras transporte', eur(tot), pct(MARGEN_EBITDA,0)+' de la venta − '+eur(COSTE_ENTREGA)+' por entrega');
-  document.getElementById('trTabla').innerHTML = filas.length? '<table><tr><th>Cliente</th><th>Facturado</th><th>Margen '+pct(MARGEN_EBITDA,0)+'</th><th>Entregas</th><th>Transporte</th><th>Queda</th><th></th></tr>'+
-    filas.map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td>'+eur(x.v)+'</td><td>'+eur(x.m)+'</td><td>'+(x.n?num(x.n):'Nave')+'</td><td>'+eur(x.t)+'</td><td class="'+(x.r<0?'down':'up')+'">'+(x.r>0?'+':'')+eur(x.r)+'</td><td>'+(x.r<0?chip('bad','No cubre'):chip('ok','Cubre'))+'</td></tr>'; }).join('')+'</table>'
+  document.getElementById('trTabla').innerHTML = filas.length? '<table><tr><th>Cliente</th><th>Facturado</th><th class="solo-pc">Margen '+pct(MARGEN_EBITDA,0)+'</th><th class="solo-pc">Entregas</th><th>Transporte</th><th>Queda</th><th class="solo-pc"></th></tr>'+
+    filas.map(function(x){ return '<tr><td>'+esc(x.k)+'</td><td>'+eur(x.v)+'</td><td class="solo-pc">'+eur(x.m)+'</td><td class="solo-pc">'+(x.n?num(x.n):'Nave')+'</td><td>'+eur(x.t)+'</td><td class="'+(x.r<0?'down':'up')+'">'+(x.r>0?'+':'')+eur(x.r)+'</td><td class="solo-pc">'+(x.r<0?chip('bad','No cubre'):chip('ok','Cubre'))+'</td></tr>'; }).join('')+'</table>'
     : '<div class="vacio">Sin ventas en este periodo.</div>';
 }
 function pintar(){
@@ -839,7 +839,10 @@ function pintar(){
       tile('Ventas '+ul, eur(an[ul].ventas), R[ul].crec==null?'':(R[ul].crec>=0?'+':'')+pct(R[ul].crec)+' frente a '+pe) +
       tile('Margen bruto '+ul, pct(R[ul].mb), '', cmp('mb',1)) +
       tile('Resultado antes de impuestos '+ul, eur(an[ul].resultadoAntesImpuestos), pct(R[ul].bai)+' de las ventas', cmp('bai',1)) +
-      tile('Autonomía '+ul, pct(R[ul].auto), 'Fondos propios sobre el activo', cmp('auto',1));
+      tile('Autonomía '+ul, pct(R[ul].auto), 'Fondos propios sobre el activo', cmp('auto',1)) +
+      tile('EBITDA / ventas '+ul, pct(R[ul].ebitda), eur(R[ul].ebitdaE), cmp('ebitda',1)) +
+      tile('ROE '+ul, pct(R[ul].roe), 'Resultado sobre fondos propios', cmp('roe',1)) + tile('ROA '+ul, pct(R[ul].roa), 'Resultado de explotación sobre el activo', cmp('roa',1)) +
+      tile('Días de cobro '+ul, num(R[ul].dias)+' d', 'Clientes ÷ ventas con IVA', cmp('dias',-1));
     document.getElementById('tablaRatios').innerHTML='<table><tr><th>Ratio</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+DEF_R.map(function(d){
       return '<tr><td>'+d[1]+'</td>'+ys.map(function(y,i){ var v=R[y][d[0]], p=i?R[ys[i-1]][d[0]]:null, cl=d[0]==='crec'?(v==null?'':v>=0?'pos':'neg'):((p==null||v==null)?'':((v-p)*d[3]>0?'pos':(v-p)*d[3]<0?'neg':'')); return '<td class="'+cl+'">'+fmtR(v,d[2])+'</td>'; }).join('')+'</tr>';
     }).join('')+'</table>';
@@ -849,6 +852,8 @@ function pintar(){
   /* Cuentas: gráficos y cifras */
   barras('cVentasAnio', ys.map(function(y){return {l:y, v:an[y].ventas, extra:R[y].crec==null?'':'Crecimiento '+pct(R[y].crec)};}), {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Cifra de negocios'});
   barras('cBAI', ys.map(function(y){return {l:y, v:an[y].resultadoAntesImpuestos, extra:pct(R[y].bai)+' sobre ventas'};}), {fmt:eur, fmtEje:function(v){return num(v/1000)+'k';}, titulo:'Resultado antes de impuestos'});
+  barras('cMBAnio', ys.map(function(y){return {l:y, v:Math.round(R[y].mb*10)/10};}), {fmt:pct, fmtEje:function(v){return num(v)+'%';}, ref:obj.margenBrutoPct, titulo:'Margen bruto'});
+  barras('cDias', ys.map(function(y){return {l:y, v:Math.round(R[y].dias)};}), {fmt:function(v){return num(v)+' días';}, ref:obj.diasCobro, titulo:'Días de cobro'});
   var CIF=[['ventas','Cifra de negocios'],['aprovisionamientos','Aprovisionamientos',-1],['otrosIngresos','Otros ingresos'],['personal','Personal',-1],['otrosGastos','Otros gastos explotación',-1],['amortizacion','Amortización',-1],['resultadoExplotacion','Resultado de explotación'],['resultadoAntesImpuestos','Resultado antes de impuestos'],['resultadoEjercicio','Resultado del ejercicio'],['totalActivo','Total activo'],['activoCorriente','Activo corriente'],['clientes','Clientes'],['efectivo','Efectivo'],['patrimonioNeto','Patrimonio neto'],['pasivoCorriente','Pasivo corriente']];
   document.getElementById('tablaCifras').innerHTML='<h3>Cifras principales (€)</h3><table><tr><th>Concepto</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+CIF.map(function(c){ return '<tr><td>'+c[1]+'</td>'+ys.map(function(y){ var v=an[y][c[0]]*(c[2]||1); return '<td class="'+(v<0?'neg':'')+'">'+num(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</table>';
 
@@ -1001,7 +1006,7 @@ function pintarFondo(){
   var fx=D.fx||{}, dif=deben!=null&&debE!=null?deben-debE:null;
   document.getElementById('fonTiles').innerHTML=
     tile('Fondo de maniobra', dif!=null?eur(dif):'—', dif!=null?(dif<0?'Debemos más de lo que nos deben.':'Nos deben más de lo que debemos.')+(duE>0?' Si los pagos sin enlazar cubren facturas de esta lista, serían '+eur(dif+duE)+'.':''):fx.error?'No se ha podido leer el cambio del BCE para pasar los dólares a euros.':'Calculando…')+
-    tile('Nos deben los clientes', deben!=null?eur(deben):'—', deben!=null?num(C.length)+' clientes, con IVA. AmbarX del '+pagDia(R.leido)+' a las '+String(R.leido||'').slice(11,16):'', m60>0?chip('bad',eur(m60)+' de más de 60 días'):'')+
+    tile('Nos deben los clientes', deben!=null?eur(deben):'—', deben!=null?num(C.length)+' clientes'+(R.documentos?', '+num(R.documentos)+' documentos':'')+', con IVA. AmbarX del '+pagDia(R.leido)+' a las '+String(R.leido||'').slice(11,16):'', m60>0?chip('bad',eur(m60)+' de más de 60 días'):'')+
     tile('Debemos a proveedores', debE!=null?eur(debE):act?esc(txtMon(T)):'—', act?esc(txtMon(T))+(fx.n?', al cambio del BCE del '+pagDia(fx.f)+' ('+num(fx.n,4)+')':'')+'. Leído el '+pagDia(act)+' a las '+act.slice(11,16):'', duE>0?chip('warn',eur(duE)+' puede estar pagado'):'');
 }
 document.addEventListener('click',function(e){ var c=e.target.closest; if(!c) return; var b=e.target.closest('[data-fon]'), t=e.target.closest('[data-fontodo]'); if(!b&&!t) return;
