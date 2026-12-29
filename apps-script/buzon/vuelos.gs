@@ -755,7 +755,7 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
   actualizarVuelo_(hv, fila, awb, 'INVENTARIO ' + estado, res.url, firma);
   firebaseVuelo_(awb, { guia: awb, semana: String(semana).split(' ')[0], origen: pais_(m) === 'COL' ? 'Colombia' : 'Ecuador',
     transitario: nombreTransitario_(m.transitario), cajas: Number(m.total_piezas) || null,
-    inventario: { estado: estado, url: res.url } });
+    inventario: { estado: estado, url: res.url }, lineas: res.lineas, salida: res.salida });
   MailApp.sendEmail(CONFIG.ALERT_EMAIL, '[Buzón Buscaflor] Inventario ' + estado.toLowerCase() + ': AWB ' + awb,
     'Inventario del vuelo ' + awb + ' (' + semana + '): ' + res.url + '\n\nEstado: ' + estado +
     (provisional ? ' — el flete sale de la guía; se actualizará solo cuando llegue la factura del transitario.' : '') +
@@ -1603,7 +1603,12 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
     }
   }
   const f = carpeta.createFile(xlsx);
-  return { url: f.getUrl(), avisos: avisos };
+  // Líneas para la app de pedidos (29-12-2026, «en camino»): misma unidad que la columna de cantidad (paquetes, o tallos en
+  // clavel y hortensia). La fecha de salida solo va si la trae la guía o la Master, no si es la de una factura.
+  const lineas = Object.values(grupos).filter(g => g.st > 0 && !/OTROS/i.test(g.tipo)).map(g => (
+    { t: g.tipo, v: g.variedad, m: g.medida, q: Math.round(g.st / g.tp * 100) / 100, p: g.prov.join(', ') }));
+  const salida = [guia && guia.fecha, m.fecha].find(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''))) || null;
+  return { url: f.getUrl(), avisos: avisos, lineas: lineas, salida: salida };
   } finally {
     try { DriveApp.getFileById(ss.getId()).setTrashed(true); } catch (e) { Logger.log('Hoja temporal sin borrar: ' + e); }
   }
