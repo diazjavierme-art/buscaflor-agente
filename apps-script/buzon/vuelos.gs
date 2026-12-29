@@ -210,6 +210,8 @@ function leerDocumentoVuelo_(file, tipo, kgGuia, textoExcel) {
     'Cantiza Growers y Valthomig mandan desde el mismo correo y hay que poner la que firma el PDF) en MAYÚSCULAS sin S.A./S.A.S./CIA LTDA","numero":"","fecha":"AAAA-MM-DD","awb":"075-XXXXXXXX","hawb":"",' +
     '"piezas":n,"full":n,"tallos":n,"total_usd":n,"lineas":[{"tipo":"ROSAS|PANICULATA|CLAVEL|ALSTROEMERIA|HORTENSIAS|OTROS",' +
     '"variedad":"MAYÚSCULAS","medida":"cm como texto, vacío si la línea no la indica","paquetes":n,"tallos_paquete":n,"usd_tallo":n}]}\n' +
+    '"hawb" = nº de guía hija (HAWB, "GUIA HIJA"), p. ej. S1476085 o L02527412. Mira TODO el documento, también el pie: a veces está en una ' +
+    'tabla "GUIA HIJA | FINCA" debajo del total. Si hay varias, ponlas todas separadas por comas.\n' +
     'Reglas: une las líneas iguales (misma variedad, medida y precio). Si una caja surtida (MIX/MIXED BOX) detalla su composición, ' +
     'crea una línea por cada variedad/color con sus paquetes (alstroemeria: nombre del color + SELECT, ej. "PINK SELECT"). ' +
     'Clavel e HORTENSIAS: tallos_paquete = 1 y paquetes = nº de tallos (en hortensia "QBx25" es la caja, no un ramo); variedad tipo "FANCY BLANCO". Si el precio viene por bunch, divídelo ' +
@@ -595,11 +597,12 @@ function evaluarVuelo_(awb, carpeta, semana, docs) {
     return ok;
   };
   ponerHawbAlerta_(m.fincas || [], mios);                 // HAWB de cada finca de la Master sacado de la Final Alert
+  ponerHawbPorSuma_(m.fincas || [], fincas);              // factura sin HAWB leído que cubre varias líneas (Thanks Flowers)
   const cubHawb = (HAWB_CUBIERTOS[awb] || []).map(normHawb_);   // muestras sin factura propia que Javier da por cubiertas
   const faltan = (m.fincas || []).filter(mf => cubHawb.indexOf(normHawb_(mf.hawb)) < 0 &&
     !cubierta_(mf, fincas) && !casiCubierta(mf) && !porCajas(mf));
   // …y lo que la Final Alert dice que vuela y no tiene factura (aunque la Master lo dé por cubierto con otra del grupo)
-  faltanAlerta.forEach(a => {
+  faltanPorAlerta_(mios, fincas).forEach(a => {
     if (!faltan.some(f => normHawb_(f.hawb) === normHawb_(a.hawb))) faltan.push({ finca: a.finca, hawb: a.hawb, piezas: a.piezas });
   });
   if (faltan.length) {
@@ -876,6 +879,22 @@ function ponerHawbAlerta_(filas, mios) {
     let c = al.filter(a => k(a.finca) === k(x.finca));
     if (!c.length) c = al.filter(a => mismaFinca_(a.finca, x.finca));
     if (c.length === 1) x.hawb = c[0].hawb;
+  });
+}
+/**
+ * 29-12-2026: Thanks Flowers 103 (075-69149975) cubre dos líneas de la Master (Cabrera Sotomayor, 500 tallos, y Pacheco Cunuhay,
+ * 200), pero la IA no leyó sus dos HAWB; línea a línea no cuadraba con ninguna y salían las dos como «faltan».
+ * Una factura SIN HAWB cuyas cajas Y tallos son EXACTAMENTE la suma de las líneas aún sin factura de su mismo proveedor
+ * (nombre o alias) se queda con los HAWB de esas líneas. Si no cuadra exacto, no se toca nada y se sigue avisando.
+ */
+function ponerHawbPorSuma_(filas, fincas) {
+  fincas.filter(f => !hawbsFactura_(f).length).forEach(f => {
+    const suyas = filas.filter(x => normHawb_(x.hawb).length >= 5 && mismaFinca_(x.finca, f.finca) && !fincas.some(o => o !== f && casa_(x, o)));
+    if (suyas.length < 2) return;
+    const suma = c => suyas.reduce((a, x) => a + (Number(x[c]) || 0), 0);
+    if (!(Number(f.tallos) > 0) || suma('tallos') !== Number(f.tallos)) return;
+    if (!(Number(f.piezas) > 0) || suma('piezas') !== Number(f.piezas)) return;
+    f.hawb = suyas.map(x => normHawb_(x.hawb)).join(', ');
   });
 }
 /**
