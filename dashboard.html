@@ -1008,6 +1008,8 @@ oir('buscaflor/repartoResumen','repRes', function(v){return v||{};});
 
 function fd(f){ return f? f.slice(8,10)+'/'+f.slice(5,7) : ''; }
 oirUna('buscaflor/cobros/resumen','cobRes');
+// 29-12-2026: número rojo en la pestaña Mermas con las que faltan por reclamar
+db.ref('buscaflor/mermas/partes').orderByChild('estado').equalTo('nueva').on('value', function(s){ try{ if(window.top!==window.self) window.parent.postMessage({bf:'aviso', tab:'mermas', n:s.numChildren()},'*'); }catch(e){} }, function(){});
 if(!D.contactos) oir('buscaflor/contactos','contactos', function(v){ var o={}; if(Array.isArray(v)) v.forEach(function(x,i){ if(x) o[i]=x; }); else if(v) o=v; return o; });
 oir('buscaflor/ventasAmbarx','ventasAmbarx', function(v){return v||{};});
 // 10-12-2026 (Javier): al abrir el cuadro de mando se pide a AmbarX lo de hoy (ventas, reparto y stock) si tiene más de 15 min,

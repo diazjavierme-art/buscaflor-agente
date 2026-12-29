@@ -65,6 +65,7 @@ function atenderEstadosCuenta() {
       } catch (e) { ec_fb('PATCH', 'peticiones/' + id, { error: String(e.message || e) }); }
     });
     try { atenderCobrosClientes(); } catch (e) { Logger.log('Cobros: ' + e); }
+    try { atenderMermas_(); } catch (e) { Logger.log('Mermas: ' + e); }   // Mermas.gs (29-12-2026)
   } finally { lock.releaseLock(); }
 }
 

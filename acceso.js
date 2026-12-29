@@ -1,6 +1,7 @@
 // Buscaflor · quién ve qué (18-12-2026)
 // Javier (diazjavierme@gmail.com): todo. Resumen y Pedidos solo los ve él (Javier, 18-12-2026).
 // Cuenta compartida de los repartidores (facturasbuscaflor@gmail.com): Reparto y Equipo.
+// Mermas la ven los mismos que Equipo: el personal propio, no Cecotrans (29-12-2026).
 // Cada repartidor con su móvil y PIN: Reparto, y Equipo si Javier se lo marca (Cecotrans: solo Reparto) en Reparto › Menú › Repartidores y accesos
 // (se guarda en buscaflor/configPedidos/accesos/<uid> y las reglas de Firebase lo respetan).
 // Los repartidores entran con su móvil (600123456) y su PIN: el móvil se convierte en su email de acceso
