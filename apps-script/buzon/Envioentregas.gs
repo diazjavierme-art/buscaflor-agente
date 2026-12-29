@@ -69,7 +69,7 @@ function enviarEntregasSinAmbarx() {
       var f = Utilities.formatDate(new Date(Date.now() - atras * 864e5), EE_ZONA, 'yyyy-MM-dd');
       var ent = ee_fb('GET', f + '/entregas') || {}, docs = null;
       // 10-12-2026: resumen ligero de las entregas para el cuadro de mando (sin firmas ni PDF), en buscaflor/repartoResumen/<fecha>
-      try { var rs = {}; Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', forma: c.forma || '', importe: +c.importe || 0 }; });
+      try { var rs = {}; Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', firmado: e.firma ? 1 : 0, forma: c.forma || '', importe: +c.importe || 0 }; });
         if (Object.keys(rs).length) ee_fbRaiz('PUT', 'repartoResumen/' + f, rs); } catch (e) { Logger.log('resumen reparto ' + f + ': ' + e); }
       // «Sale el reparto»: el albarán o la factura oficial de AmbarX a cada cliente al salir la ruta
       var envS = {};
