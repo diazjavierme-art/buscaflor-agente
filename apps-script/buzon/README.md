@@ -29,3 +29,6 @@ Si alguien cambia algo en el editor, se perderá en la siguiente subida.
 
 - PagosDuplicados.gs: avisa si una factura o guía de una finca o transitario está en dos pagos y publica en Firebase
   (buscaflor/pagosExterior) lo pendiente y lo pagado, para comprobarlo en el Resumen de la app antes de transferir.
+
+- Mermas.gs: mermas y quejas apuntadas con fotos en la pestaña Mermas de la app. Pasa las fotos a
+  la carpeta del proveedor («Pendientes de pago / Mermas»), lleva la hoja «Registro de mermas» y manda al proveedor el correo que Javier revisa en la app.

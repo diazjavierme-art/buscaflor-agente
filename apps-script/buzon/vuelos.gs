@@ -147,6 +147,7 @@ function revisarVuelos() {
         try { const hv = hojaVuelos_(); actualizarVuelo_(hv, filaVuelo_(hv, awb), awb, 'ERROR: ' + String(e.message || e).slice(0, 120), '', ''); } catch (e2) {}
       }
     });
+    try { publicarCatalogoMermas_(docs); } catch (e) { Logger.log('Catálogo de mermas: ' + e); }   // Mermas.gs (29-12-2026)
   } finally { lock.releaseLock(); }
 }
 

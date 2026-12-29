@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#36547F">
+<title>Buscaflor · Mermas</title>
+<link rel="icon" href="icons/app-192.png">
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="acceso.js"></script>
+<!-- Mermas y quejas de clientes (29-12-2026, Javier)
+     El equipo elige proveedor, línea de su factura (2 últimas semanas) y cuánto está mal, con fotos → buscaflor/mermas/partes. El buzón (Mermas.gs) pasa las fotos a Drive y la apunta en el registro.
+     Javier (y solo él) ve los precios, revisa el correo a la finca y lo manda: buscaflor/mermasOficina/envios → lo envía el buzón. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;max-width:720px;margin:0 auto;font-size:15px;line-height:1.45;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+header{color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 18px}
+header .sub{font-size:12px;opacity:.8} header h1{font-size:20px;color:#fff;line-height:1.2}
+main{padding:16px 14px 0}
+h2{font-size:16px;margin:26px 2px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+h3{font-size:19px;margin-bottom:4px}
+label,.lbl{display:block;font-size:13px;font-weight:600;color:var(--b-ink-2);margin:18px 0 7px}
+input,select,textarea{font-size:16px;padding:11px 12px;width:100%} textarea{resize:vertical;line-height:1.45}
+input[type=checkbox]{width:22px;height:22px;flex:none;accent-color:var(--b-navy)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;font-size:15px;cursor:pointer;text-decoration:none}
+.btn.peq{min-height:44px;padding:8px 13px;font-size:14px} .btn.ancho{width:100%;min-height:52px;font-size:16px}
+.fila{display:flex;gap:8px;flex-wrap:wrap} .fila>*{flex:1 1 auto}
+.nota{font-size:13.5px;color:var(--b-muted)}
+.card{padding:14px;margin-bottom:10px}
+.parte{display:flex;gap:12px;align-items:flex-start}
+.parte .mini{width:68px;height:68px;border-radius:10px;object-fit:cover;flex:none;background:var(--b-paper-3);border:0;padding:0;cursor:pointer}
+.parte .cu{flex:1;min-width:0} .parte b{font-weight:600;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:12px;padding:3px 9px;margin:5px 5px 0 0;background:var(--b-blue-soft);color:var(--b-navy)}
+.tag.ok{background:var(--b-green-soft);color:var(--b-green)} .tag.mal{background:var(--b-red-soft);color:var(--b-red)} .tag.av{background:var(--b-gold-soft);color:oklch(42% .09 75)}
+.vacio{text-align:center;color:var(--b-muted);padding:34px 18px}
+.alerta{padding:11px 13px;font-size:14px;margin:10px 0;background:var(--b-gold-soft);color:oklch(38% .08 75)} .alerta.mal{background:var(--b-red-soft);color:oklch(40% .15 27)}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chips button{min-height:48px;padding:9px 10px;border:1px solid var(--b-rule-2);border-radius:10px;background:var(--b-cotton);color:var(--b-ink);font-size:14.5px;font-weight:500;cursor:pointer}
+.chips button.sel{background:var(--b-navy);border-color:var(--b-navy);color:var(--b-on-navy)}
+.lista{border:1px solid var(--b-rule-2);border-radius:10px;margin-top:6px;max-height:290px;overflow:auto;background:var(--b-cotton)}
+.lista button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--b-rule);background:none;padding:10px 12px;font-size:15px;color:var(--b-ink);cursor:pointer;min-height:46px}
+.lista button:last-child{border-bottom:0} .lista small{display:block;color:var(--b-muted);font-size:13px}
+.elegida{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--b-blue-soft);border-radius:10px;padding:11px 12px}
+.elegida small{display:block;color:var(--b-muted);font-size:13px}
+.lista.alta{max-height:46vh} .lista.entera{max-height:none}
+.cuenta{display:flex;align-items:center;gap:8px} .cuenta input{width:84px;flex:none;text-align:center;font-family:var(--b-mono);font-size:19px} .cuenta .btn{width:52px;min-height:50px;padding:0;font-size:22px;flex:none} .cuenta span{font-size:15.5px;color:var(--b-ink-2)}
+.fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
+.fotos .f{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--b-paper-3)}
+.fotos img{width:100%;height:100%;object-fit:cover;display:block}
+.fotos .f button{position:absolute;top:0;right:0;width:44px;height:44px;border:0;background:none;cursor:pointer} .fotos .f button span{display:block;width:26px;height:26px;margin:4px 4px auto auto;border-radius:50%;background:oklch(22% .03 255/.78);color:#fff;font-size:17px;line-height:25px}
+.masfoto{aspect-ratio:1;border:1.5px dashed var(--b-rule-2);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:500;color:var(--b-navy);cursor:pointer;margin:0;text-align:center}
+.masfoto input{position:absolute;opacity:0;width:1px;height:1px}
+.masfoto:focus-within{outline:2px solid var(--b-focus);outline-offset:2px}
+.velo{position:fixed;inset:0;background:oklch(22% .03 255/.5);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.hoja{background:var(--b-cotton);width:100%;max-width:720px;max-height:94vh;overflow:auto;padding:20px 18px calc(24px + env(safe-area-inset-bottom))}
+.cab{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.cerrar{border:0;background:var(--b-paper-2);width:44px;height:44px;border-radius:50%;font-size:22px;color:var(--b-ink);cursor:pointer;flex:none}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 18px;font-size:14.5px;z-index:50;width:max-content;max-width:90vw}
+.imp{font-family:var(--b-mono);white-space:nowrap}
+#ver{position:fixed;inset:0;background:oklch(12% .02 255/.94);z-index:60;display:flex;align-items:center;justify-content:center;padding:12px} #ver img{max-width:100%;max-height:100%}
+#bfLogin{display:none;position:fixed;inset:0;z-index:99;background:var(--b-paper);align-items:center;justify-content:center}
+#bfLogin form{background:var(--b-cotton);border-radius:16px;box-shadow:var(--sombra);padding:26px 22px;width:min(360px,92vw)} #bfLogin input{margin:8px 0}
+[hidden]{display:none!important}
+</style>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="azul"><div class="sub">Rosas de Buscaflor</div><h1>Mermas</h1></header>
+<main id="app"><div class="vacio">Cargando…</div></main>
+<div id="bfLogin"><form id="bfLoginForm"><h3>Mermas · Buscaflor</h3><div class="nota">Inicia sesión para entrar</div>
+  <input id="bfEmail" type="text" inputmode="email" autocomplete="username" placeholder="Email o móvil" aria-label="Email o móvil" required>
+  <input id="bfPass" type="password" autocomplete="current-password" placeholder="Contraseña o PIN" aria-label="Contraseña o PIN" required>
+  <div id="bfLoginMsg" class="nota" style="min-height:22px;color:var(--b-red)"></div><button class="btn primario ancho" type="submit">Entrar</button></form></div>
+<script>
+firebase.initializeApp({ apiKey:"AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o", authDomain:"stock-buscaflor.firebaseapp.com",
+  databaseURL:"https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app", projectId:"stock-buscaflor",
+  storageBucket:"stock-buscaflor.firebasestorage.app", messagingSenderId:"724662381940", appId:"1:724662381940:web:b72b12168bb6dada4f9021" });
+var db=firebase.database(), RAIZ='buscaflor/mermas/', OFI='buscaflor/mermasOficina/';
+if(window.BF_PRUEBA) BF_PRUEBA();   // solo pruebas locales con el emulador
+
+var MOTIVOS=['Botrytis (hongos)','Flor abierta o pasada','Tallos rotos o golpeada','Deshidratada','Calidad o medida peor de lo pedido','Faltan tallos o no es lo pedido','Otro'];
+var S={ perm:{}, partes:{}, ofi:{}, envios:{}, contactos:{}, fincasCon:{}, cat:[], catProv:{}, cola:[], minis:{}, nombre:'', sel:{}, f:null };
+
+/* ---------- utilidades ---------- */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function p2(n){ return String(n).padStart(2,'0'); }
+function ahora(){ var d=new Date(); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()); }
+function hoyISO(atras){ var d=new Date(); d.setDate(d.getDate()-(atras||0)); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()); }
+function dia(f){ return f ? String(f).slice(8,10)+'-'+String(f).slice(5,7) : ''; }
+function hace(f){ var n=Math.round((new Date(hoyISO()+'T12:00:00')-new Date(String(f).slice(0,10)+'T12:00:00'))/864e5); return n<=0?'hoy':n===1?'ayer':'hace '+n+' días'; }
+function num(n){ return (+n||0).toLocaleString('es-ES',{maximumFractionDigits:3}); }
+function din(n,m){ return (+n||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'})+' '+(m==='EUR'?'€':'USD'); }
+function numDe(t){ var x=parseFloat(String(t==null?'':t).replace(/\s/g,'').replace(',','.')); return x>0?x:0; }
+function norm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase(); }
+function clave(t){ return String(t||'').replace(/[.#$\/\[\]]/g,'-').trim(); }
+function toast(t){ var e=document.createElement('div'); e.className='toast'; e.setAttribute('role','status'); e.textContent=t; document.body.appendChild(e); setTimeout(function(){e.remove();},3200); }
+function hoja(h){ cerrar(); var v=document.createElement('div'); v.className='velo'; v.id='velo'; v.innerHTML='<div class="hoja" role="dialog" aria-modal="true">'+h+'</div>'; document.body.appendChild(v); return v; }
+function cerrar(){ var v=$('velo'); if(v) v.remove(); }
+function cab(t,n){ return '<div class="cab"><div><h3>'+t+'</h3>'+(n?'<div class="nota">'+n+'</div>':'')+'</div><button class="cerrar" aria-label="Cerrar" onclick="salir()">×</button></div>'; }
+function salir(){ if(S.f && !S.f.id && (S.f.fotos.length||S.f.flor) && !confirm('¿Salir sin guardar esta merma?')) return; S.f=null; cerrar(); }
+function flor(p){ return [p.variedad,p.medida].filter(Boolean).join(' '); }
+function cant(p){ return num(p.cantidad)+(p.venian&&p.unidad===p.uniFactura?' de '+num(p.venian)+' '+uni(p.venian,p.unidad):' '+uni(p.cantidad,p.unidad)); }
+
+/* ---------- cola en el móvil: si no hay cobertura, la merma no se pierde ---------- */
+function idb(modo,fn){ return new Promise(function(ok,mal){ var r=indexedDB.open('bf-mermas',1);
+  r.onupgradeneeded=function(){ r.result.createObjectStore('cola',{keyPath:'id'}); }; r.onerror=function(){ mal(r.error); };
+  r.onsuccess=function(){ var t=r.result.transaction('cola',modo), q=fn(t.objectStore('cola')); t.oncomplete=function(){ r.result.close(); ok(q&&q.result); }; t.onerror=t.onabort=function(){ mal(t.error); }; }; }); }
+function leerCola(){ return idb('readonly',function(s){ return s.getAll(); }).then(function(x){ S.cola=x||[]; pintar(); }, function(){ S.cola=S.cola||[]; }); }
+var subiendo=false;
+function subirCola(){
+  var u=firebase.auth().currentUser; if(subiendo||!u) return;
+  var x=S.cola.filter(function(c){ return c.parte.uid===u.uid && !c.error; })[0]; if(!x) return; subiendo=true;
+  db.ref(RAIZ+'partes/'+x.id).once('value').then(function(s){
+    if(s.exists()) return;   // ya había subido y se cortó antes de confirmarlo
+    var pr=Promise.resolve();
+    x.fotos.forEach(function(f,i){ pr=pr.then(function(){ return db.ref(RAIZ+'fotos/'+x.id+'/f'+(i+1)).set(f.g); }).then(function(){ return db.ref(RAIZ+'minis/'+x.id+'/f'+(i+1)).set(f.m); }); });
+    return pr.then(function(){ var up={}; up['partes/'+x.id]=x.parte; up['cola/'+x.id]='parte'; return db.ref(RAIZ).update(up); });
+  }).then(function(){ return idb('readwrite',function(s){ s.delete(x.id); }).catch(function(){}); })
+    .then(function(){ S.cola=S.cola.filter(function(c){ return c.id!==x.id; }); toast('Merma guardada'); }, function(e){ x.error=e.message||String(e); })
+    .then(function(){ subiendo=false; pintar(); subirCola(); });
+}
+function reintentar(){ S.cola.forEach(function(c){ delete c.error; }); subirCola(); pintar(); }
+window.addEventListener('online', reintentar);
+
+/* ---------- fotos ---------- */
+function reducir(img,lado,cal){ var w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,lado/Math.max(w,h)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w*k)); c.height=Math.max(1,Math.round(h*k));
+  var x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(img,0,0,c.width,c.height); return c.toDataURL('image/jpeg',cal); }
+function leerFoto(file){ return new Promise(function(ok,mal){ var u=URL.createObjectURL(file), i=new Image();
+  i.onload=function(){ var r={g:reducir(i,1600,.78),m:reducir(i,360,.65)}; URL.revokeObjectURL(u); ok(r); }; i.onerror=function(){ URL.revokeObjectURL(u); mal(new Error('foto')); }; i.src=u; }); }
+function ponerFotos(inp){ var fs=[].slice.call(inp.files||[]), libres=8-S.f.fotos.length; inp.value=''; if(fs.length>libres) toast('Máximo 8 fotos por merma'); fs=fs.slice(0,libres); var f=S.f;
+  fs.reduce(function(pr,x){ return pr.then(function(){ return leerFoto(x); }).then(function(r){ f.fotos.push(r); }, function(){ toast('No se ha podido leer una de las fotos'); }); }, Promise.resolve()).then(function(){ if(S.f===f) pintarFotos(); }); }
+function pintarFotos(){ var el=$('mFotos'); if(!el) return;
+  el.innerHTML=S.f.fotos.map(function(x,i){ return '<div class="f"><img src="'+x.m+'" alt="Foto '+(i+1)+'"><button type="button" aria-label="Quitar foto '+(i+1)+'" onclick="S.f.fotos.splice('+i+',1);pintarFotos()"><span>×</span></button></div>'; }).join('')+
+    (S.f.fotos.length<8?'<label class="masfoto">Hacer foto<input type="file" accept="image/*" capture="environment" onchange="ponerFotos(this)"></label><label class="masfoto">Elegir del móvil<input type="file" accept="image/*" multiple onchange="ponerFotos(this)"></label>':''); }
+function verFoto(src){ var v=document.createElement('div'); v.id='ver'; v.innerHTML='<img alt="Foto de la merma" src="'+src+'">'; v.onclick=function(){ v.remove(); }; document.body.appendChild(v); }
+function cargarMinis(){ [].forEach.call(document.querySelectorAll('[data-mini]'),function(el){ var id=el.dataset.mini; if(S.minis[id]) return; S.minis[id]={};
+  db.ref(RAIZ+'minis/'+id).once('value').then(function(s){ S.minis[id]=s.val()||{}; pintar(); },function(){ delete S.minis[id]; }); }); }
+
+/* ---------- apuntar: proveedor → línea de su factura → «4 de 8» y fotos (Javier, 29-12) ---------- */
+function nueva(){ S.f={ tipo:'nave', fotos:[], unidad:'', motivo:'', flor:null, c:{} }; paso1(); }
+function editar(id){ var p=S.partes[id]; S.f={ id:id, tipo:p.tipo, fotos:[], unidad:p.unidad, motivo:p.motivo, c:p, flor:{ v:p.variedad||'', m:p.medida||'', f:p.finca||'', n:p.factura||'', h:p.hawb||'', a:p.awb||'', d:p.fechaFactura||'', i:p.lin||'', tp:p.tp||0, q:p.venian||0, u:p.uniFactura||'', p:p.pais||'' } }; formulario(); }
+function recoger(){ if(!$('mCant')) return; S.f.c=Object.assign({},S.f.c,{ cantidad:numDe($('mCant').value)||'', nota:$('mNota').value, cliente:$('mCli').value }); if($('mPor')) S.f.por=$('mPor').value; }
+function cambiarFlor(){ recoger(); var f=S.f.flor; if(f&&f.f) paso2(f.f); else paso1(); }
+function provs(){ if(S.provs) return S.provs; var o={}; Object.values(S.catProv).forEach(function(x){ o[x.n]={n:x.n,p:x.p||'',k:0,d:''}; }); var vis={};
+  S.cat.forEach(function(x){ var y=o[x.f]=o[x.f]||{n:x.f,p:x.p||'',k:0,d:''}, k=x.f+'|'+x.n+'|'+x.a; if(!vis[k]){ vis[k]=1; y.k++; } if(x.d>y.d) y.d=x.d; });
+  return S.provs=Object.values(o).sort(function(a,b){ return a.d!==b.d ? (a.d<b.d?1:-1) : a.n.localeCompare(b.n,'es'); }); }
+function paso1(){ hoja(cab(S.f.id?'Cambiar la flor':'Apuntar merma','')+'<label for="mBus">¿De qué proveedor es?</label><input id="mBus" autocomplete="off" placeholder="Busca el proveedor o la variedad"><div id="mRes"></div>'); $('mBus').oninput=buscar; buscar(); }
+function botonLinea(x,i,conFinca){ return '<button type="button" onclick="escoger(S.res['+i+'])">'+esc([x.v,x.m].filter(Boolean).join(' '))+(yaApuntado(x.i)?' <span class="tag av">Ya apuntada</span>':'')+'<small>'+(conFinca?esc(x.f)+' · factura '+esc(x.n)+' del '+dia(x.d)+' · ':'')+(x.q?'Vienen '+num(x.q)+' '+uni(x.q,x.u):'')+'</small></button>'; }
+function buscar(){ var t=$('mBus').value.trim(), nt=norm(t), ps=nt.split(/\s+/).filter(function(w){ return w&&!/^(CM|DE|ROSAS?)$/.test(w); }), h='';
+  S.pl=provs().filter(function(p){ return !nt||norm(p.n).indexOf(nt)>=0; });
+  S.res=t.length<2||!ps.length?[]:S.cat.filter(function(x){ var s=norm(x.v+' '+x.m+' '+x.t); return ps.every(function(w){ return s.indexOf(w)>=0; }); }).sort(function(a,b){ return a.d<b.d?1:-1; }).slice(0,25);
+  if(S.pl.length) h+='<div class="lista alta">'+S.pl.map(function(p,i){ return '<button type="button" onclick="paso2(S.pl['+i+'].n)">'+esc(p.n)+'<small>'+(p.k?p.k+(p.k===1?' factura reciente':' facturas recientes')+', la última del '+dia(p.d):'Sin facturas en las dos últimas semanas')+'</small></button>'; }).join('')+'</div>';
+  if(S.res.length) h+='<div class="lbl">Variedades</div><div class="lista alta">'+S.res.map(function(x,i){ return botonLinea(x,i,true); }).join('')+'</div>';
+  h+='<button type="button" class="btn ancho" style="margin-top:14px" onclick="aMano(\'\')">No sé de qué proveedor es</button>'; $('mRes').innerHTML=h; }
+function paso2(f){ var l=S.cat.filter(function(x){ return x.f===f; }), g={}, or=[]; l.forEach(function(x){ var k=x.d+'|'+x.n+'|'+x.a; if(!g[k]){ g[k]=[]; or.push(k); } g[k].push(x); }); or.sort().reverse(); S.res=[]; S.prov=f;
+  hoja(cab(esc(f),or.length?'Toca la flor que ha venido mal':'No hay facturas suyas de las dos últimas semanas')+or.map(function(k){ var x=g[k][0]; return '<div class="lbl">Factura '+esc(x.n||'sin número')+' del '+dia(x.d)+(x.a?' · guía '+esc(x.a):'')+'</div><div class="lista entera">'+g[k].sort(function(a,b){ return (a.v+a.m).localeCompare(b.v+b.m,'es'); }).map(function(y){ S.res.push(y); return botonLinea(y,S.res.length-1); }).join('')+'</div>'; }).join('')+
+    '<div class="fila" style="margin-top:16px"><button type="button" class="btn" onclick="paso1()">Otro proveedor</button><button type="button" class="btn" onclick="aMano(S.prov)">No está en la lista</button></div>'); }
+function aMano(f){ hoja(cab(f?esc(f):'Sin proveedor',f?'Escribe la flor':'Javier lo completará antes de reclamar')+'<label for="oV">Variedad</label><input id="oV" autocomplete="off"><label for="oM">Medida (si la sabes)</label><input id="oM" autocomplete="off"><button class="btn primario ancho" style="margin-top:18px" id="oOk">Seguir</button><button type="button" class="btn ancho" style="margin-top:10px" onclick="paso1()">Volver a los proveedores</button>');
+  $('oOk').onclick=function(){ var v=clave($('oV').value).toUpperCase(); if(!v){ $('oV').focus(); return; } var p=provs().filter(function(x){ return x.n===f; })[0]; escoger({ v:v, m:clave($('oM').value), f:f, p:p?p.p:'' }); }; $('oV').focus(); }
+function escoger(x){ var an=S.f.flor; S.f.flor=x; if(!an||an.i!==x.i||!S.f.unidad) S.f.unidad=x.u||'paquetes'; if(an&&an.i!==x.i&&!S.f.id) S.f.c.cantidad=''; formulario(); }
+function uni(n,u){ return +n===1?({tallos:'tallo',paquetes:'paquete',cajas:'caja',unidades:'unidad'}[u]||u||''):(u||''); }
+// Lo ya apuntado de esa misma línea de factura, para no reclamar dos veces lo mismo (en la unidad de la factura)
+function yaApuntado(lin,menos){ var t=0; if(!lin) return 0; Object.keys(S.partes).forEach(function(id){ var p=S.partes[id]; if(p.lin===lin&&id!==menos&&p.estado!=='descartada') t+=enFactura(p.cantidad,p.unidad,p); }); S.cola.forEach(function(c){ if(c.parte.lin===lin) t+=enFactura(c.parte.cantidad,c.parte.unidad,c.parte); }); return Math.round(t*100)/100; }
+function enFactura(n,u,p){ var uf=p.uniFactura||p.u, tp=+p.tp||0; return u===uf ? +n : u==='tallos'&&uf==='paquetes'&&tp ? n/tp : 0; }
+function formulario(){
+  var f=S.f, x=f.flor, ed=!!f.id, p=ed?S.partes[f.id]:{}, o=ed?(S.ofi[f.id]||{}):{}, c=f.c||{};
+  var otraFlor=ed&&((x.i||'')!==(p.lin||'')||(x.f||'')!==(p.finca||'')), mon=otraFlor?(x.p==='ES'?'EUR':'USD'):ed?monedaDe(f.id):'';
+  var us=x.u ? (x.u==='paquetes'&&+x.tp>1?['paquetes','tallos']:[x.u]) : ['paquetes','tallos','cajas','unidades']; if(us.indexOf(f.unidad)<0) f.unidad=us[0];
+  hoja(cab(ed?'Corregir merma':'Apuntar merma', ed?'Apuntada por '+esc(p.por)+' el '+dia(p.fecha):'')+
+    '<div class="elegida" style="margin-top:14px"><div><b>'+esc([x.v,x.m].filter(Boolean).join(' '))+'</b><small>'+(x.f?esc(x.f)+(x.n?' · factura '+esc(x.n):'')+(x.d?' del '+dia(x.d):''):'Sin saber el proveedor')+'</small></div><button type="button" class="btn peq" onclick="cambiarFlor()">Cambiar</button></div>'+
+    '<label for="mCant">¿Cuánto está mal?</label><div class="cuenta"><button type="button" class="btn" aria-label="Quitar uno" onclick="sumar(-1)">−</button><input id="mCant" inputmode="decimal" value="'+(c.cantidad?String(c.cantidad).replace('.',','):'')+'"><button type="button" class="btn" aria-label="Añadir uno" onclick="sumar(1)">+</button><span id="mDe"></span></div>'+
+    (us.length>1?'<div class="chips" id="mUni" style="margin-top:8px">'+us.map(function(u){ return '<button type="button" data-v="'+u+'">En '+u+'</button>'; }).join('')+'</div>':'')+'<div class="nota" id="mYa" style="margin-top:8px"></div>'+
+    (ed?'<div class="fila" style="flex-wrap:nowrap"><div style="flex:1 1 34%;min-width:0"><label for="mTallos">Tallos en total</label><input id="mTallos" inputmode="numeric" placeholder="'+(!otraFlor&&tallosDe(p,{})||'')+'" value="'+(!otraFlor&&o.tallos||'')+'"></div><div style="flex:1 1 33%;min-width:0"><label for="mPrecio">Precio de uno</label><input id="mPrecio" inputmode="decimal" value="'+(!otraFlor&&precioDe(o)?String(precioDe(o)).replace('.',','):'')+'"></div><div style="flex:1 1 33%;min-width:0"><label for="mMon">Moneda</label><select id="mMon"><option>USD</option><option'+(mon==='EUR'?' selected':'')+'>EUR</option></select></div></div>':'')+
+    '<div class="lbl">Problema</div><div class="chips" id="mMot">'+MOTIVOS.map(function(m){ return '<button type="button" data-v="'+esc(m)+'">'+esc(m)+'</button>'; }).join('')+'</div>'+
+    (ed?'':'<div class="lbl">Fotos</div><div class="nota" style="margin-bottom:8px">Una de la flor de cerca y otra de la etiqueta de la caja.</div><div class="fotos" id="mFotos"></div>')+
+    '<div class="lbl">¿Quién lo ha visto?</div><div class="chips" id="mTipo"><button type="button" data-v="nave">Nosotros, en la nave</button><button type="button" data-v="cliente">Se queja un cliente</button></div>'+
+    '<div id="mCliCaja"><label for="mCli">Cliente</label><input id="mCli" list="mClientes" autocomplete="off" placeholder="Escribe el nombre" value="'+esc(c.cliente)+'"><datalist id="mClientes"></datalist></div>'+
+    '<label for="mNota">Nota (si hace falta)</label><textarea id="mNota" rows="2">'+esc(c.nota)+'</textarea>'+
+    (ed||S.nombre?'':'<label for="mPor">Tu nombre</label><input id="mPor" autocomplete="off" value="'+esc(f.por||recordado())+'">')+
+    '<div id="mErr" role="alert"></div><button class="btn primario ancho" style="margin-top:18px" id="mGuardar" onclick="guardar()">Guardar</button>');
+  elegir('mTipo','tipo',tipoCambia); elegir('mMot','motivo'); if($('mUni')) elegir('mUni','unidad',ponDe); tipoCambia(); ponDe(); if(!ed) pintarFotos();
+}
+function tope(){ var x=S.f.flor; return !x.q?0 : S.f.unidad===x.u ? +x.q : S.f.unidad==='tallos'&&+x.tp ? x.q*x.tp : 0; }
+function ponDe(){ var t=tope(), x=S.f.flor, ya=yaApuntado(x.i,S.f.id); $('mDe').textContent=t?'de '+num(t)+' '+uni(t,S.f.unidad):S.f.unidad; $('mYa').textContent=ya?'Ojo: de esta línea ya hay '+num(ya)+' '+uni(ya,x.u)+' en otra merma.':''; }
+function sumar(n){ var i=$('mCant'), t=tope(), v=Math.max(0,numDe(i.value)+n); if(t&&v>t) v=t; i.value=v?String(v).replace('.',','):''; }
+function elegir(caja,campo,fn){ var bs=[].slice.call($(caja).children); function pon(){ bs.forEach(function(b){ var s=b.dataset.v===S.f[campo]; b.classList.toggle('sel',s); b.setAttribute('aria-pressed',s); }); }
+  bs.forEach(function(b){ b.onclick=function(){ S.f[campo]=b.dataset.v; pon(); if(fn) fn(); }; }); pon(); }
+function tipoCambia(){ var c=S.f.tipo==='cliente'; $('mCliCaja').hidden=!c; if(c) cargarClientes(); }
+
+// Clientes de los últimos 7 días, de lo que la app de reparto ya tiene
+function cargarClientes(){ if(S.clientes){ ponClientes(); return; } S.clientes={};
+  for(var i=0;i<7;i++) db.ref('buscaflor/reparto/'+hoyISO(i)+'/docs').once('value').then(function(s){ Object.values(s.val()||{}).forEach(function(x){ if(x&&x.cliente) S.clientes[x.cliente]=1; }); ponClientes(); },function(){}); }
+function ponClientes(){ var l=$('mClientes'); if(l) l.innerHTML=Object.keys(S.clientes).sort().map(function(c){ return '<option value="'+esc(c)+'">'; }).join(''); }
+function recordado(){ try{ return localStorage.getItem('bf_merma_nombre')||''; }catch(e){ return ''; } }
+
+function guardar(){
+  var f=S.f, c=numDe($('mCant').value), x=f.flor, ed=!!f.id, cli=$('mCli').value.trim(), por=S.nombre||($('mPor')?$('mPor').value.trim():'');
+  var falta = f.tipo==='cliente'&&!cli ? 'Falta el cliente.' : !c ? 'Falta la cantidad.' : !f.motivo ? 'Falta el problema.' : !ed&&f.tipo==='nave'&&!f.fotos.length ? 'Falta al menos una foto: sin ella el proveedor no abona.' : !ed&&!por ? 'Falta tu nombre.' : '';
+  if(falta){ $('mErr').innerHTML='<div class="alerta mal">'+falta+'</div>'; return; }
+  var t=tope(), ya=yaApuntado(x.i,f.id), fac=enFactura(c,f.unidad,x);
+  if(t&&c>t){ $('mErr').innerHTML='<div class="alerta mal">En la factura solo vienen '+num(t)+' '+uni(t,f.unidad)+'.</div>'; return; }
+  if(ya&&x.q&&ya+fac>x.q+.001&&!confirm('Con lo ya apuntado pasa de lo que venía en la factura ('+num(x.q)+' '+uni(x.q,x.u)+'). ¿Es otra merma distinta?')) return;
+  var d={ tipo:f.tipo, cliente:f.tipo==='cliente'?cli:null, variedad:x.v, medida:x.m||null, finca:x.f||null, factura:x.n||null, hawb:x.h||null, awb:x.a||null, fechaFactura:x.d||null, lin:x.i||null, tp:+x.tp||null, venian:+x.q||null, uniFactura:x.u||null, pais:x.p||null,
+    cantidad:c, unidad:f.unidad, motivo:f.motivo, nota:$('mNota').value.trim()||null };
+  if(ed){ var up={}, tl=numDe($('mTallos').value), pr=numDe($('mPrecio').value), o=S.ofi[f.id]||{}, cambiaLin=(S.partes[f.id].lin||'')!==(x.i||''), escrito=pr&&pr!==precioDe(o);
+    Object.keys(d).forEach(function(k){ up['mermas/partes/'+f.id+'/'+k]=d[k]; }); up['mermas/cola/'+f.id]='parte';
+    up['mermasOficina/partes/'+f.id+'/tallos']=tl||null; up['mermasOficina/partes/'+f.id+'/moneda']=$('mMon').value;
+    if(escrito) up['mermasOficina/partes/'+f.id+'/precioMano']=pr; else if(cambiaLin||!pr) up['mermasOficina/partes/'+f.id+'/precioMano']=null;
+    if(cambiaLin) up['mermasOficina/partes/'+f.id+'/usd']=up['mermasOficina/partes/'+f.id+'/usdDe']=null;   // lo vuelve a poner el buzón con la factura nueva
+    db.ref('buscaflor').update(up).then(function(){ S.f=null; cerrar(); toast('Merma corregida'); }, function(e){ $('mErr').innerHTML='<div class="alerta mal">No se ha guardado: '+esc(e.message)+'</div>'; }); return; }
+  if($('mPor')) try{ localStorage.setItem('bf_merma_nombre',por); }catch(e){}
+  Object.keys(d).forEach(function(k){ if(d[k]==null) delete d[k]; });
+  d.fecha=ahora(); d.estado='nueva'; d.por=por; d.uid=firebase.auth().currentUser.uid; d.fotos=f.fotos.length; 
+  var item={ id:db.ref(RAIZ+'partes').push().key, parte:d, fotos:f.fotos }; $('mGuardar').disabled=true;
+  idb('readwrite',function(s){ s.put(item); }).catch(function(){}).then(function(){ S.cola.push(item); S.f=null; pintar(); subirCola(); otra(x); });
+}
+
+function otra(x){ if(!x.f){ cerrar(); return; } hoja(cab('Apuntada','')+'<div class="nota" style="margin:8px 0 16px">'+esc([x.v,x.m].filter(Boolean).join(' '))+' de '+esc(x.f)+'</div><button class="btn primario ancho" onclick="cerrar()">Terminar</button><button class="btn ancho" style="margin-top:10px" id="oMas">Apuntar otra flor de '+esc(x.f)+'</button>');
+  $('oMas').onclick=function(){ S.f={ tipo:'nave', fotos:[], unidad:'', motivo:'', flor:null, c:{} }; paso2(x.f); }; }
+
+/* ---------- importes (solo Javier) ---------- */
+function tallosDe(p,o){ return +o.tallos || (p.unidad==='tallos'||p.unidad==='unidades'?+p.cantidad : p.unidad==='paquetes'&&+p.tp ? Math.round(p.cantidad*p.tp) : 0); }
+function precioDe(o){ return +o.precioMano||+o.usd||0; }
+function importe(id){ var p=S.partes[id], o=S.ofi[id]||{}; return Math.round(tallosDe(p,o)*precioDe(o)*100)/100; }
+function monedaDe(id){ return (S.ofi[id]||{}).moneda||((S.partes[id]||{}).pais==='ES'?'EUR':'USD'); }
+function sumas(ids,campo){ var t={}; ids.forEach(function(id){ var o=S.ofi[id]||{}, v=campo?+o[campo]||0:importe(id); if(v) t[monedaDe(id)]=(t[monedaDe(id)]||0)+v; }); return Object.keys(t).map(function(m){ return din(t[m],m); }).join(' + '); }
+
+/* ---------- pantalla ---------- */
+var ESTADOS={ nueva:['','Apuntada'], enviando:['av','Enviando el correo…'], reclamada:['','Reclamada'], abonada:['ok','Abonada'], rechazada:['mal','No la abonan'], descartada:['','No se reclama'] };
+function tarjeta(id,extra){ var p=S.partes[id], o=S.ofi[id]||{}, e=ESTADOS[p.estado]||ESTADOS.nueva, m=(S.minis[id]||{}).f1, j=S.perm.javier, im=j?importe(id):0;
+  return '<div class="card"><div class="parte">'+(extra==='sel'&&p.finca?'<input type="checkbox" aria-label="Incluir en el correo" '+(S.sel[id]!==false?'checked':'')+' onchange="S.sel[\''+id+'\']=this.checked;pintar()">':'')+
+    (p.fotos?'<button class="mini" data-mini="'+id+'" aria-label="Ver fotos" onclick="abrir(\''+id+'\')" style="'+(m?'background:center/cover url('+m+')':'')+'"></button>':'')+
+    '<div class="cu"><b>'+esc(flor(p))+'</b> · '+esc(cant(p))+(im?' · <span class="imp">'+din(im,monedaDe(id))+'</span>':'')+
+    '<div class="nota">'+esc(p.motivo)+(p.tipo==='cliente'?' · se queja '+esc(p.cliente):'')+'</div>'+
+    '<div class="nota">'+(p.finca?esc(p.finca)+(p.factura?' · factura '+esc(p.factura)+(p.fechaFactura?' ('+hace(p.fechaFactura)+')':''):''):'Falta saber el proveedor')+'</div>'+
+    '<div class="nota">'+esc(p.por)+' · '+dia(p.fecha)+' '+esc(String(p.fecha).slice(11,16))+(p.nota?' · «'+esc(p.nota)+'»':'')+'</div>'+
+    (extra?'':'<span class="tag '+e[0]+'">'+e[1]+(p.estado==='abonada'&&j&&o.abonado?': '+din(o.abonado,monedaDe(id)):'')+'</span>')+(p.fotos?'':'<span class="tag av">Sin fotos</span>')+
+    (j&&extra&&!im?'<span class="tag av">Sin importe</span>':'')+(j&&o.error?'<span class="tag mal">No se ha guardado en Drive: '+esc(o.error)+'</span>':'')+(j&&extra&&o.errorEnvio?'<span class="tag mal">El correo no salió: '+esc(o.errorEnvio)+'</span>':'')+
+    (j?'<div class="fila" style="margin-top:10px"><button class="btn peq" onclick="editar(\''+id+'\')">Corregir</button>'+(extra?'<button class="btn peq" onclick="descartar(\''+id+'\')">No reclamar</button>':'')+
+      (p.estado==='reclamada'?'<a class="btn peq" target="_blank" rel="noopener" href="'+esc(wa(p))+'">WhatsApp</a><button class="btn peq" onclick="abonada(\''+id+'\')">Abonada</button><button class="btn peq" onclick="cerrarParte(\''+id+'\',\'rechazada\')">No la abonan</button>':'')+
+      (p.estado==='descartada'||p.estado==='rechazada'?'<button class="btn peq" onclick="cerrarParte(\''+id+'\',\'nueva\')">Volver a reclamar</button>':'')+
+      (o.carpeta?'<a class="btn peq" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/'+esc(o.carpeta)+'">Drive</a>':'')+'</div>':'')+
+    '</div></div></div>'; }
+function pintar(){
+  if(!S.listo) return; var ids=Object.keys(S.partes).sort(function(a,b){ return S.partes[a].fecha<S.partes[b].fecha?1:-1; }), j=S.perm.javier, h='';
+  h+='<button class="btn primario ancho" onclick="nueva()">Apuntar merma</button>';
+  if(S.cola.length){ var er=S.cola.filter(function(c){ return c.error; })[0]; h+='<div class="alerta'+(er?' mal':'')+'">'+(S.cola.length===1?'Hay 1 merma':'Hay '+S.cola.length+' mermas')+' sin subir todavía ('+S.cola.map(function(c){ return esc(flor(c.parte)); }).join(', ')+'). '+(er?'Error: '+esc(er.error)+' <button class="btn peq" onclick="reintentar()">Reintentar</button>':'Se sube sola cuando haya cobertura.')+'</div>'; }
+  if(j){
+    var pen=ids.filter(function(id){ return S.partes[id].estado==='nueva'; }), g={}, otras=ids.filter(function(id){ return S.partes[id].estado!=='nueva'; });
+    pen.forEach(function(id){ var f=S.partes[id].finca||''; (g[f]=g[f]||[]).push(id); });
+    Object.keys(g).sort().forEach(function(f){ var l=g[f], s=l.filter(function(id){ return S.sel[id]!==false; });
+      h+='<h2><span>'+(f?esc(f):'Falta el proveedor')+'</span><span class="imp">'+sumas(l)+'</span></h2>'+(f?'':'<div class="nota" style="margin:0 2px 10px">Pulsa «Corregir» y después «Cambiar» para elegir la flor de su factura.</div>')+l.map(function(id){ return tarjeta(id,'sel'); }).join('')+
+        (f?'<button class="btn destacado ancho" data-correo="'+esc(f)+'"'+(s.length?'':' disabled')+'>Preparar correo a '+esc(f)+(s.length<l.length?' ('+s.length+')':'')+'</button>':''); });
+    if(!pen.length) h+='<div class="vacio">No hay mermas por reclamar.</div>';
+    if(otras.length){ var es=otras.filter(function(id){ return /reclamada|enviando/.test(S.partes[id].estado); }), ce=otras.filter(function(id){ return es.indexOf(id)<0; }), ab=sumas(ce,'abonado');
+      if(es.length) h+='<h2><span>Esperando respuesta</span><span class="imp">'+sumas(es)+'</span></h2>'+es.map(function(id){ return tarjeta(id); }).join('');
+      if(ce.length) h+='<h2><span>Cerradas</span>'+(ab?'<span class="imp">Abonado '+ab+'</span>':'')+'</h2>'+ce.slice(0,S.todas?999:5).map(function(id){ return tarjeta(id); }).join('')+(ce.length>5&&!S.todas?'<button class="btn ancho" onclick="S.todas=1;pintar()">Ver las '+ce.length+'</button>':''); }
+  } else h+= ids.length ? '<h2>Últimas mermas</h2>'+ids.slice(0,30).map(function(id){ return tarjeta(id); }).join('') : '<div class="vacio">Todavía no hay mermas apuntadas.</div>';
+  $('app').innerHTML=h; [].forEach.call(document.querySelectorAll('[data-correo]'),function(b){ b.onclick=function(){ correo(b.dataset.correo); }; }); cargarMinis();
+}
+function wa(p){ return 'https://wa.me/?text='+encodeURIComponent('Buenos días. Les hemos enviado por correo una reclamación de calidad'+(p.factura?' de la factura '+p.factura:'')+': '+flor(p)+', '+cant(p)+'. '+(p.fotos?'Las fotos van en el correo. ':'')+'¿Nos pueden confirmar la nota de crédito? Gracias. Rosas de Buscaflor'); }
+function abrir(id){ var p=S.partes[id], m=S.minis[id]||{}, o=S.ofi[id]||{}; hoja(cab(esc(flor(p)),esc(cant(p)+' · '+p.motivo))+'<div class="fotos" style="margin-top:14px">'+Object.keys(m).sort().map(function(k){ return '<div class="f"><img src="'+m[k]+'" alt="Foto" style="cursor:zoom-in" onclick="grande(\''+id+'\',\''+k+'\',this.src)"></div>'; }).join('')+'</div>'+(S.perm.javier&&o.carpeta?'<a class="btn ancho" style="margin-top:14px" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/'+esc(o.carpeta)+'">Ver las fotos grandes en Drive</a>':'')); }
+function grande(id,k,mini){ db.ref(RAIZ+'fotos/'+id+'/'+k).once('value').then(function(s){ verFoto(s.val()||mini); },function(){ verFoto(mini); }); }
+function cerrarParte(id,estado,extra){ var up={}; up['mermas/partes/'+id+'/estado']=estado; up['mermas/cola/'+id]='parte'; Object.assign(up,extra||{}); return db.ref('buscaflor').update(up).then(null,function(e){ toast('No se ha guardado: '+e.message); }); }
+function descartar(id){ if(confirm('¿No reclamar esta merma al proveedor? Queda guardada igual.')) cerrarParte(id,'descartada'); }
+function abonada(id){ var im=(S.ofi[id]||{}).reclamado||importe(id); hoja(cab('Merma abonada',esc(flor(S.partes[id])))+'<label for="aImp">Importe que abonan ('+monedaDe(id)+')</label><input id="aImp" inputmode="decimal" value="'+(im?String(im).replace('.',','):'')+'"><button class="btn primario ancho" style="margin-top:16px" id="aOk">Guardar</button>');
+  $('aOk').onclick=function(){ var x={}; x['mermasOficina/partes/'+id+'/abonado']=numDe($('aImp').value); cerrarParte(id,'abonada',x).then(cerrar); }; }
+
+/* ---------- correo a la finca: lo revisa y lo manda Javier ---------- */
+function emailDe(f){ var c=S.contactos[clave(f)]; if(c) return c; var n=norm(f).replace(/[^A-Z0-9]/g,''), k=Object.keys(S.fincasCon).filter(function(k){ var a=norm(k).replace(/[^A-Z0-9]/g,''), b=norm((S.fincasCon[k]||{}).nombre).replace(/[^A-Z0-9]/g,''); return a===n||b===n||(a.length>4&&n.length>4&&(a.indexOf(n)>=0||n.indexOf(a)>=0))||(b.length>4&&n.length>4&&(b.indexOf(n)>=0||n.indexOf(b)>=0)); });
+  return k.length===1 ? [].concat(S.fincasCon[k[0]].para||[]).join(', ') : ''; }
+function textoCorreo(f,ids){
+  var t='Buenos días, equipo de '+f+':\n\n'+(ids.length===1?'Les comunicamos una incidencia de calidad en la siguiente mercancía que nos enviaron:':'Les comunicamos incidencias de calidad en la siguiente mercancía que nos enviaron:')+'\n\n', sin=false, nf=0;
+  ids.forEach(function(id,i){ var p=S.partes[id], o=S.ofi[id]||{}, tl=tallosDe(p,o), im=importe(id); if(!im) sin=true; nf+=+p.fotos||0;
+    t+=(i+1)+') '+flor(p)+(/^\d+$/.test(p.medida||'')?' cm':'')+': '+cant(p)+(p.unidad==='paquetes'&&tl?' ('+num(tl)+' tallos)':'')+'\n';
+    var r=[p.factura?'Factura '+p.factura+(p.fechaFactura?' del '+String(p.fechaFactura).split('-').reverse().join('/'):''):'', p.hawb?'HAWB '+p.hawb:'', p.awb?'AWB '+p.awb:''].filter(Boolean).join(' · '); if(r) t+='   '+r+'\n';
+    t+='   Problema: '+(p.motivo==='Otro'&&p.nota?p.nota:p.motivo+(p.tipo==='nave'&&p.nota?'. '+p.nota:''))+(p.tipo==='cliente'?'\n   Detectado por un cliente nuestro tras la entrega.':'\n   Detectado en nuestra nave.')+'\n';
+    if(im) t+='   Importe: '+num(tl)+(p.unidad==='unidades'?' uds':' tallos')+' × '+num(precioDe(o))+' = '+din(im,monedaDe(id))+'\n'; t+='\n'; });
+  var tot=sumas(ids); if(ids.length>1&&tot&&!sin) t+='Total: '+tot+'\n\n';
+  t+=(nf?'Adjuntamos las fotos. ':'')+'Les agradeceríamos que nos emitieran la nota de crédito'+(tot&&!sin?' por '+tot:' correspondiente')+' y que nos la enviaran respondiendo a este correo.\n\nMuchas gracias.\n\nUn saludo,\nRosas de Buscaflor La Mejor S.L.\nexpansion@rosasdebuscaflor.com';
+  return t; }
+function correo(f){
+  var ids=Object.keys(S.partes).filter(function(id){ var p=S.partes[id]; return p.estado==='nueva'&&p.finca===f&&S.sel[id]!==false; }).sort(); if(!ids.length) return;
+  var fs=ids.map(function(id){ return S.partes[id].factura; }).filter(function(x,i,a){ return x&&a.indexOf(x)===i; }), nf=ids.reduce(function(a,id){ return a+(+S.partes[id].fotos||0); },0), em=emailDe(f);
+  hoja(cab('Correo a '+esc(f),nf?'Van adjuntas '+nf+(nf===1?' foto':' fotos'):'Va sin fotos')+
+    '<label for="cPara">Para</label><input id="cPara" inputmode="email" autocomplete="off" value="'+esc(em)+'" placeholder="Email del proveedor">'+(em?'':'<div class="nota" style="margin-top:6px">No tengo el email de este proveedor. Escríbelo una vez y queda guardado.</div>')+
+    '<label for="cAsu">Asunto</label><input id="cAsu" value="'+esc('Reclamación de calidad · Rosas de Buscaflor'+(fs.length?' · Factura '+fs.join(', '):''))+'">'+
+    '<label for="cTxt">Texto</label><textarea id="cTxt" rows="16">'+esc(textoCorreo(f,ids))+'</textarea><div id="cErr" role="alert"></div>'+
+    '<button class="btn primario ancho" style="margin-top:14px" id="cOk">Enviar reclamación</button><div class="nota" style="margin-top:8px;text-align:center">Sale desde facturasbuscaflor@gmail.com en unos 5 minutos.</div>');
+  $('cOk').onclick=function(){ var para=$('cPara').value.split(/[,;\s]+/).filter(Boolean); if(!para.length||para.some(function(x){ return !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(x); })){ $('cErr').innerHTML='<div class="alerta mal">Revisa el email del proveedor.</div>'; return; }
+    var id=db.ref(OFI+'envios').push().key, up={}, ps={}; this.disabled=true;
+    ids.forEach(function(x){ ps[x]=true; up['mermas/partes/'+x+'/estado']='enviando'; up['mermasOficina/partes/'+x+'/reclamado']=importe(x)||null; up['mermasOficina/partes/'+x+'/errorEnvio']=null; });
+    up['mermasOficina/envios/'+id]={ finca:f, para:para.join(','), asunto:$('cAsu').value.trim(), texto:$('cTxt').value, partes:ps, estado:'pedido', pedido:ahora() };
+    up['mermasOficina/contactos/'+clave(f)]=para.join(', '); up['mermas/cola/'+id]='envio';
+    db.ref('buscaflor').update(up).then(function(){ cerrar(); toast('El correo sale en unos minutos'); }, function(e){ $('cOk').disabled=false; $('cErr').innerHTML='<div class="alerta mal">No se ha enviado: '+esc(e.message)+'</div>'; }); };
+}
+
+/* ---------- entrada ---------- */
+function arrancar(p){
+  S.perm=p; S.nombre=p.javier?'Javier':'';
+  if(!p.javier&&!p.compartida&&p.com!=null) db.ref('buscaflor/configPedidos/repartidores/'+p.com+'/nombre').once('value').then(function(s){ S.nombre=s.val()||''; },function(){});
+  db.ref(RAIZ+'partes').orderByChild('fecha').limitToLast(200).on('value',function(s){ S.partes=s.val()||{}; S.listo=1; pintar(); avisar(); },function(e){ $('app').innerHTML='<div class="alerta mal">Sin acceso a las mermas: '+esc(e.message)+'</div>'; });
+  db.ref(RAIZ+'catalogo').once('value').then(function(s){ var c=s.val()||{}, lim=hoyISO(16); S.cat=Object.values(c.lineas||{}).filter(function(x){ return x.d>=lim; }); S.catProv=c.proveedores||{}; S.provs=null; if($('mRes')) buscar(); },function(){});
+  if(p.javier){ db.ref(OFI+'partes').on('value',function(s){ S.ofi=s.val()||{}; pintar(); }); db.ref(OFI+'contactos').on('value',function(s){ S.contactos=s.val()||{}; });
+    db.ref('buscaflor/fincas/contactos').once('value').then(function(s){ S.fincasCon=s.val()||{}; }); }
+  leerCola().then(subirCola);
+}
+function avisar(){ if(!S.perm.javier||window.top===window.self) return; window.parent.postMessage({bf:'aviso',tab:'mermas',n:Object.values(S.partes).filter(function(p){ return p.estado==='nueva'; }).length},'*'); }
+var dentro=false;
+firebase.auth().onAuthStateChanged(function(u){ if(!u){ if(dentro) return location.reload(); $('bfLogin').style.display='flex'; return; } $('bfLogin').style.display='none'; dentro=true;
+  bfPermisos(u,db).then(function(p){ if(!p.javier&&!p.equipo){ bfAvisarMarco(p); bfSinPermiso(); return; } arrancar(p); }); });
+$('bfLoginForm').onsubmit=function(e){ e.preventDefault(); $('bfLoginMsg').textContent='Entrando…';
+  firebase.auth().signInWithEmailAndPassword(bfEmailDeLogin($('bfEmail').value),$('bfPass').value).then(function(){ $('bfLoginMsg').textContent=''; },function(){ $('bfLoginMsg').textContent='Email, móvil o contraseña incorrectos.'; }); };
+</script>
+</body>
+</html>
