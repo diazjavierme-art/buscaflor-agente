@@ -272,7 +272,9 @@ function abonada(id){ var im=(S.ofi[id]||{}).reclamado||importe(id); hoja(cab('M
   $('aOk').onclick=function(){ var x={}; x['mermasOficina/partes/'+id+'/abonado']=numDe($('aImp').value); cerrarParte(id,'abonada',x).then(cerrar); }; }
 
 /* ---------- correo a la finca: lo revisa y lo manda Javier ---------- */
-function emailDe(f){ var c=S.contactos[clave(f)]; if(c) return c; var n=norm(f).replace(/[^A-Z0-9]/g,''), k=Object.keys(S.fincasCon).filter(function(k){ var a=norm(k).replace(/[^A-Z0-9]/g,''), b=norm((S.fincasCon[k]||{}).nombre).replace(/[^A-Z0-9]/g,''); return a===n||b===n||(a.length>4&&n.length>4&&(a.indexOf(n)>=0||n.indexOf(a)>=0))||(b.length>4&&n.length>4&&(b.indexOf(n)>=0||n.indexOf(b)>=0)); });
+// Fincas que en la lista de correos están con el nombre del grupo o de la empresa que factura
+var OTRO_NOMBRE={ 'Cantiza Flores':'Grupo Cantiza', 'Cantiza Growers':'Grupo Cantiza', 'Valthomig':'Grupo Cantiza', 'Plazoleta Bazzani':'La Plazoleta', 'Native':'Calinama' };
+function emailDe(f){ var c=S.contactos[clave(f)]; if(c) return c; var n=norm(OTRO_NOMBRE[f]||f).replace(/[^A-Z0-9]/g,''), k=Object.keys(S.fincasCon).filter(function(k){ var a=norm(k).replace(/[^A-Z0-9]/g,''), b=norm((S.fincasCon[k]||{}).nombre).replace(/[^A-Z0-9]/g,''); return a===n||b===n||(a.length>4&&n.length>4&&(a.indexOf(n)>=0||n.indexOf(a)>=0))||(b.length>4&&n.length>4&&(b.indexOf(n)>=0||n.indexOf(b)>=0)); });
   return k.length===1 ? [].concat(S.fincasCon[k[0]].para||[]).join(', ') : ''; }
 function textoCorreo(f,ids){
   var t='Buenos días, equipo de '+f+':\n\n'+(ids.length===1?'Les comunicamos una incidencia de calidad en la siguiente mercancía que nos enviaron:':'Les comunicamos incidencias de calidad en la siguiente mercancía que nos enviaron:')+'\n\n', sin=false, nf=0;
