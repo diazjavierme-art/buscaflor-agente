@@ -146,7 +146,7 @@ h2{font-size:var(--text-3xl);max-width:none}
 @media (max-width:47.99rem),(pointer:coarse){html nav button,html nav .navapp,html .seg button,html .btnF,html .btnL,html #s-fondo .prvB{min-height:44px} html .pernav button{width:44px;height:44px} .btnAct{position:relative} .btnAct::after{content:'';position:absolute;inset:-10px 0}}
 /* Resumen: ventas y beneficio arriba, a la par; así la cifra del beneficio no se corta */
 @media (min-width:48rem){#rTiles{grid-template-columns:repeat(6,minmax(0,1fr))} #rTiles .tile{grid-column:span 2} #rTiles .tile:first-child,#rTiles .tile.ancha{grid-column:span 3} #rTiles .tile.ancha{order:1} #rTiles .tile.ped{grid-column:span 4;order:2} #rTiles .tile.solo-pc{order:3}}
-@media (max-width:47.99rem){#rTiles .tile{grid-column:1/-1}}
+@media (max-width:47.99rem){#rTiles .tile{grid-column:1/-1} #trTabla th,#trTabla td{padding-inline:var(--space-2xs)}}
 @media (min-width:64rem){#tRatios{grid-template-columns:repeat(4,minmax(0,1fr))} #tRatios .tile:first-child{grid-column:auto} #tRatios .tile:first-child .v{font-size:clamp(1.6rem,2.2vw,2.2rem)}}
 @media (max-width:40rem){.tiles:not(.par) .tile:last-child:nth-child(even){grid-column:1/-1}}
 .tiles.par{grid-template-columns:repeat(2,minmax(0,1fr))}
