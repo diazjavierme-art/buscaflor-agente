@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.54
+// @version      0.9.55
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.54';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.55';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -284,6 +284,7 @@
   //    líneas «Albarán: …»; no se suman porque sus albaranes ya cuentan en su fecha) y los artículos de las directas.
   //    Se guarda en buscaflor/ventasAmbarx/facturas/<nº> para no repetirlo.
   // El primer día del mes rehace también el mes anterior, salvo que esté cerrado (buscaflor/ventasAmbarx/meses/<AAAA-MM>/cerrado).
+  const LECTURA_FAC = 2;   // versión de la lectura de facturas guardada en ventasAmbarx/facturas (2 = junta los documentos de varias páginas)
   const RUTA_VEN = 'buscaflor/ventasAmbarx';
   const RUTA_PET_VEN = 'buscaflor/peticiones/ventas';   // {pedido, desde, hasta, estado, hecho, error}
   const VENTAS_HORAS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(x => x * 60);   // 10-12-2026 (Javier): cada hora de 9:00 a 21:00 (antes solo 15:00 y 21:00); tarda unos 30 s
@@ -338,11 +339,14 @@
     }, ruta);
   }
   // Cabeceras de documento: [nº, fecha, …]. En el detallado, a veces el nº, la fecha y el cliente salen en filas sueltas.
+  // 30-12-2026: si el documento pasa de página, AmbarX repite su cabecera; antes se empezaba de cero y se perdían las líneas y los
+  // «Albarán nº…» de la página anterior (A-64275 contó como factura directa el 15-12). Ahora se sigue sumando al mismo documento.
   function leerDetallado(html) {
     const docs = {}; let cur = null, falta = null;
+    const abrir = n => docs[n] || (docs[n] = { fecha: '', lineas: [], albaranes: [] });
     for (const r of filasInforme(html)) {
-      if (esDocV(r[0]) && esFechaV(r[1])) { cur = docs[numDoc(r[0])] = { fecha: isoV(r[1]), lineas: [], albaranes: [] }; falta = null; continue; }
-      if (esDocV(r[0]) && r.length === 1) { cur = docs[numDoc(r[0])] = { fecha: '', lineas: [], albaranes: [] }; falta = 'fecha'; continue; }
+      if (esDocV(r[0]) && esFechaV(r[1])) { cur = abrir(numDoc(r[0])); cur.fecha = isoV(r[1]); falta = null; continue; }
+      if (esDocV(r[0]) && r.length === 1) { cur = abrir(numDoc(r[0])); falta = cur.fecha ? null : 'fecha'; continue; }
       if (!cur) continue;
       if (falta === 'fecha' && esFechaV(r[0])) { cur.fecha = isoV(r[0]); falta = null; continue; }
       if (/^Albar[aá]n(?: n[ºo°]|:)/i.test(r[0])) { cur.albaranes.push(r[0]); continue; }
@@ -383,15 +387,19 @@
     }
     // 3. ¿Qué facturas agrupan albaranes? (detallado de cada día que tenga facturas sin clasificar)
     const cache = (await fb('GET', RUTA_VEN + '/facturas')) || {};
-    const dias = [...new Set(Object.entries(facB).filter(([k]) => !cache[claveFb(k)]).map(([, x]) => x.f))].sort();
-    for (const d of dias) {
-      const det = leerDetallado(await informeVentas('informe/facturasventa', '5', d, d, avisar));
+    // 30-12-2026: las leídas antes de arreglar el cambio de página no llevan `n: LECTURA_FAC` y se vuelven a leer una vez.
+    // Si son más de 3 días, un solo informe para todo el tramo (un mes tarda unos 25 s) en vez de uno por día.
+    const porLeer = k => { const c = cache[claveFb(k)]; return !c || c.n !== LECTURA_FAC; };
+    const dias = [...new Set(Object.entries(facB).filter(([k]) => porLeer(k)).map(([, x]) => x.f))].sort();
+    const tramosF = dias.length > 3 ? [[dias[0], dias[dias.length - 1]]] : dias.map(d => [d, d]);
+    for (const [d1, d2] of tramosF) {
+      const det = leerDetallado(await informeVentas('informe/facturasventa', '5', d1, d2, avisar));
       const nuevas = {};
       for (const [k, x] of Object.entries(facB)) {
-        if (x.f !== d || cache[claveFb(k)]) continue;
+        if (x.f < d1 || x.f > d2 || !porLeer(k)) continue;
         const dd = det[k];
         if (!dd) continue;   // no ha salido en el detallado: se vuelve a intentar en la próxima pasada
-        const c = { f: d, a: dd.albaranes.length > 0, art: {} };
+        const c = { f: x.f, n: LECTURA_FAC, a: dd.albaranes.length > 0, art: {} };
         if (!c.a) sumarLineas(c, dd.lineas);
         nuevas[claveFb(k)] = cache[claveFb(k)] = c;
       }
