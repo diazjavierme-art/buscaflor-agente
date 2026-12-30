@@ -1034,19 +1034,44 @@ async function facturaVentaPedida(browser) {
       }
       await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal() }); return;
     }
+    // Añade una línea al final del documento que está abierto
+    const ponerLineaNueva = async l => {
+      const antes = await enFV(page, 'return lineas().length;');
+      // «Añadir» se pulsa UNA vez y se espera: se queda gris mientras AmbarX prepara la línea. Si no se abre, menú de la fila vacía › Editar
+      const abierto = async ms => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await enFV(page, 'return editor();')) return true; await espera(400); } return false; };
+      if (!await abierto(500)) {
+        const estadoFV = () => enFV(page, "const b=hondo(document,'vaadin-button').filter(x=>vis(x)&&txt(x)==='Añadir').map(x=>x.disabled?'gris':'activo').join(','); const c=(window.Vaadin&&window.Vaadin.connectionState)||{}; return 'Añadir '+b+', conexión '+c.state+', '+hondo(document,'vaadin-dialog-overlay,vaadin-confirm-dialog-overlay,vaadin-notification-card').map(x=>(x.innerText||'').trim()).join(' | ').slice(0,300);");
+        const pasosFV = ['antes: ' + await estadoFV()];
+        for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
+        await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
+        if (!await abierto(8000)) {
+          pasosFV.push('a los 8 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
+          await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
+          pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>vis(i)&&txt(i)); const e=o.find(i=>/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
+          if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
+        }
+      }
+      await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
+      await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
+      await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
+      await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
+      await hastaFV(page, 'la línea ' + l.codigo + ' aparece en la factura', 10000, 'return lineas().length>a0;', antes);
+      await espera(700);
+    };
     // Corregir un documento que ya existe: `antes` son sus líneas actuales y `lineas` cómo deben quedar, en el mismo orden.
+    // Si en `lineas` hay más que en `antes`, las de más se añaden al final (30-12-2026: la caja de alstroemeria de César en el C-71). Nunca se quitan líneas.
     // Si lo que hay en AmbarX no es exactamente `antes`, no toca nada. Guarda una vez, y después lo vuelve a abrir y lo comprueba
     if (pet.corregir) {
       const abrir = async () => { await irAmbarx(page, base); await irAmbarx(page, base + '/editar/' + pet.corregir); await hastaFV(page, 'se abre ' + pet.corregir, 30000, 'return location.pathname.endsWith(a0)&&lineas().length>0;', '/' + pet.corregir); await espera(3000); };
       const clave = ls => JSON.stringify(ls.map(l => [String(l.codigo), typeof l.uds === 'string' ? numFV(l.uds) : Number(l.uds), typeof l.precio === 'string' ? numFV(l.precio) : Number(l.precio)]));
-      if (!Array.isArray(pet.antes) || pet.antes.length !== pet.lineas.length) throw new Error('corregir: faltan las líneas de antes o no casan con las nuevas');
+      if (!Array.isArray(pet.antes) || !pet.antes.length || pet.lineas.length < pet.antes.length) throw new Error('corregir: faltan las líneas de antes o no casan con las nuevas');
       await abrir();
       const v0 = await ver('antes');
       if (pet.cliente && !(v0.cliente === String(pet.cliente) || v0.cliente.startsWith(pet.cliente + ' - '))) throw new Error('el cliente es ' + v0.cliente);
       if (pet.contiene && !v0.texto.toUpperCase().includes(String(pet.contiene).toUpperCase())) throw new Error('en ' + pet.corregir + ' no pone «' + pet.contiene + '»');   // compras: nombre del proveedor
       if (pet.totalAntes != null && Math.abs(numFV(v0.total) - Number(pet.totalAntes)) > 0.001) throw new Error('el total era ' + v0.total + ' y no ' + pet.totalAntes + '; no toco nada');
       if (clave(v0.lineas) !== clave(pet.antes)) throw new Error('las líneas de ' + pet.corregir + ' no son las esperadas; no toco nada');
-      for (let i = 0; i < pet.lineas.length; i++) {
+      for (let i = 0; i < pet.antes.length; i++) {
         const l = pet.lineas[i], o = pet.antes[i]; if (clave([l]) === clave([o])) continue;
         const que = ' de la línea ' + (i + 1);
         if (!await enFV(page, "const g=hondo(document,'vaadin-grid').find(g=>g.shadowRoot&&[...g.querySelectorAll('vaadin-button')].some(b=>/geditor-menu-fila/.test(b.className))); const tr=g&&[...g.shadowRoot.querySelectorAll('tbody#items tr')].filter(t=>!t.hidden)[a0]; const m=tr&&[...tr.querySelectorAll('slot')].flatMap(s=>s.assignedElements()).map(e=>e.querySelector('vaadin-button.geditor-menu-fila')).find(Boolean); if(!m) return false; m.scrollIntoView({block:'center'}); m.click(); return true;", i)) throw new Error('no encuentro el menú' + que);
@@ -1065,6 +1090,8 @@ async function facturaVentaPedida(browser) {
         await espera(900);
         if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await hastaFV(page, 'se cierra la edición' + que, 10000, 'return !editor();'); await espera(900); }
       }
+      for (const l of pet.lineas.slice(pet.antes.length)) await ponerLineaNueva(l);
+      if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await hastaFV(page, 'se cierra la línea vacía', 10000, 'return !editor();'); await espera(900); }
       const comprobar = v => { const mal = []; if (clave(v.lineas) !== clave(pet.lineas)) mal.push('las líneas no son las pedidas'); if (Math.abs(numFV(v.total) - Number(pet.total)) > 0.001) mal.push('total ' + v.total + ' en vez de ' + pet.total); return mal.join(' · '); };
       const mal = comprobar(await ver('corregido sin guardar'));
       if (pet.guardar !== true) { await fb('PATCH', ruta, { estado: 'mirado', hecho: ahoraLocal(), diferencias: mal || null }); return; }
@@ -1118,29 +1145,7 @@ async function facturaVentaPedida(browser) {
     // clienteLineas: cliente con el que se abren las líneas cuando con el definitivo AmbarX no las deja abrir; el definitivo se pone al final
     await ponerCliente(pet.clienteLineas || pet.cliente);
     await ponerSerie();
-    for (const l of pet.lineas) {
-      const antes = await enFV(page, 'return lineas().length;');
-      // «Añadir» se pulsa UNA vez y se espera: se queda gris mientras AmbarX prepara la línea. Si no se abre, menú de la fila vacía › Editar
-      const abierto = async ms => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await enFV(page, 'return editor();')) return true; await espera(400); } return false; };
-      if (!await abierto(500)) {
-        const estadoFV = () => enFV(page, "const b=hondo(document,'vaadin-button').filter(x=>vis(x)&&txt(x)==='Añadir').map(x=>x.disabled?'gris':'activo').join(','); const c=(window.Vaadin&&window.Vaadin.connectionState)||{}; return 'Añadir '+b+', conexión '+c.state+', '+hondo(document,'vaadin-dialog-overlay,vaadin-confirm-dialog-overlay,vaadin-notification-card').map(x=>(x.innerText||'').trim()).join(' | ').slice(0,300);");
-        const pasosFV = ['antes: ' + await estadoFV()];
-        for (let t = 0; t < 10 && !await enFV(page, "return !!boton('Añadir');"); t++) await espera(1000);
-        await enFV(page, "const b=boton('Añadir'); if(b) b.click();");
-        if (!await abierto(8000)) {
-          pasosFV.push('a los 8 s: ' + await estadoFV()); await ver('línea sin abrir').catch(() => {});
-          await enFV(page, "const m=hondo(document,'vaadin-button').filter(b=>vis(b)&&/geditor-menu-fila/.test(b.className)).pop(); if(m) m.click();"); await espera(2500);
-          pasosFV.push('menú: ' + await enFV(page, "const o=hondo(document,'vaadin-context-menu-item,vaadin-menu-bar-item,vaadin-item').filter(i=>vis(i)&&txt(i)); const e=o.find(i=>/(^|\\s|:\\S+)Editar$/.test(txt(i))); if(e) e.click(); return o.map(txt).join(',').slice(0,200);"));
-          if (!await abierto(15000)) { pasosFV.push('final: ' + await estadoFV()); throw new Error('AmbarX no abre la línea nueva. ' + pasosFV.join(' · ')); }
-        }
-      }
-      await escribirFV(page, 'el artículo ' + l.codigo, 'campoArticulo()', l.codigo, "const d=porLabel('Descripción'); return !!(d&&d.value)&&v.split(' ')[0]===String(a0);");
-      await escribirFV(page, 'las unidades de ' + l.codigo, "porLabel('Uds')", String(l.uds).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.uds) + ';');
-      await escribirFV(page, 'el precio de ' + l.codigo, "porLabel('Precio')", String(l.precio).replace('.', ','), "return Number(v.replace(/\\./g,'').replace(',','.'))===" + Number(l.precio) + ';');
-      await enFV(page, "const b=boton('Aceptar'); if(b) b.click();");
-      await hastaFV(page, 'la línea ' + l.codigo + ' aparece en la factura', 10000, 'return lineas().length>a0;', antes);
-      await espera(700);
-    }
+    for (const l of pet.lineas) await ponerLineaNueva(l);
     if (await enFV(page, 'return editor();')) { await enFV(page, "const b=boton('Cancelar'); if(b) b.click();"); await espera(1500); }
     if (pet.clienteLineas && String(pet.clienteLineas) !== String(pet.cliente)) { await ver('líneas puestas'); await ponerCliente(pet.cliente); await espera(2500); await ponerSerie(); }
     await ponerTipo();
