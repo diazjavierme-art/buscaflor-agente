@@ -196,6 +196,7 @@ body.pantalla header#cab{position:static;}
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
+<script src="volver.js?v=1" data-app="pedidos"></script>
 <header id="cab">
   <div class="cab-txt"><h1 id="cabTitulo">Para hoy</h1><div class="sub" id="cabSub">Buscaflor · Pedidos</div></div>
   <button class="ico" id="cabMenu" onclick="menuSeccion()" aria-label="Más opciones">⋯</button>
@@ -788,13 +789,13 @@ function menuStock(){
 function menuMas(){
   var nAb=listaVuelos().filter(vueloAbierto).length;
   abrirMenu('Más', [
-    {i:'🚚', t:'Reparto', d:'Entregas, firmas y cobros de los repartidores', fn:function(){ location.href='reparto.html'; }},
+    {i:'🚚', t:'Reparto', d:'Entregas, firmas y cobros de los repartidores', fn:function(){ bfIr('reparto'); }},
     {i:'✈', t:'Vuelos', d:nAb?nAb+' con algo pendiente':'Facturas y estado en AmbarX', fn:function(){ verTab('vuelos'); }},
     {i:'✔', t:'Pedidos cerrados', fn:function(){ verTab('cerrados'); }},
     {i:'♥', t:'San Valentín 2027', d:'Previsión y flor asegurada', fn:function(){ verTab('sv'); }},
     {i:'⚙', t:'Ajustes', d:'Emails de clientes, firma y precios', fn:function(){ verTab('ajustes'); }},
     {i:'🖥', t:'Pantalla del almacén', fn:function(){ verTab('pantalla'); }},
-    {i:'↗', t:'Ir a la app de stock', fn:function(){ location.href='./'; }},
+    {i:'↗', t:'Ir a la app de stock', fn:function(){ bfIr('stock'); }},
     {i:'⎋', t:'Cerrar sesión', peligro:true, fn:function(){ document.getElementById('bfLogout').click(); }}]);
 }
 
