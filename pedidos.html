@@ -136,8 +136,14 @@ details summary{cursor:pointer;font-size:12px;color:var(--gris);margin-top:6px;}
 .fotos-prev button{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:13px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:13px;cursor:pointer;}
 
 /* ══ Diseño para móvil (19-11-2026). La pantalla del almacén mantiene su diseño. ══ */
-body{font-size:15px;padding-bottom:calc(72px + env(safe-area-inset-bottom,0px));}
-header#cab{position:sticky;top:0;z-index:30;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px));border-bottom:1px solid var(--filo);gap:10px;}
+/* 30-12-2026 (Javier): el submenú va arriba, pegado a la cabecera, para que no se junte con la barra de las aplicaciones de app.html.
+   --sab: hueco de abajo del iPhone; dentro de app.html ya lo deja su barra. --arriba: alto de cabecera + submenú (lo mide medirArriba) */
+:root{--sab:env(safe-area-inset-bottom,0px);--arriba:118px;}
+html.marco{--sab:0px;}
+body{font-size:15px;padding-bottom:calc(16px + var(--sab));}
+#arriba{position:sticky;top:0;z-index:30;}
+#detLote,#detApi{scroll-margin-top:calc(var(--arriba) + 8px);}
+header#cab{padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top,0px));border-bottom:0;gap:10px;}
 header#cab h1{font-size:19px;}
 .cab-txt{min-width:0;}
 .ico{flex:0 0 auto;width:42px;height:42px;border-radius:21px;border:1px solid var(--filo);background:var(--papel);color:var(--navy);font-size:22px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;}
@@ -160,19 +166,19 @@ input[type=checkbox]{width:20px;height:20px;}
 .lin-n small{display:block;font-weight:400;font-size:11px;color:var(--gris);font-family:'IBM Plex Sans',sans-serif;}
 .lin.hecha .lin-a{color:var(--gris);text-decoration:line-through;}
 .lin.parcial .pend{color:var(--oro);}
-.dia-cab{position:sticky;top:calc(63px + env(safe-area-inset-top,0px));background:var(--fondo);z-index:5;padding-top:8px;}
+.dia-cab{position:sticky;top:var(--arriba);background:var(--fondo);z-index:5;padding-top:8px;}
 .linea{border-radius:10px;padding:10px;}
 .dd div{padding:11px 12px;font-size:14px;}
-.barra-fija{position:sticky;bottom:calc(66px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;background:var(--fondo);padding:10px 0;margin-top:10px;z-index:6;}
+.barra-fija{position:sticky;bottom:0;display:flex;gap:8px;background:var(--fondo);padding:10px 0 calc(10px + var(--sab));margin-top:10px;z-index:6;}
 .barra-fija .btn{flex:1;}
 details{margin-top:10px;} details summary{font-size:13.5px;padding:8px 0;}
-.bnav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;background:var(--papel);border-top:1px solid var(--filo);padding-bottom:env(safe-area-inset-bottom,0px);max-width:620px;margin:0 auto;}
-.bnav button{flex:1;position:relative;border:0;background:none;font-family:inherit;font-size:11px;font-weight:600;color:var(--gris);padding:7px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;min-height:58px;}
-.bnav button .i{font-size:20px;line-height:24px;}
-.bnav button.activa{color:var(--navy);}
-.bnav button.activa .i{transform:scale(1.08);}
-.bnav button.mas-grande .i{width:40px;height:30px;border-radius:15px;background:var(--navy);color:#fff;font-size:22px;line-height:30px;}
-.bd{position:absolute;top:4px;left:calc(50% + 8px);min-width:17px;height:17px;border-radius:9px;background:var(--navy);color:#fff;font-size:10px;line-height:17px;padding:0 4px;}
+.bnav{display:flex;background:var(--papel);border-bottom:1px solid var(--filo);padding:0 4px 4px;}
+.bnav button{flex:1;position:relative;border:0;background:none;font-family:inherit;font-size:12px;font-weight:600;color:var(--gris);padding:4px 2px 6px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;min-height:50px;border-radius:10px;}
+.bnav button .i{font-size:18px;line-height:24px;}
+.bnav button.activa{color:var(--navy);background:var(--navy-suave);}
+.bnav button.activa .i{transform:none;}
+.bnav button.mas-grande .i{width:36px;height:24px;border-radius:12px;background:var(--navy);color:#fff;font-size:19px;line-height:24px;}
+.bd{position:absolute;top:2px;left:calc(50% + 8px);min-width:17px;height:17px;border-radius:9px;background:var(--navy);color:#fff;font-size:10px;line-height:17px;padding:0 4px;}
 .bd.rojo{background:var(--rojo);}
 .sheet-bg{position:fixed;inset:0;z-index:100;background:rgba(15,23,32,.38);display:flex;align-items:flex-end;justify-content:center;opacity:0;pointer-events:none;transition:opacity .15s;}
 .sheet-bg.ver{opacity:1;pointer-events:auto;}
@@ -184,24 +190,34 @@ details{margin-top:10px;} details summary{font-size:13.5px;padding:8px 0;}
 .sh-op small{display:block;font-size:12px;color:var(--gris);margin-top:2px;}
 .sh-op.peligro{color:var(--rojo);}
 .sh-op.sh-x{text-align:center;padding-left:10px;font-weight:600;color:var(--navy);margin-top:6px;border:1px solid var(--filo);border-radius:12px;}
-.toast{bottom:calc(80px + env(safe-area-inset-bottom,0px));}
+.toast{bottom:calc(24px + var(--sab));}
 #bfLogout{display:none!important;}
-/* Pantalla del almacén: sin barra inferior, cabecera con salida */
+/* Pantalla del almacén: sin submenú, cabecera con salida */
 body.pantalla{padding-bottom:0;font-size:14px;}
 body.pantalla .bnav{display:none;}
-body.pantalla header#cab{position:static;}
+body.pantalla #arriba{position:static;}
 </style>
 <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<script src="volver.js?v=1" data-app="pedidos"></script>
+<script src="volver.js?v=2" data-app="pedidos"></script>
+<script>try{if(window.top!==window.self)document.documentElement.classList.add('marco')}catch(e){document.documentElement.classList.add('marco')}</script>
+<div id="arriba">
 <header id="cab">
   <div class="cab-txt"><h1 id="cabTitulo">Para hoy</h1><div class="sub" id="cabSub">Buscaflor · Pedidos</div></div>
   <button class="ico" id="cabMenu" onclick="menuSeccion()" aria-label="Más opciones">⋯</button>
   <button class="btn peq" id="cabSalirPantalla" onclick="verTab('abiertos')" style="display:none;">← Salir de la pantalla</button>
 </header>
+<nav class="bnav" id="bnav">
+  <button data-tab="abiertos" onclick="verTab('abiertos')"><span class="i">📋</span>Hoy</button>
+  <button data-tab="futuros" onclick="verTab('futuros')"><span class="i">📅</span>Próximos<span id="nFuturos" class="bd" style="display:none;"></span></button>
+  <button data-tab="nuevo" class="mas-grande" onclick="verTab('nuevo')"><span class="i">＋</span>Nuevo</button>
+  <button data-tab="stock" onclick="verTab('stock')"><span class="i">📦</span>Stock</button>
+  <button data-tab="mas" onclick="menuMas()"><span class="i">☰</span>Más<span id="nVuelos" class="bd rojo" style="display:none;"></span></button>
+</nav>
+</div>
 <main>
   <section id="tab-pantalla"><div id="pantalla"><div class="vacio">Conectando…</div></div></section>
   <section id="tab-abiertos" style="display:none;">
@@ -326,13 +342,6 @@ body.pantalla header#cab{position:static;}
     </div>
   </section>
 </main>
-<nav class="bnav" id="bnav">
-  <button data-tab="abiertos" onclick="verTab('abiertos')"><span class="i">📋</span>Hoy</button>
-  <button data-tab="futuros" onclick="verTab('futuros')"><span class="i">📅</span>Próximos<span id="nFuturos" class="bd" style="display:none;"></span></button>
-  <button data-tab="nuevo" class="mas-grande" onclick="verTab('nuevo')"><span class="i">＋</span>Nuevo</button>
-  <button data-tab="stock" onclick="verTab('stock')"><span class="i">📦</span>Stock</button>
-  <button data-tab="mas" onclick="menuMas()"><span class="i">☰</span>Más<span id="nVuelos" class="bd rojo" style="display:none;"></span></button>
-</nav>
 <div class="sheet-bg" id="sheetBg" onclick="if(event.target===this)cerrarMenu()">
   <div class="sheet"><div class="sh-t" id="shT"></div><div id="shOps"></div><button class="sh-op sh-x" onclick="cerrarMenu()">Cancelar</button></div>
 </div>
@@ -609,12 +618,17 @@ function stockDisponible(codigo, excluirId){
 /* ══ LISTADOS ══ */
 var TITULOS={pantalla:'Pantalla del almacén', abiertos:'Para hoy', futuros:'Próximos días', nuevo:'Nuevo pedido', cerrados:'Pedidos cerrados', stock:'Stock', vuelos:'Vuelos', sv:'San Valentín 2027', ajustes:'Ajustes'};
 var EN_MAS=['cerrados','vuelos','sv','ajustes'];
+// Lo que ocupan arriba la cabecera y el submenú: los títulos de cada día se quedan pegados justo debajo
+function medirArriba(){ var a=document.getElementById('arriba'); document.documentElement.style.setProperty('--arriba',(a.offsetHeight+(parseFloat(getComputedStyle(a).top)||0))+'px'); }
+window.addEventListener('resize',medirArriba);
+if(window.ResizeObserver) new ResizeObserver(medirArriba).observe(document.getElementById('arriba'));
 function verTab(t){
   document.querySelectorAll('#bnav button').forEach(function(x){ var d=x.getAttribute('data-tab'); x.classList.toggle('activa', d===t || (d==='mas' && EN_MAS.indexOf(t)>=0)); });
   document.body.classList.toggle('pantalla', t==='pantalla');
   document.getElementById('cabTitulo').textContent=TITULOS[t]||'';
   document.getElementById('cabMenu').style.display = ['abiertos','futuros','nuevo','stock'].indexOf(t)>=0 ? '' : 'none';
   document.getElementById('cabSalirPantalla').style.display = t==='pantalla' ? '' : 'none';
+  medirArriba();
   window.scrollTo(0,0);
   ['pantalla','abiertos','futuros','nuevo','cerrados','stock','vuelos','sv','ajustes'].forEach(function(s){ document.getElementById('tab-'+s).style.display = s===t?'':'none'; });
   if(t==='nuevo'){ var k=leerApiKey(); document.getElementById('inApiKey').value = k?'••••••••':''; }
