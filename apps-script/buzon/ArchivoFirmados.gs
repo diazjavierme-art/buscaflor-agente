@@ -60,7 +60,7 @@ function archivarEntregasFirmadas(dias) {
         if (e.estado !== 'entregado' || !e.firma || e.archivo) return;
         var pdf = null;
         if (a.pdf === 'ok') pdf = ee_fb('GET', f + '/pdfs/' + k);
-        var espera = (Date.now() - ee_ms(e.hora)) / 60000;
+        var espera = (Date.now() - ee_ms(e.firmaHora || e.hora)) / 60000;   // firmaHora: firma añadida después de la entrega (30-12-2026)
         if (!pdf && espera < AF_ESPERA_PDF_MIN) return;   // el robot aún no ha dejado el PDF oficial
         if (!e.emailDirecto && espera < AF_ESPERA_PDF_MIN) return;   // falta el recibí (lo hace el envío al firmar)
         docs = docs || (ee_fb('GET', f + '/docs') || {});

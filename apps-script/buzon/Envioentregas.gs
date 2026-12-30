@@ -132,7 +132,7 @@ function enviarEntregasSinAmbarx() {
           // 10-12-2026 (Javier): con el recibí va también el albarán o la factura. Se espera a que el robot deje el PDF
           // original de AmbarX sin firmar en originales/<nº> (tarda segundos); si en 15 min no está, va el documento hecho aquí con sus líneas.
           var pdfOf = ee_fb('GET', f + '/originales/' + k);   // original de AmbarX SIN firmar (solo la hoja ORIGINAL)
-          var espera = (Date.now() - ee_ms(e.hora)) / 60000;
+          var espera = (Date.now() - ee_ms(e.firmaHora || e.hora)) / 60000;
           // 10-12-2026 (Javier): siempre el albarán o la factura OFICIAL de AmbarX. Se espera hasta 3 h a que el robot lo saque
           // (reintenta cada 10 min); solo si en 3 h no lo consigue sale el documento hecho por el buzón.
           if (!pdfOf && espera < 180) return;

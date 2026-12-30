@@ -331,15 +331,16 @@ function tarjeta(d){
   var q=encodeURIComponent([en.direccion,en.poblacion].filter(Boolean).join(', '));
   var tel=(String(en.tel||'').replace(/\s/g,'').match(/(?:\+34)?[6789]\d{8}/)||[''])[0];
   var estado = !e ? '' : e.estado==='incidencia' ? '<span class="tag mal">No entregado · '+esc(e.motivo||'')+'</span>'
-    : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span>'+(e.sinFirma?'<span class="tag">Marcado sin firma</span>':'<span class="tag">'+esc(textoCobro(e.cobro))+'</span>')+estadoAmbarx(e);
+    : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span>'+(e.sinFirma?'<span class="tag">Marcado sin firma</span>':'<span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+(e.firma?'':'<span class="tag mal">Sin firma</span>'))+estadoAmbarx(e);
   return '<div class="'+cls+'"><div class="top" onclick="abrir(\''+d.k+'\')"><div><div class="cli">'+esc(d.cliente)+'</div>'+
     '<div class="dir">'+(anfitrion(d)?'<b>Se deja en '+esc(anfitrion(d).cliente)+'</b>':esc(dir||'(sin dirección en AmbarX)'))+'</div>'+
-    '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+estado+'</div></div>'+
+    '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+(!e&&(leerLocal(LS_BORR)[claveEnt(S.fecha,d.k)]||{}).firma?'<span class="tag mal">Firma sin guardar: ábrelo y pulsa «Guardar entrega»</span>':'')+(leerLocal(LS_PEND)[claveEnt(S.fecha,d.k)]?'<span class="tag mal">Enviando… (guardado en este móvil)</span>':'')+estado+'</div></div>'+
     '<div class="imp">'+eur(d.total)+'</div></div>'+
     (!esOficina() && !e ? '<div class="acc">'+(q?'<a class="btn peq" href="https://www.google.com/maps/dir/?api=1&destination='+q+'" target="_blank">'+ico('pin')+' Cómo llegar</a>':'')+
       (tel?'<a class="btn peq" href="tel:'+esc(tel)+'">'+ico('tel')+' Llamar</a>':'')+
       '<button class="btn peq" onclick="mover(\''+d.k+'\',-1)" aria-label="Subir">'+ico('arr')+'</button><button class="btn peq" onclick="mover(\''+d.k+'\',1)" aria-label="Bajar">'+ico('aba')+'</button>'+
       btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' :  (esOficina() && !e ? '<div class="acc">'+btnMarcar(d)+'<button class="btn peq primario" onclick="entregar(\''+d.k+'\')">'+ico('firma')+' Entregar y firmar</button></div>' : ''))+
+    (puedeFirmarDespues(e) ? '<div class="acc"><button class="btn peq" onclick="firmarDespues(\''+d.k+'\')">'+ico('firma')+' Añadir firma</button></div>' : '')+
     '</div>';
 }
 // «Marcar entregado» sin firma ni cobro, solo para el control de Javier: Cecotrans (21-12-2026) y luego todos los repartidores (21-12-2026)
@@ -349,7 +350,7 @@ function marcarEntregado(k){
   if(!confirm('¿Marcar '+(d.tipo==='factura'?'la factura ':'el albarán ')+d.num+' ('+d.cliente+') como entregado, sin firma?')) return;
   var e={ estado:'entregado', hora:ahora(), firma:null, sinFirma:true, tipo:d.tipo, recibe:'', nota:'Marcado como entregado sin firma',
     cobro:{ forma:'pendiente', importe:0 }, por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 };
-  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k).set(e).then(function(){ toast('Marcado como entregado'); }, function(err){ toast('No se ha guardado: '+err.message); });
+  guardarSeguro(S.fecha, k, e, function(r){ toast(r.que==='nueva'?'Marcado como entregado':r.texto); });
 }
 function estadoAmbarx(e){
   if(!e || e.estado!=='entregado') return '';
@@ -467,7 +468,7 @@ function mover(k, dir){
   db.ref('buscaflor/reparto/'+S.fecha+'/orden/'+com).set(mios);
 }
 
-function velo(html){ cerrarVelo(); var v=document.createElement('div'); v.className='velo'; v.id='velo'; v.innerHTML='<div class="hoja">'+html+'</div>'; v.onclick=function(e){ if(e.target===v) cerrarVelo(); }; document.body.appendChild(v); S.vista='hoja'; return v; }
+function velo(html, fijo){ cerrarVelo(); var v=document.createElement('div'); v.className='velo'; v.id='velo'; v.innerHTML='<div class="hoja">'+html+'</div>'; v.onclick=function(e){ if(e.target===v && !fijo) cerrarVelo(); }; document.body.appendChild(v); S.vista='hoja'; return v; }
 function cerrarVelo(){ var v=document.getElementById('velo'); if(v) v.remove(); S.vista='lista'; pintar(); }
 
 function tablaLineas(d){
@@ -484,12 +485,13 @@ function abrir(k){
     (anfitrion(d)?'<div class="alerta ok">Hoy se deja en <b>'+esc(anfitrion(d).cliente)+'</b> (misma parada de la ruta).</div>':'')+(function(){ var en=entrega(d); return '<div class="nota"><b>Entrega:</b> '+esc([en.nombre,en.direccion,en.poblacion].filter(Boolean).join(' · ')||'sin dirección')+(en.tel?' · Tel. '+esc(en.tel):'')+(en.reparto?'':' <i>(dirección fiscal de AmbarX)</i>')+(d.otraDireccion?' <b style="color:var(--rojo)">(en AmbarX tiene otra dirección de entrega)</b>':'')+'</div>'; })()+
     tablaLineas(d);
   if (e) {
-    h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc((e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+'</div>'+
+    h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc((e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+(e.movil?' · '+esc(e.movil):'')+(esOficina()&&e.cuenta?' · '+esc(e.cuenta):'')+
+      (e.firmaHora?'<br>Firma añadida el '+esc(String(e.firmaHora).slice(8,10)+'/'+String(e.firmaHora).slice(5,7)+' a las '+String(e.firmaHora).slice(11,16))+' por '+esc(e.firmaPor||''):'')+'</div>'+
       (e.firma?'<img class="firma-img" src="'+e.firma+'">':'')+
       '<div style="margin-top:6px">'+estadoAmbarx(e)+(e.reenviar?(e.reenviar.hecho?'<span class="tag ok">Reenviado '+esc(String(e.reenviar.hecho).slice(11,16))+'</span>':e.reenviar.error?'<span class="tag mal">Reenvío: '+esc(e.reenviar.error)+'</span>':'<span class="tag">Reenvío pedido…</span>'):'')+'</div>'+((e.ambarx||{}).para&&(e.ambarx.para.length)?'<div class="nota">Enviado a '+esc(e.ambarx.para.join(', '))+'</div>':'')+((e.ambarx||{}).error?'<div class="nota" style="color:var(--rojo)">'+esc(e.ambarx.error)+'</div>':'')+
       (esOficina() && e.ambarx && (e.ambarx.firma==='error'||e.ambarx.email==='error'||e.ambarx.cobro==='error'||e.ambarx.pdf==='error') ? '<div class="fila-btn"><button class="btn peq" onclick="reintentarAmbarx(\''+k+'\')">Reintentar en AmbarX</button></div>':'');
   }
-  h+='<div class="fila-btn">'+(!e?'<button class="btn primario" onclick="entregar(\''+k+'\')">'+ico('firma')+' Entregar y firmar</button>':'')+
+  h+='<div class="fila-btn">'+(puedeFirmarDespues(e)?'<button class="btn primario" onclick="firmarDespues(\''+k+'\')">'+ico('firma')+' Añadir firma</button>':'')+(!e?'<button class="btn primario" onclick="entregar(\''+k+'\')">'+ico('firma')+' Entregar y firmar</button>':'')+
     (e && e.estado==='entregado'?'<button class="btn verde" onclick="pdfRecibi(\''+k+'\')">'+ico('doc')+' Recibí por WhatsApp</button><button class="btn" onclick="pdfEntrega(\''+k+'\')">Copia del '+(d.tipo==='factura'?'documento':'albarán')+'</button>':'')+
     (e?'<button class="btn peligro" onclick="deshacer(\''+k+'\')">Deshacer entrega</button>':'')+
     (esOficina() && e && e.estado==='entregado' && e.firma?'<button class="btn" onclick="reenviarEmail(\''+k+'\')">Reenviar email</button>':'')+
@@ -577,8 +579,9 @@ function hacerReasignar(k,c){
 var F = null;
 function entregar(k){
   var d=S.docs[k];
-  F={ k:k, forma:'pendiente', firma:null }; // por defecto «No cobra»
-  var h='<h3>'+esc(d.cliente)+'</h3>'+
+  F={ k:k, fecha:S.fecha, forma:'pendiente', firma:null }; // por defecto «No cobra»
+  var bo=leerLocal(LS_BORR)[claveEnt(S.fecha,k)]; if(bo && Math.abs((+bo.total||0)-(+d.total||0))>0.005) bo=null; // si el documento ha cambiado, esa firma ya no vale
+  var h='<h3>'+esc(d.cliente)+'</h3>'+(bo?'<div class="alerta ok">Se ha recuperado lo que quedó sin guardar'+(bo.firma?', con la firma del cliente':'')+'. Revísalo y pulsa «Guardar entrega».</div>':'')+
     '<div class="doc-cab"><div><div class="t">'+(d.tipo==='factura'?'Factura':'Albarán')+'</div><div style="font-weight:600">'+esc(d.num)+'</div></div><div style="text-align:right"><div class="t">Total con IVA</div><div class="v">'+eur(d.total)+'</div></div></div>'+
     '<details style="margin:8px 0"><summary class="nota">Ver lo que lleva ('+(d.lineas||[]).length+' líneas)</summary>'+tablaLineas(d)+'</details>'+
     '<div class="paso"><i>1</i>Cobro</div><div class="chips" id="chCobro">'+
@@ -590,8 +593,8 @@ function entregar(k){
     '<div class="paso"><i>3</i>Datos de la entrega</div><label style="margin-top:4px">Nombre de quien recibe (opcional)</label><input id="recibe" autocomplete="off">'+
     '<label>Nota (opcional)</label><input id="notaE" autocomplete="off" placeholder="Ej.: dejado en la trastienda">'+
     '<div class="fila-btn" style="margin-top:20px"><button class="btn verde" style="min-height:52px;font-size:16px" onclick="guardarEntrega()">'+ico('ok')+' Guardar entrega</button></div>'+
-    '<div class="fila-btn"><button class="btn peligro" onclick="noEntregado()">No se ha podido entregar</button><button class="btn" onclick="cerrarVelo()">Cancelar</button></div>';
-  velo(h);
+    '<div class="fila-btn"><button class="btn peligro" onclick="noEntregado()">No se ha podido entregar</button><button class="btn" onclick="cancelarEntrega()">Cancelar</button></div>';
+  velo(h, true); // no se cierra tocando fuera: se perdía la firma
   document.querySelectorAll('#chCobro button').forEach(function(b){ b.onclick=function(){
     F.forma=b.dataset.f; document.querySelectorAll('#chCobro button').forEach(function(x){ x.classList.toggle('sel', x===b); });
     document.getElementById('cajaImp').style.display = F.forma==='pendiente' ? 'none' : 'block';
@@ -599,8 +602,86 @@ function entregar(k){
     document.getElementById('impLbl').textContent = ac ? 'Importe entregado a cuenta' : 'Importe cobrado';
     document.getElementById('impNota').style.display = ac ? 'block' : 'none';
     if(ac && F.prev!=='aCuenta') im.value=''; else if(!ac && F.prev==='aCuenta') im.value=(+d.total||0).toFixed(2);
-    F.prev=F.forma;
+    F.prev=F.forma; guardarBorrador();
   }; });
+  if(bo){
+    if(bo.forma && bo.forma!=='pendiente'){ var bt=document.querySelector('#chCobro button[data-f="'+bo.forma+'"]'); if(bt){ bt.onclick(); document.getElementById('imp').value=bo.imp||''; } }
+    document.getElementById('recibe').value=bo.recibe||''; document.getElementById('notaE').value=bo.nota||'';
+    if(bo.firma && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(bo.firma)){ F.firma=bo.firma; document.getElementById('cajaFirma').innerHTML='<img src="'+F.firma+'">'; }
+    guardarBorrador();
+  }
+  ['imp','recibe','notaE'].forEach(function(i){ document.getElementById(i).addEventListener('input', guardarBorrador); });
+}
+
+// ---------- que no se pierda ni se pise una firma (30-12-2026, Javier) ----------
+// Borrador: lo que se va rellenando (firma incluida) queda en el móvil hasta «Guardar entrega».
+// Pendiente: lo ya guardado queda en el móvil hasta que Firebase confirma; si se cierra la app sin cobertura, se envía al abrirla.
+var LS_BORR='bf_rep_borrador', LS_PEND='bf_rep_pendiente';
+function claveEnt(fecha,k){ return fecha+'|'+k; }
+function leerLocal(n){ try{ return JSON.parse(localStorage.getItem(n)||'{}')||{}; }catch(e){ return {}; } }
+function ponerLocal(n,c,v){ try{ var o=leerLocal(n); if(v==null) delete o[c]; else o[c]=v; localStorage.setItem(n,JSON.stringify(o)); return true; }catch(e){ return false; } }
+function limpiarBorradores(){ var o=leerLocal(LS_BORR); Object.keys(o).forEach(function(c){ if(Date.now()-(+o[c].t||0)>3*864e5) ponerLocal(LS_BORR,c,null); }); }
+function guardarBorrador(){
+  if(!F || !document.getElementById('recibe')) return;
+  var v={ t:Date.now(), firma:F.firma||null, forma:F.forma, imp:document.getElementById('imp').value, recibe:document.getElementById('recibe').value, nota:document.getElementById('notaE').value, total:+(S.docs[F.k]||{}).total||0 };
+  ponerLocal(LS_BORR, claveEnt(F.fecha,F.k), (v.firma||v.forma!=='pendiente'||v.recibe||v.nota) ? v : null);
+}
+function cancelarEntrega(){
+  if(F && F.firma && !confirm('El cliente ya ha firmado. ¿Descartar la firma y salir sin guardar?')) return;
+  if(F) ponerLocal(LS_BORR, claveEnt(F.fecha,F.k), null);
+  cerrarVelo();
+}
+// Qué móvil guarda: tipo de aparato y un código fijo que se inventa la primera vez
+function miMovil(){
+  var id=''; try{ id=localStorage.getItem('bf_rep_movil')||''; if(!id){ id=Math.random().toString(36).slice(2,6).toUpperCase(); localStorage.setItem('bf_rep_movil',id); } }catch(e){}
+  var u=navigator.userAgent||''; return (/iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Windows/.test(u)?'PC Windows':/Mac/.test(u)?'Mac':'Otro')+(id?' '+id:'');
+}
+var NOTA_SIN='Marcado como entregado sin firma';
+// Junta lo que ya hay guardado (cur) con lo nuevo (e). Devuelve {que, valor}: sin valor = no se toca lo que hay.
+function fusionar(cur, e){
+  if(e.soloFirma && !(cur && cur.estado==='entregado')) return { que:'yaEstaba', valor: cur ? undefined : null };   // la entrega se ha deshecho: no se crea otra
+  if(!cur || !cur.estado || cur.estado==='incidencia' && e.estado==='entregado') return { que:'nueva', valor:e };
+  if(cur.hora===e.hora && cur.movil===e.movil) return { que:'nueva' };          // es la misma, ya había llegado
+  if(cur.estado==='entregado' && e.estado==='entregado' && e.firma && !cur.firma){ // la guardó otro sin firma: se añade la firma y se respeta el cobro
+    var v=Object.assign({}, cur, { firma:e.firma, firmaHora:e.hora, firmaPor:e.por||'', firmaMovil:e.movil||'', firmaCuenta:e.cuenta||'' }); delete v.sinFirma;
+    if(v.nota===NOTA_SIN) v.nota='';
+    if(!v.nota && e.nota) v.nota=e.nota; if(!v.recibe && e.recibe) v.recibe=e.recibe;
+    var a=cur.cobro||{}, b=e.cobro||{}, fa=a.forma||'pendiente', fb=b.forma||'pendiente', distinto=false;
+    if(fa==='pendiente' && fb!=='pendiente') v.cobro=b;
+    else if(fb!=='pendiente' && (fa!==fb || Math.abs((+a.importe||0)-(+b.importe||0))>0.005)) distinto=true;
+    return { que:'firma', valor:v, distinto:distinto };
+  }
+  return { que:'yaEstaba' };
+}
+// Guarda una entrega sin pisar nunca otra. fin({que, texto}) se llama una vez, también si no hay cobertura.
+function guardarSeguro(fecha, k, e, fin){
+  var u=firebase.auth().currentUser||{}, c=claveEnt(fecha,k), res={}, avisado=false;
+  if(!e.movil){ e.movil=miMovil(); e.cuenta=u.email||''; }
+  var enMovil=ponerLocal(LS_PEND, c, e);
+  var avisar=function(r){ if(avisado){ if(r.que!=='nueva') toast(r.texto); return; } avisado=true; clearTimeout(reloj); if(fin) fin(r); };
+  var reloj=setTimeout(function(){ avisar({ que:'sinRed', texto: enMovil ? 'Sin cobertura: queda guardado en este móvil y se envía solo al volver la señal' : 'Sin cobertura: no cierres la app hasta que vuelva la señal' }); }, 6000);
+  db.ref('buscaflor/reparto/'+fecha+'/entregas/'+k).transaction(function(cur){ res=fusionar(cur, e); return res.valor; }, function(err, hecho, snap){
+    if(err){ avisar({ que:'error', texto:'No se ha guardado: '+err.message+(enMovil?'. Queda en este móvil y se reintenta al abrir la app':'') }); return; }
+    ponerLocal(LS_PEND, c, null); ponerLocal(LS_BORR, c, null);
+    var q=(snap&&snap.val())||{};
+    if(res.que==='firma' && e.soloFirma) avisar({ que:'firma', texto:'Firma guardada. El cobro no ha cambiado' });
+    else if(!q.estado) avisar({ que:'yaEstaba', texto:'No se ha añadido la firma: la entrega se ha deshecho' });
+    else if(res.que==='firma') avisar({ que:'firma', texto:'Ya estaba entregado por '+(q.por||'otro móvil')+': se ha añadido la firma'+(res.distinto?'. OJO: el cobro es distinto y se ha dejado el que había ('+textoCobro(q.cobro)+')':'') });
+    else if(res.que==='yaEstaba') avisar({ que:'yaEstaba', texto:'No se ha cambiado nada: '+(q.num||k)+' ya lo guardó '+(q.por||'otro móvil')+' a las '+String(q.hora||'').slice(11,16)+(q.firma?', con firma':', sin firma') });
+    else avisar({ que:'nueva', texto:'Entrega guardada' });
+    if(S.vista==='lista') pintar();
+  });
+}
+function enviarPendientes(){
+  limpiarBorradores();
+  var o=leerLocal(LS_PEND); Object.keys(o).forEach(function(c){ var i=c.indexOf('|'); guardarSeguro(c.slice(0,i), c.slice(i+1), o[c], function(r){ if(r.que!=='sinRed') toast(c.slice(i+1)+': '+r.texto); }); });
+}
+// Añadir la firma a una entrega ya guardada, sin tocar el cobro. El robot y el buzón solo repasan hoy y los 2 días anteriores.
+function puedeFirmarDespues(e){ return !!e && e.estado==='entregado' && !e.firma && (new Date(hoyISO()+'T12:00')-new Date(S.fecha+'T12:00'))/864e5<2.5; }
+function firmarDespues(k){ cerrarVelo(); F={ k:k, fecha:S.fecha, soloFirma:true, firma:null }; abrirPad(); }
+function guardarSoloFirma(){
+  var d=S.docs[F.k]||{};
+  guardarSeguro(F.fecha, F.k, { soloFirma:true, estado:'entregado', hora:ahora(), firma:F.firma, por:nombreYo(), num:d.num||F.k }, function(r){ toast(r.texto); });
 }
 // Firma a pantalla completa: el repartidor da la vuelta al móvil y el cliente firma con el dedo
 var P=null;
@@ -641,21 +722,26 @@ function aceptarPad(){
   P.trazos.forEach(function(t){ g.beginPath(); t.forEach(function(p,i){ var X=(p.x-x0)*k, Y=(p.y-y0)*k; i?g.lineTo(X,Y):g.moveTo(X,Y); }); if(t.length===1){ g.arc((t[0].x-x0)*k,(t[0].y-y0)*k,1.5,0,7); g.fill(); } else g.stroke(); });
   F.firma=o.toDataURL('image/png');
   cerrarPad();
+  if(F.soloFirma) return guardarSoloFirma();
   var cj=document.getElementById('cajaFirma'); if(cj) cj.innerHTML='<img src="'+F.firma+'">';
+  guardarBorrador();
 }
 function guardarEntrega(){
   var d=S.docs[F.k];
   if(!F.forma){ toast('Marca cómo cobra (o «No cobra»)'); return; }
-  if(!F.firma){ if(!confirm('No hay firma. ¿Guardar la entrega sin firma?')) return; }
+  if(!F.firma){ if(!confirm('El cliente NO ha firmado. ¿Guardar la entrega sin firma?')) return; }
   var imp = F.forma==='pendiente' ? 0 : +(document.getElementById('imp').value||0);
   if(F.forma==='aCuenta' && !(imp>0)){ toast('Pon el importe que entrega a cuenta'); return; }
   var e={ estado:'entregado', hora:ahora(), firma: F.firma||null, tipo:d.tipo, recibe:document.getElementById('recibe').value.trim(), nota:document.getElementById('notaE').value.trim(),
     cobro:{ forma:F.forma, importe:imp }, por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 };
-  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+F.k).set(e).then(function(){
-    var k=F.k; cerrarVelo(); toast('Entrega guardada');
-    if (imp && Math.abs(imp-(+d.total||0))>0.01 && F.forma!=='pendiente' && F.forma!=='aCuenta') toast('Ojo: cobrado '+eur(imp)+' de '+eur(d.total));
-    ofrecerPdf(k, e);
-  }, function(err){ toast('No se ha guardado: '+err.message); });
+  var k=F.k, forma=F.forma, bg=document.querySelector('#velo .btn.verde'); if(bg) bg.disabled=true; // que no se guarde dos veces
+  guardarSeguro(F.fecha, k, e, function(r){
+    if(r.que==='error'){ if(bg) bg.disabled=false; toast(r.texto); return; }
+    cerrarVelo(); toast(r.texto);
+    if(r.que==='yaEstaba') return;
+    if (r.que!=='firma' && imp && Math.abs(imp-(+d.total||0))>0.01 && forma!=='pendiente' && forma!=='aCuenta') toast('Ojo: cobrado '+eur(imp)+' de '+eur(d.total));
+    ofrecerPdf(k, r.que==='firma' ? null : e);
+  });
 }
 function ofrecerPdf(k, e0){
   var d=S.docs[k];
@@ -667,8 +753,8 @@ function ofrecerPdf(k, e0){
 function noEntregado(){
   var m=prompt('¿Por qué no se ha entregado? (cerrado, no está, rechaza…)'); if(m===null) return;
   var d=S.docs[F.k];
-  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+F.k).set({ estado:'incidencia', motivo:m||'sin motivo', hora:ahora(), por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 })
-    .then(function(){ cerrarVelo(); toast('Apuntado como no entregado'); });
+  guardarSeguro(F.fecha, F.k, { estado:'incidencia', motivo:m||'sin motivo', hora:ahora(), por:nombreYo(), comercial:comDe(d), num:d.num, total:+d.total||0 },
+    function(r){ if(r.que!=='error') cerrarVelo(); toast(r.que==='nueva'?'Apuntado como no entregado':r.texto); });
 }
 
 // ---------- PDF (sin fondos, para no gastar tinta) ----------
@@ -982,6 +1068,7 @@ firebase.auth().onAuthStateChanged(function(u){
 function arrancarReparto(){
   db.ref('buscaflor/configPedidos/direccionesReparto').on('value', function(s){ S.dirs=s.val()||{}; pintar(); });
   db.ref('buscaflor/configPedidos/coords').on('value', function(s){ S.coords=s.val()||{}; pintar(); });
+  enviarPendientes();
   var primeraVez=true;
   db.ref('buscaflor/configPedidos/repartidores').on('value', function(s){ S.rep=s.val()||{}; aplicarQuien(); pintar();
     // cuenta de oficina compartida: la primera vez en cada móvil se elige quién es (se recuerda)
