@@ -1233,15 +1233,18 @@ async function explorarInformeVentas(browser) {
 // Lectura del histórico de ventas (30-12-2026, Javier: «Añade lo de los albaranes»). SOLO LEE: genera en AmbarX los informes
 // detallados de albaranes y de facturas de venta, mes a mes desde enero de 2025, y guarda las filas en la carpeta
 // lecturas-ventas de este PC (nada en Firebase). Sirve para contar cada albarán en su fecha y no en la factura de fin de mes.
-// Despacio: un informe cada 3 minutos, fuera del reparto (15:20 a 19:00 y 21:40 a 5:30); los dos primeros, a cualquier hora, para probar.
+// Despacio: 2 minutos de descanso entre informes. 30-12 (Javier: «Puedes ponerte a trabajar ahora con él. Que ahora mismo hay poco
+// trabajo»): también por la mañana. Si AmbarX va lento o falla, descansa 15 minutos para no estorbar al reparto, al stock ni a las etiquetas.
+// Orden: primero los meses de campaña, los dos años juntos.
 // Si un mes falla dos veces se parte en dos quincenas; si falla la quincena tres veces, se deja apuntado y se sigue.
 // Cuando está todo leído no hace nada más. Para repetir un mes: borrar su fichero y su línea de estado.json.
 const HV_DIR = path.join(DIR, 'lecturas-ventas'), HV_DESDE = '2025-01-01', HV_HASTA = '2026-12-29';
-let hvOcupado = false, hvUltimo = 0, hvFin = false;
+let hvOcupado = false, hvUltimo = 0, hvFin = false, hvDescanso = 2 * 60000;
+const HV_MESES = [2, 3, 4, 10, 5, 6, 9, 11, 12, 1, 7, 8];
 function hvTareas(fallos) {
   const out = [];
-  for (let a = +HV_DESDE.slice(0, 4), m = +HV_DESDE.slice(5, 7); ; m === 12 ? (a++, m = 1) : m++) {
-    const mes = a + '-' + String(m).padStart(2, '0'); if (mes > HV_HASTA.slice(0, 7)) return out;
+  for (const m of HV_MESES) for (let a = +HV_DESDE.slice(0, 4); a <= +HV_HASTA.slice(0, 4); a++) {
+    const mes = a + '-' + String(m).padStart(2, '0');
     const fin = mes + '-' + String(new Date(a, m, 0).getDate()).padStart(2, '0'), hasta = fin < HV_HASTA ? fin : HV_HASTA;
     for (const [tipo, ruta, formato] of [['alb', 'informe/albaranesventa', '2'], ['fac', 'informe/facturasventa', '5']]) {
       const id = tipo + '_' + mes, t = { tipo, ruta, formato };
@@ -1249,14 +1252,16 @@ function hvTareas(fallos) {
       else out.push({ id: id + '_a', desde: mes + '-01', hasta: mes + '-15', max: 3, ...t }, { id: id + '_b', desde: mes + '-16', hasta, max: 3, ...t });
     }
   }
+  return out;
 }
 function hvHoraLibre() {
   const d = new Date(), t = d.getHours() * 60 + d.getMinutes(), man = new Date(d.getTime() + 864e5);
   if (man.getDate() === 1 && t >= 19 * 60) return false;   // último día del mes: facturación automática de albaranes
-  return (t >= 15 * 60 + 20 && t < 19 * 60) || t >= 21 * 60 + 40 || t < 5 * 60 + 30;
+  const ocupada = [[14 * 60 + 58, 15 * 60 + 20], [18 * 60 + 58, 19 * 60 + 40], [20 * 60 + 58, 21 * 60 + 40]];   // Verdnatura, compras nacionales y cierre del día
+  return !ocupada.some(([a, b]) => t >= a && t < b);
 }
 async function leerHistoricoVentas(browser) {
-  if (hvFin || hvOcupado || cobOcupado || fvOcupado || Date.now() - hvUltimo < 3 * 60000) return;
+  if (hvFin || hvOcupado || cobOcupado || fvOcupado || Date.now() - hvUltimo < hvDescanso) return;
   hvOcupado = true;
   let page = null, tarea = null, fallos = {};
   const fEstado = path.join(HV_DIR, 'estado.json');
@@ -1266,12 +1271,13 @@ async function leerHistoricoVentas(browser) {
     const todas = hvTareas(fallos), hecha = t => fs.existsSync(path.join(HV_DIR, t.id + '.json'));
     const pendientes = todas.filter(t => !hecha(t) && (fallos[t.id] || 0) < t.max);
     if (!pendientes.length) { hvFin = true; log('Histórico de ventas: todo leído'); return; }
-    const hechas = todas.filter(hecha).length, prueba = hechas < 2 && !Object.keys(fallos).length;
-    if (!prueba && !hvHoraLibre()) return;
-    tarea = pendientes[0]; hvUltimo = Date.now();
+    if (!hvHoraLibre()) return;
+    tarea = pendientes[0]; hvUltimo = Date.now(); hvDescanso = 2 * 60000;
     page = await browser.newPage();
     page.on('dialog', d => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
     await abrirAmbarx(page, 'histórico de ventas');
+    const abrir = Date.now() - hvUltimo;
+    if (abrir > 45000) { hvDescanso = 15 * 60000; log('Histórico de ventas: AmbarX tarda ' + Math.round(abrir / 1000) + ' s en abrir; descanso 15 min'); return; }
     await irAmbarx(page, tarea.ruta); await espera(5000);
     const r = await page.evaluate(new Function('pet', HONDO + `return (async () => {
       const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -1311,8 +1317,10 @@ async function leerHistoricoVentas(browser) {
     if (!r.filas.length) throw new Error('informe sin filas');
     const f = path.join(HV_DIR, tarea.id + '.json');
     fs.writeFileSync(f + '.tmp', JSON.stringify({ leido: ahoraLocal(), ...tarea, filtro: r.filtro, filas: r.filas })); fs.renameSync(f + '.tmp', f);
+    if (Date.now() - hvUltimo > 200000) hvDescanso = 15 * 60000;
     log('Histórico de ventas: ' + tarea.id + ', ' + r.filas.length + ' filas (' + Math.round((Date.now() - hvUltimo) / 1000) + ' s); quedan ' + (pendientes.length - 1));
   } catch (e) {
+    hvDescanso = 15 * 60000;
     log('Histórico de ventas: ' + (tarea ? tarea.id + ': ' : '') + e.message);
     if (tarea) { fallos[tarea.id] = (fallos[tarea.id] || 0) + 1; try { fs.writeFileSync(fEstado, JSON.stringify({ fallos, ultimo: { id: tarea.id, hora: ahoraLocal(), error: String(e.message).slice(0, 300) } })); } catch (e2) {} }
   } finally { if (page) await page.close().catch(() => {}); if (tarea) hvUltimo = Date.now(); hvOcupado = false; }
