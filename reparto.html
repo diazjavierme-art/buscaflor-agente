@@ -132,6 +132,7 @@ details summary{cursor:pointer;}
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
+<script src="volver.js?v=1" data-app="reparto"></script>
 <header class="azul">
   <div class="fila"><div class="marca"><div class="logo">B</div><div><div class="sub">Rosas de Buscaflor</div><h1 id="titulo">Reparto</h1></div></div><button id="bMenu" aria-label="Menú"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
   <div class="fecha"><button id="fAnt">‹</button><div class="dia" id="fDia"></div><button id="fSig">›</button><button id="fHoy" style="width:auto;padding:0 10px;font-size:13px">Hoy</button></div>
@@ -842,7 +843,7 @@ function hojaRutaPdf(c){
 function menu(){
   var h='<h3>'+esc(nombreYo())+'</h3><div class="fila-btn" style="flex-direction:column">'+
     (S.esRep && !(S.perm&&S.perm.oficina)?'':'<button class="btn primario" onclick="elegirQuien()">'+(S.esRep?'Ver como Oficina o como otro':'Ver como repartidor')+'</button>')+
-    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html">Ir a la app de pedidos</a>'):'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
+    (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html" onclick="bfIr(\'pedidos\');return false">Ir a la app de pedidos</a>'):'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
     (esApp()?'':'<button class="btn" onclick="try{localStorage.removeItem(\'bf_rep_noinst\')}catch(e){};cerrarVelo();pintarInstalar()">Instalar como app</button>')+
     '<button class="btn peligro" onclick="firebase.auth().signOut()">Cerrar sesión</button><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
