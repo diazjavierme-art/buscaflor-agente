@@ -1230,6 +1230,94 @@ async function explorarInformeVentas(browser) {
   } catch (e) { log('Explorar informe: error', e.message); await fb('PATCH', 'buscaflor/peticiones/explorarInforme', { estado: 'error', error: e.message }).catch(() => {}); }
   finally { if (page) await page.close().catch(() => {}); }
 }
+// Lectura del histórico de ventas (30-12-2026, Javier: «Añade lo de los albaranes»). SOLO LEE: genera en AmbarX los informes
+// detallados de albaranes y de facturas de venta, mes a mes desde enero de 2025, y guarda las filas en la carpeta
+// lecturas-ventas de este PC (nada en Firebase). Sirve para contar cada albarán en su fecha y no en la factura de fin de mes.
+// Despacio: un informe cada 3 minutos, fuera del reparto (15:20 a 19:00 y 21:40 a 5:30); los dos primeros, a cualquier hora, para probar.
+// Si un mes falla dos veces se parte en dos quincenas; si falla la quincena tres veces, se deja apuntado y se sigue.
+// Cuando está todo leído no hace nada más. Para repetir un mes: borrar su fichero y su línea de estado.json.
+const HV_DIR = path.join(DIR, 'lecturas-ventas'), HV_DESDE = '2025-01-01', HV_HASTA = '2026-12-29';
+let hvOcupado = false, hvUltimo = 0, hvFin = false;
+function hvTareas(fallos) {
+  const out = [];
+  for (let a = +HV_DESDE.slice(0, 4), m = +HV_DESDE.slice(5, 7); ; m === 12 ? (a++, m = 1) : m++) {
+    const mes = a + '-' + String(m).padStart(2, '0'); if (mes > HV_HASTA.slice(0, 7)) return out;
+    const fin = mes + '-' + String(new Date(a, m, 0).getDate()).padStart(2, '0'), hasta = fin < HV_HASTA ? fin : HV_HASTA;
+    for (const [tipo, ruta, formato] of [['alb', 'informe/albaranesventa', '2'], ['fac', 'informe/facturasventa', '5']]) {
+      const id = tipo + '_' + mes, t = { tipo, ruta, formato };
+      if ((fallos[id] || 0) < 2) out.push({ id, desde: mes + '-01', hasta, max: 2, ...t });
+      else out.push({ id: id + '_a', desde: mes + '-01', hasta: mes + '-15', max: 3, ...t }, { id: id + '_b', desde: mes + '-16', hasta, max: 3, ...t });
+    }
+  }
+}
+function hvHoraLibre() {
+  const d = new Date(), t = d.getHours() * 60 + d.getMinutes(), man = new Date(d.getTime() + 864e5);
+  if (man.getDate() === 1 && t >= 19 * 60) return false;   // último día del mes: facturación automática de albaranes
+  return (t >= 15 * 60 + 20 && t < 19 * 60) || t >= 21 * 60 + 40 || t < 5 * 60 + 30;
+}
+async function leerHistoricoVentas(browser) {
+  if (hvFin || hvOcupado || cobOcupado || fvOcupado || Date.now() - hvUltimo < 3 * 60000) return;
+  hvOcupado = true;
+  let page = null, tarea = null, fallos = {};
+  const fEstado = path.join(HV_DIR, 'estado.json');
+  try {
+    fs.mkdirSync(HV_DIR, { recursive: true });
+    try { fallos = JSON.parse(fs.readFileSync(fEstado, 'utf8')).fallos || {}; } catch (e) {}
+    const todas = hvTareas(fallos), hecha = t => fs.existsSync(path.join(HV_DIR, t.id + '.json'));
+    const pendientes = todas.filter(t => !hecha(t) && (fallos[t.id] || 0) < t.max);
+    if (!pendientes.length) { hvFin = true; log('Histórico de ventas: todo leído'); return; }
+    const hechas = todas.filter(hecha).length, prueba = hechas < 2 && !Object.keys(fallos).length;
+    if (!prueba && !hvHoraLibre()) return;
+    tarea = pendientes[0]; hvUltimo = Date.now();
+    page = await browser.newPage();
+    page.on('dialog', d => (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => {}));
+    await abrirAmbarx(page, 'histórico de ventas');
+    await irAmbarx(page, tarea.ruta); await espera(5000);
+    const r = await page.evaluate(new Function('pet', HONDO + `return (async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      const hasta = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v = null; try { v = fn(); } catch (e) {} if (v) return v; await espera(700); } return null; };
+      const sel = await hasta(() => hondo(document, 'vaadin-select').find(s => s.label === 'Formato'), 30000);
+      if (!sel) return { error: 'no se abre el informe' };
+      sel.value = pet.formato; sel.dispatchEvent(new CustomEvent('value-changed', { detail: { value: pet.formato } })); sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await espera(700);
+      const dps = hondo(document, 'vaadin-date-picker').filter(d => /^(Desde|Hasta)$/.test(d.label || ''));
+      if (dps.length < 2) return { error: 'no encuentro las fechas' };
+      for (const d of dps) { d.value = d.label === 'Desde' ? pet.desde : pet.hasta; d.dispatchEvent(new CustomEvent('change', { bubbles: true })); await espera(500); }
+      await espera(600);
+      if (sel.value !== pet.formato || dps.some(d => d.value !== (d.label === 'Desde' ? pet.desde : pet.hasta))) return { error: 'no se han podido poner formato y fechas' };
+      const enlaces = () => hondo(document, 'a[href*="dynamic/resource"]');
+      const gen = hondo(document, 'vaadin-button').find(b => /Generar informe/i.test(b.textContent));
+      if (!gen) return { error: 'no encuentro «Generar informe»' };
+      const antes = new Set(enlaces().map(a => a.href));
+      gen.click();
+      const pdf = await hasta(() => hondo(document, '*').some(e => e.childElementCount === 0 && /Ha ocurrido un error/i.test(e.textContent || '')) ? 'error' : enlaces().find(a => /[.]pdf/i.test(a.href) && !antes.has(a.href)), 240000);
+      if (!pdf || pdf === 'error') return { error: pdf ? 'AmbarX dice «Ha ocurrido un error»' : 'AmbarX no lo genera en 4 min' };
+      const tt = hondo(document, 'vaadin-tooltip').find(t => /Descargar como HTML/i.test(t.text || t.textContent || ''));
+      const bH = tt && (tt.target || (tt.getAttribute('for') && document.getElementById(tt.getAttribute('for'))));
+      if (!bH) return { error: 'no encuentro «Descargar como HTML»' };
+      const antesH = new Set(enlaces().map(a => a.href));
+      bH.click();
+      const h = await hasta(() => enlaces().find(a => /[.]html?/i.test(a.href) && !antesH.has(a.href)), 120000);
+      if (!h) return { error: 'AmbarX no lo da en HTML' };
+      const txt = await fetch(h.href, { credentials: 'include' }).then(r => r.text());
+      const filtro = (txt.replace(/<[^>]+>/g, ' ').match(/Se muestran los registros[^.]*/) || [''])[0].replace(/[ \\n\\r\\t]+/g, ' ').trim();
+      const fES = f => f.slice(8) + '/' + f.slice(5, 7) + '/' + f.slice(0, 4);
+      if (!filtro.includes(fES(pet.desde)) || !filtro.includes(fES(pet.hasta))) return { error: 'no trae las fechas pedidas (' + filtro.slice(0, 150) + ')' };
+      const d = new DOMParser().parseFromString(txt, 'text/html');
+      const filas = [...d.querySelectorAll('tr')].filter(tr => !tr.querySelector('tr')).map(tr => [...tr.children].map(td => (td.textContent || '').replace(/[ \\n\\r\\t\\u00a0]+/g, ' ').trim()).filter(x => x !== '')).filter(r => r.length);
+      return { filtro, filas };
+    })();`), tarea);
+    if (r.error) throw new Error(r.error);
+    if (!r.filas.length) throw new Error('informe sin filas');
+    const f = path.join(HV_DIR, tarea.id + '.json');
+    fs.writeFileSync(f + '.tmp', JSON.stringify({ leido: ahoraLocal(), ...tarea, filtro: r.filtro, filas: r.filas })); fs.renameSync(f + '.tmp', f);
+    log('Histórico de ventas: ' + tarea.id + ', ' + r.filas.length + ' filas (' + Math.round((Date.now() - hvUltimo) / 1000) + ' s); quedan ' + (pendientes.length - 1));
+  } catch (e) {
+    log('Histórico de ventas: ' + (tarea ? tarea.id + ': ' : '') + e.message);
+    if (tarea) { fallos[tarea.id] = (fallos[tarea.id] || 0) + 1; try { fs.writeFileSync(fEstado, JSON.stringify({ fallos, ultimo: { id: tarea.id, hora: ahoraLocal(), error: String(e.message).slice(0, 300) } })); } catch (e2) {} }
+  } finally { if (page) await page.close().catch(() => {}); if (tarea) hvUltimo = Date.now(); hvOcupado = false; }
+}
+
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -1335,6 +1423,7 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE && !cobOcupado) facturaVentaPedida(browser).catch(e => log('Factura de venta:', e.message));   // sin await: puede tardar más de 3 min
+      if (!VISIBLE) leerHistoricoVentas(browser).catch(e => log('Histórico de ventas:', e.message));   // sin await: puede tardar más de 3 min
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
