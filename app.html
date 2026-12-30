@@ -20,6 +20,10 @@ body{font-family:Inter,system-ui,sans-serif;background:var(--bg);display:flex;fl
 #marcos iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg);display:none}
 #marcos iframe.on{display:block}
 body{padding-top:env(safe-area-inset-top)}
+/* 30-12-2026: en el iPhone, con la app instalada, iOS difumina la franja de la hora y tapaba el título de cada página:
+   franja lisa detrás de la hora y un poco más de aire debajo */
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
+@supports (-webkit-touch-callout:none){@media (display-mode:standalone) and (max-width:899.98px){body{padding-top:calc(env(safe-area-inset-top) + 12px)} body::before{height:calc(env(safe-area-inset-top,0px) + 12px)}}}
 nav{display:flex;background:#fff;border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:4px;box-shadow:0 -1px 6px rgba(16,24,40,.06)}
 nav button{flex:1;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 2px;border-radius:12px;font:600 11px Inter,sans-serif;color:var(--muted);cursor:pointer;-webkit-tap-highlight-color:transparent}
 nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

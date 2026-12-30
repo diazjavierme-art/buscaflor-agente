@@ -1,6 +1,6 @@
 // Buscaflor · botones para ir de una aplicación a otra (30-12-2026, Javier)
 // Lo cargan Pedidos, Reparto, Mermas, Stock y Equipo (buscaflor-rrhh, desde /buscaflor-agente/volver.js).
-//   <script src="volver.js?v=1" data-app="pedidos"></script>  dentro de <body>, después de acceso.js
+//   <script src="volver.js?v=2" data-app="pedidos"></script>  dentro de <body>, después de acceso.js
 // - Página abierta suelta: barra con las aplicaciones que puede ver la cuenta (a la izquierda en el ordenador, arriba en el móvil).
 // - Dentro de app.html no sale nada, porque ya tiene su barra. Solo Stock, que no tiene pestaña, enseña «Volver a Pedidos».
 (function(){
@@ -37,14 +37,14 @@
       '#bfApps a.solo{flex:none;padding:0 12px;font-size:14px} #bfApps a.solo svg{display:block;width:18px;height:18px;margin-right:4px}' +
       'html.bf-barra{padding-top:var(--bf-alto)} html.bf-barra body{min-height:calc(100vh - var(--bf-alto))}' +
       'html.bf-barra body header{top:var(--bf-alto)}' +
-      'html.bf-pedidos body header#cab{padding-top:10px} html.bf-pedidos .dia-cab{top:calc(63px + var(--bf-alto))}' +
+      'html.bf-pedidos body header#cab{padding-top:10px} html.bf-pedidos #arriba{top:var(--bf-alto)}' +
       'html.bf-reparto body header{padding-top:12px} html.bf-mermas body header{padding-top:14px}' +
       'html.bf-equipo.bf-barra main{height:calc(100vh - 52px - var(--bf-alto))}' +
     '}' +
     '@media screen and (min-width:900px){' +
       '#bfApps{top:0;bottom:0;left:0;width:92px;flex-direction:column;gap:6px;padding:14px 8px;overflow-y:auto;border-right:1px solid #DDE2E9}' +
       '#bfApps a{flex:none;flex-direction:column;gap:3px;padding:10px 2px;font-size:12px;text-align:center}' +
-      'html.bf-barra{padding-left:92px} html.bf-barra .bnav{left:92px}' +
+      'html.bf-barra{padding-left:92px}' +
     '}' +
     '@media print{#bfApps{display:none}}';
   document.head.appendChild(css);
