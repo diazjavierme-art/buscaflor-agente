@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.55
+// @version      0.9.56
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
 // @grant        none
-// @require      https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js
+// @require      https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js#sha256=0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f
 // @updateURL    https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/stock-ambarx-buscaflor.user.js
 // @downloadURL  https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/stock-ambarx-buscaflor.user.js
 // ==/UserScript==
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.55';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.56';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -601,6 +601,7 @@
       await new Promise((ok, ko) => {
         const sc = document.createElement('script');
         sc.src = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+        sc.integrity = 'sha256-D5pcrQeUHwgmWGyU4InYm5GMRuXBfPLVo8b2ZuO8aU8='; sc.crossOrigin = 'anonymous';   // solo esta copia exacta
         sc.onload = ok; sc.onerror = () => ko(new Error('No se pudo cargar la librería de PDF (sin internet en el servidor)'));
         document.head.appendChild(sc);
       });
@@ -906,7 +907,7 @@
       for (const k of pend) {
         const e = ent[k], d = docs[k] || {}, a = Object.assign({}, e.ambarx || {});
         a.n = Object.assign({}, a.n || {}); a.errores = Object.assign({}, a.errores || {});
-        const tipo = e.tipo || d.tipo || 'albaran', num = e.num || d.num || k;
+        const tipo = d.tipo || e.tipo || 'albaran', num = d.num || e.num || k;   // manda el documento leído de AmbarX
         const ruta = (tipo === 'factura' ? 'ventas/facturas' : 'ventas/albaranes') + '/editar/' + encodeURIComponent(num);
         const paso = async (nombre, fn) => {
           try { await fn(); delete a.errores[nombre]; }
@@ -966,6 +967,7 @@
         p = pasos(Object.assign({}, e, { ambarx: a }));
         if (p.cobro) await paso('cobro', async () => {
           const co = e.cobro || {};
+          if (!d.num) throw new Error('El documento no está en el reparto de ese día: apunta el cobro a mano');
           fase = 'Cobro de ' + num + ' en AmbarX…'; pintar();
           a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma]), ruta);
           a.cobroHora = ahoraISO();
