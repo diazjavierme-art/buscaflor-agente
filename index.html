@@ -725,7 +725,9 @@ function datosArticuloDesdeDescripcion(desc){
   if(m) return { variedad:m[1].trim(), medida:m[2], tallosPaquete: m[3] ? +m[3] : null };
   return { variedad:d, medida:null, tallosPaquete:null };
 }
-function _escCat(x){ return String(x==null?'':x).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+function _escCat(x){ return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+// Identificadores que van dentro de un botón: solo letras, números, guion y guion bajo
+function _idCat(x){ return String(x==null?'':x).replace(/[^\w-]/g,''); }
 function leerCatalogo(ev){
   var f = ev.target.files && ev.target.files[0]; ev.target.value=''; if(!f) return;
   var el = document.getElementById('resCatalogo');
@@ -824,13 +826,13 @@ function opcionesCatalogoHTML(texto, seleccionado){
   var html = '';
   if(sug.length){
     html += '<optgroup label="Parecidos">';
-    sug.forEach(function(c){ html += '<option value="'+c+'"'+(c===seleccionado?' selected':'')+'>#'+c+' · '+nombreArticulo(c)+'</option>'; });
+    sug.forEach(function(c){ html += '<option value="'+_escCat(c)+'"'+(c===seleccionado?' selected':'')+'>#'+_escCat(c)+' · '+_escCat(nombreArticulo(c))+'</option>'; });
     html += '</optgroup>';
   }
   html += '<optgroup label="Todo el catálogo AmbarX">';
   Object.keys(_articulos).sort(function(a,b){ return nombreArticulo(a).localeCompare(nombreArticulo(b)); }).forEach(function(c){
     if(sug.indexOf(c)>=0) return;
-    html += '<option value="'+c+'"'+(c===seleccionado?' selected':'')+'>#'+c+' · '+nombreArticulo(c)+'</option>';
+    html += '<option value="'+_escCat(c)+'"'+(c===seleccionado?' selected':'')+'>#'+_escCat(c)+' · '+_escCat(nombreArticulo(c))+'</option>';
   });
   return html + '</optgroup>';
 }
@@ -1152,7 +1154,7 @@ function renderStock(){
       if(!items.length) return;
     }
     html += '<div class="cultivo">';
-    html += '<div class="cult-head"><span class="cult-nombre">'+cult+'<span class="cult-unidad">'+unidadDeCultivo(cult)+'</span></span>'+cabecerasDias+'<span></span></div>';
+    html += '<div class="cult-head"><span class="cult-nombre">'+_escCat(cult)+'<span class="cult-unidad">'+unidadDeCultivo(cult)+'</span></span>'+cabecerasDias+'<span></span></div>';
     var filasHtml = '';
     items.forEach(function(it){
       var fisico = it.cantidad||0;
@@ -1163,22 +1165,22 @@ function renderStock(){
       // aunque hoy en concreto sea 0 (ej. una compra que llega mañana).
       var hayAlgoEnVentana = dias.some(function(f){ return (fisico + sumaFuturasHasta(it, f) - comprometido) !== 0; });
       if(!hayAlgoEnVentana) return;
-      var medidaTxt = (it.medida && it.medida!=='—' && it.medida!=='-') ? ' <span class="f-med">'+it.medida+'</span>' : '';
+      var medidaTxt = (it.medida && it.medida!=='—' && it.medida!=='-') ? ' <span class="f-med">'+_escCat(it.medida)+'</span>' : '';
       var candado = comprometido>0
         ? ' <span class="f-bloqueado" title="'+comprometido+' bloqueado en pedidos">🔒'+comprometido+'</span>'
         + ' <span class="f-fisico" title="Físico real en almacén, antes de restar pedidos">📦'+fisico+'</span>'
         : '';
       filasHtml += '<div class="fila">';
       var codTxt = esCodigoAmbar(it._k)
-        ? ' <span class="f-cod" title="Código AmbarX" style="color:var(--gris);font-size:10px;font-family:\'IBM Plex Mono\',monospace;">#'+it._k+'</span>'
+        ? ' <span class="f-cod" title="Código AmbarX" style="color:var(--gris);font-size:10px;font-family:\'IBM Plex Mono\',monospace;">#'+_escCat(it._k)+'</span>'
         : ' <span title="Sin código AmbarX" style="color:var(--rojo);font-size:10px;">sin código</span>';
-      filasHtml += '<span class="f-nombre">'+nombreCorto(cult, it.variedad)+medidaTxt+codTxt+candado+'</span>';
+      filasHtml += '<span class="f-nombre">'+_escCat(nombreCorto(cult, it.variedad))+medidaTxt+codTxt+candado+'</span>';
       dias.forEach(function(f,i){
         var v = fisico + sumaFuturasHasta(it, f) - comprometido;
         var cls = v<0 ? 'neg' : v===0 ? 'cero' : (i>0 && v>cRef) ? 'futuro' : '';
         filasHtml += '<span class="f-cant '+cls+'">'+v+'</span>';
       });
-      filasHtml += '<button class="f-edit" data-k="'+it._k+'" title="Ajustar">✎</button>';
+      filasHtml += '<button class="f-edit" data-k="'+_escCat(it._k)+'" title="Ajustar">✎</button>';
       filasHtml += '</div>';
     });
     if(!filasHtml) return; // todas a cero en toda la ventana — no se muestra ni el cultivo
@@ -1187,7 +1189,7 @@ function renderStock(){
   });
   if(!html){
     html = busqueda
-      ? '<div class="vacio"><p>Sin resultados para «<b>'+busqueda+'</b>»</p></div>'
+      ? '<div class="vacio"><p>Sin resultados para «<b>'+_escCat(busqueda)+'</b>»</p></div>'
       : '<div class="vacio"><p>Sin stock disponible '+(esHoyReal?'hoy':'el '+fmtFecha(fechaBase))+'</p></div>';
   }
   var antiguas = claves.filter(function(k){ return !esCodigoAmbar(k); }).length;
@@ -1239,7 +1241,7 @@ function buscarVariedadCompra(texto){
   }
   dd.innerHTML = codigos.map(function(c){
     var it = stock[c];
-    return '<div class="so" data-k="'+c+'">#'+c+' · '+nombreArticulo(c)+(it?' <span class="disp-badge">'+(it.cantidad||0)+' '+(it.unidad||'')+'</span>':'')+'</div>';
+    return '<div class="so" data-k="'+_escCat(c)+'">#'+_escCat(c)+' · '+_escCat(nombreArticulo(c))+(it?' <span class="disp-badge">'+_escCat(it.cantidad||0)+' '+_escCat(it.unidad||'')+'</span>':'')+'</div>';
   }).join('');
   dd.classList.add('open');
   dd.querySelectorAll('.so[data-k]').forEach(function(el){
@@ -1352,7 +1354,7 @@ function buscarVariedadPedido(texto){
     var it = stock[k];
     var disp = (it.cantidad||0) + sumaFuturasHasta(it, fecha) - sumaPedidosActivos(k);
     var cls = disp>0 ? '' : 'cero';
-    return '<div class="so" data-k="'+k+'">'+nombreProducto(it.variedad,it.medida)+' <span class="disp-badge '+cls+'">'+disp+'</span></div>';
+    return '<div class="so" data-k="'+_escCat(k)+'">'+_escCat(nombreProducto(it.variedad,it.medida))+' <span class="disp-badge '+cls+'">'+disp+'</span></div>';
   }).join('');
   dd.classList.add('open');
   dd.querySelectorAll('.so[data-k]').forEach(function(el){
@@ -1440,12 +1442,12 @@ function abrirListaPedidos(){
         ? ' · <span style="color:var(--oro);font-weight:600;">📅 entrega '+fmtFecha(p.fechaEntrega)+'</span>'
         : '';
       return '<div class="pedido-item">'+
-        '<div class="top"><span class="cliente">'+_escCat(p.cliente)+'</span><span class="cant">'+p.cantidad+'</span></div>'+
+        '<div class="top"><span class="cliente">'+_escCat(p.cliente)+'</span><span class="cant">'+_escCat(p.cantidad)+'</span></div>'+
         '<div class="variedad">'+_escCat(p.nombre)+'</div>'+
         '<div class="meta">'+cuando+entrega+(p.nota?' · «'+_escCat(p.nota)+'»':'')+'</div>'+
         '<div class="acciones-pedido">'+
-          '<button class="btn-entregar" onclick="marcarEntregado(\''+p.id+'\')">✓ Entregado</button>'+
-          '<button class="btn-cancelar" onclick="cancelarPedido(\''+p.id+'\')">✕ Cancelar</button>'+
+          '<button class="btn-entregar" onclick="marcarEntregado(\''+_idCat(p.id)+'\')">✓ Entregado</button>'+
+          '<button class="btn-cancelar" onclick="cancelarPedido(\''+_idCat(p.id)+'\')">✕ Cancelar</button>'+
         '</div>'+
       '</div>';
     }).join('');
@@ -1839,29 +1841,29 @@ function renderPreviewCompra(){
   lineas.forEach(function(l,i){ l._i=i; if(!porCult[l.cultivo])porCult[l.cultivo]=[]; porCult[l.cultivo].push(l); });
   var html='';
   if(_excelPreview.documentos && _excelPreview.documentos.length>1){
-    html += '<div style="font-size:11px;color:var(--gris);margin-bottom:6px;">Documentos: '+_excelPreview.documentos.map(function(d){return d.awb;}).join(' · ')+'</div>';
+    html += '<div style="font-size:11px;color:var(--gris);margin-bottom:6px;">Documentos: '+_excelPreview.documentos.map(function(d){return _escCat(d.awb);}).join(' · ')+'</div>';
   }
   if(!Object.keys(_articulos).length){
     html += '<div class="alerta"><b>No se ha cargado el catálogo de AmbarX.</b> Revisa la conexión y vuelve a abrir la carga.</div>';
   }
   var sinCodigo = 0;
   Object.keys(porCult).forEach(function(c){
-    html += '<div class="prev-cult">'+c+' · '+unidadDeCultivo(c)+'</div>';
+    html += '<div class="prev-cult">'+_escCat(c)+' · '+unidadDeCultivo(c)+'</div>';
     porCult[c].forEach(function(l){
-      var conv = l._tallos ? ' <span style="color:var(--gris);">('+l._tallos+' tallos)</span>' : '';
+      var conv = l._tallos ? ' <span style="color:var(--gris);">('+_escCat(l._tallos)+' tallos)</span>' : '';
       var nombreFinca = l.variedad+(l.medida!=='—'?' '+l.medida:'');
       var cod = codigoDeLineaCompra(l);
       if(cod){
         var nuevaEnStock = !stock[cod] ? ' <span style="color:var(--oro);font-size:10px;">nueva en stock</span>' : '';
         var cambiar = '<a href="#" class="cambiar-art" data-idx="'+l._i+'" style="font-size:10px;color:var(--gris);margin-left:6px;">cambiar</a>';
         var mismoNombre = claveProducto(nombreArticulo(cod))===l._nk;
-        html += '<div class="prev-linea"><span>'+nombreFinca+conv+
-                (mismoNombre ? '' : ' <span style="color:var(--gris);font-size:10.5px;">→ #'+cod+' '+nombreArticulo(cod)+'</span>')+
-                (mismoNombre ? ' <span style="color:var(--gris);font-size:10px;">#'+cod+'</span>' : '')+nuevaEnStock+cambiar+'</span><span class="num">'+l.cantidad+'</span></div>';
+        html += '<div class="prev-linea"><span>'+_escCat(nombreFinca)+conv+
+                (mismoNombre ? '' : ' <span style="color:var(--gris);font-size:10.5px;">→ #'+_escCat(cod)+' '+_escCat(nombreArticulo(cod))+'</span>')+
+                (mismoNombre ? ' <span style="color:var(--gris);font-size:10px;">#'+_escCat(cod)+'</span>' : '')+nuevaEnStock+cambiar+'</span><span class="num">'+_escCat(l.cantidad)+'</span></div>';
       } else {
         sinCodigo++;
         html += '<div class="prev-linea" style="flex-direction:column;align-items:stretch;gap:4px;border-color:var(--oro);">';
-        html += '<div style="display:flex;justify-content:space-between;"><span>❓ '+nombreFinca+conv+'</span><span class="num" style="color:var(--oro);">'+l.cantidad+'</span></div>';
+        html += '<div style="display:flex;justify-content:space-between;"><span>❓ '+_escCat(nombreFinca)+conv+'</span><span class="num" style="color:var(--oro);">'+_escCat(l.cantidad)+'</span></div>';
         html += '<select class="vincular-sel" data-idx="'+l._i+'" style="width:100%;border:1px solid var(--oro);border-radius:6px;padding:5px 7px;font-family:\'IBM Plex Sans\',sans-serif;font-size:11.5px;background:var(--papel);color:var(--tinta);">';
         html += '<option value="">— ¿Qué artículo de AmbarX es? —</option>';
         html += opcionesCatalogoHTML(nombreFinca, null);
@@ -1873,10 +1875,10 @@ function renderPreviewCompra(){
     html = '<div class="alerta" style="border-color:var(--oro);background:rgba(199,154,62,0.08);"><b style="color:#8a6a1f;">'+sinCodigo+' línea'+(sinCodigo!==1?'s':'')+' de la finca sin artículo de AmbarX («❓»).</b> Elige a qué artículo corresponde cada una: se recuerda para las próximas cargas.</div>' + html;
   }
   if(_excelPreview._omitidos){
-    html += '<div class="alerta" style="margin-top:8px;">Omitidos por ya estar cargados: '+_excelPreview._omitidos.join(', ')+'</div>';
+    html += '<div class="alerta" style="margin-top:8px;">Omitidos por ya estar cargados: '+_excelPreview._omitidos.map(_escCat).join(', ')+'</div>';
   }
   if(_excelPreview._errores){
-    html += '<div class="alerta" style="margin-top:8px;">No se pudieron leer: '+_excelPreview._errores.join(' · ')+'</div>';
+    html += '<div class="alerta" style="margin-top:8px;">No se pudieron leer: '+_excelPreview._errores.map(_escCat).join(' · ')+'</div>';
   }
   document.getElementById('previewLineas').innerHTML = html;
   document.querySelectorAll('#previewLineas .vincular-sel').forEach(function(sel){
@@ -2272,18 +2274,18 @@ function renderCierrePreview(){
       var delta = Math.max(0, r.cantidad - yaAplicado);
       var nuevo = (it.cantidad||0) - delta;
       if(delta<=0){
-        html += '<div class="prev-linea" style="opacity:0.55;"><span>'+nombreProducto(it.variedad,it.medida)+(r.codigo?' <span style="color:var(--gris);font-size:10px;">#'+r.codigo+'</span>':'')+' <span style="color:var(--verde);font-size:10.5px;">— sin cambios desde el último cierre</span></span><span class="num">0</span></div>';
+        html += '<div class="prev-linea" style="opacity:0.55;"><span>'+_escCat(nombreProducto(it.variedad,it.medida))+(r.codigo?' <span style="color:var(--gris);font-size:10px;">#'+_escCat(r.codigo)+'</span>':'')+' <span style="color:var(--verde);font-size:10.5px;">— sin cambios desde el último cierre</span></span><span class="num">0</span></div>';
       } else {
         var notaRepeticion = yaAplicado>0 ? ' <span style="color:var(--gris);font-size:10px;">('+yaAplicado+' ya aplicado hoy, +'+delta+' nuevo)</span>' : '';
-        html += '<div class="prev-linea"><span>'+nombreProducto(it.variedad,it.medida)+(r.codigo?' <span style="color:var(--gris);font-size:10px;">#'+r.codigo+'</span>':'')+notaRepeticion+'</span><span class="num">'+(it.cantidad||0)+' − '+delta+' = '+nuevo+'</span></div>';
+        html += '<div class="prev-linea"><span>'+_escCat(nombreProducto(it.variedad,it.medida))+(r.codigo?' <span style="color:var(--gris);font-size:10px;">#'+_escCat(r.codigo)+'</span>':'')+notaRepeticion+'</span><span class="num">'+(it.cantidad||0)+' − '+delta+' = '+nuevo+'</span></div>';
       }
     } else {
       html += '<div class="prev-linea error" style="flex-direction:column;align-items:stretch;gap:4px;">';
-      html += '<div style="display:flex;justify-content:space-between;"><span>⚠ '+r.input+(r.codigo?' <span style="color:var(--gris);">#'+r.codigo+'</span>':'')+'</span><span class="num">'+r.cantidad+'</span></div>';
+      html += '<div style="display:flex;justify-content:space-between;"><span>⚠ '+_escCat(r.input)+(r.codigo?' <span style="color:var(--gris);">#'+_escCat(r.codigo)+'</span>':'')+'</span><span class="num">'+_escCat(r.cantidad)+'</span></div>';
       html += '<select class="vincular-sel" data-idx="'+i+'" style="width:100%;border:1px solid var(--rojo);border-radius:6px;padding:5px 7px;font-family:\'IBM Plex Sans\',sans-serif;font-size:11.5px;background:var(--papel);color:var(--tinta);">';
       html += '<option value="">— vincular a variedad del stock —</option>';
       opciones.forEach(function(k){
-        html += '<option value="'+k.replace(/"/g,'&quot;')+'">'+(esCodigoAmbar(k)?'#'+k+' · '+nombreArticulo(k):nombreProducto(stock[k].variedad,stock[k].medida))+'</option>';
+        html += '<option value="'+_escCat(k)+'">'+_escCat(esCodigoAmbar(k)?'#'+k+' · '+nombreArticulo(k):nombreProducto(stock[k].variedad,stock[k].medida))+'</option>';
       });
       html += '</select></div>';
     }
@@ -2396,7 +2398,7 @@ function buscarFusion(texto){
   if(!claves.length){ dd.innerHTML = '<div class="so" style="color:var(--gris);font-style:italic;">Sin resultados</div>'; dd.classList.add('open'); return; }
   dd.innerHTML = claves.map(function(k){
     var it = stock[k];
-    return '<div class="so" data-k="'+k+'">'+nombreProducto(it.variedad,it.medida)+' <span class="disp-badge">'+(it.cantidad||0)+'</span></div>';
+    return '<div class="so" data-k="'+_escCat(k)+'">'+_escCat(nombreProducto(it.variedad,it.medida))+' <span class="disp-badge">'+_escCat(it.cantidad||0)+'</span></div>';
   }).join('');
   dd.classList.add('open');
   dd.querySelectorAll('.so[data-k]').forEach(function(el){
@@ -2635,18 +2637,18 @@ function abrirHistorico(){
     html += '<div class="hist-dia">'+fmtFecha(dia)+'</div>';
     porDia[dia].forEach(function(e){
       var hora = new Date(e.t).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
-      html += '<div class="hist-mov'+(e.deshecha?' deshecha':'')+'"><span class="hora">'+hora+'</span>'+(e.detalle||e.tipo);
+      html += '<div class="hist-mov'+(e.deshecha?' deshecha':'')+'"><span class="hora">'+hora+'</span>'+_escCat(e.detalle||e.tipo);
       if(e.deshecha){
         html += ' <span style="color:var(--rojo);font-weight:600;">(deshecha)</span>';
       } else if(TIPOS_DESHACIBLES.indexOf(e.tipo)>=0 && e.lineas && e.lineas.length){
-        html += ' <button class="deshacer-btn" onclick="deshacerCompra(\''+e.id+'\')">↩ Deshacer</button>';
+        html += ' <button class="deshacer-btn" onclick="deshacerCompra(\''+_idCat(e.id)+'\')">↩ Deshacer</button>';
       } else if(e.tipo==='cierre' && e.descuentos && e.descuentos.length){
-        html += ' <button class="deshacer-btn" onclick="deshacerCierre(\''+e.id+'\')">↩ Deshacer</button>';
+        html += ' <button class="deshacer-btn" onclick="deshacerCierre(\''+_idCat(e.id)+'\')">↩ Deshacer</button>';
       }
       if(e.tipo==='cierre' && e.descuentos && e.descuentos.length){
         html += '<details><summary>Ver descuentos ('+e.descuentos.length+')</summary>';
         e.descuentos.forEach(function(d){
-          html += '<div class="det-linea">'+_escCat(d.producto)+': '+d.antes+' − '+d.cantidad+' = '+d.despues+'</div>';
+          html += '<div class="det-linea">'+_escCat(d.producto)+': '+_escCat(d.antes)+' − '+_escCat(d.cantidad)+' = '+_escCat(d.despues)+'</div>';
         });
         (e.sin_stock||[]).forEach(function(s){
           html += '<div class="det-linea error">⚠ '+_escCat(s.input)+' ('+_escCat(s.cantidad)+') ignorada</div>';
@@ -2821,7 +2823,7 @@ function abrirSeleccionWhatsApp(){
   });
 
   document.getElementById('listaCultivosWA').innerHTML = cultivos.map(function(c){
-    return '<label class="cultivo-check"><input type="checkbox" class="wa-cultivo-chk" value="'+c.replace(/"/g,'&quot;')+'" checked><span class="nombre">'+c+'</span><span class="cuenta">'+porCult[c]+' variedad'+(porCult[c]!==1?'es':'')+'</span></label>';
+    return '<label class="cultivo-check"><input type="checkbox" class="wa-cultivo-chk" value="'+_escCat(c)+'" checked><span class="nombre">'+_escCat(c)+'</span><span class="cuenta">'+porCult[c]+' variedad'+(porCult[c]!==1?'es':'')+'</span></label>';
   }).join('');
   abrir('mSeleccionWhatsApp');
 }

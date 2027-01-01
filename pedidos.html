@@ -1189,7 +1189,7 @@ function buscarArticulo(inp, i){
   var q=inp.value.toLowerCase().replace(/^#\S+\s*·\s*/,'').trim(); var dd=inp.nextElementSibling;
   var res=Object.keys(_articulos).filter(function(c){ return !q || ('#'+c+' '+_articulos[c].descripcion).toLowerCase().indexOf(q)>=0 || c===q; })
     .sort(function(a,b){ return fisico(b)-fisico(a) || nombreArt(a).localeCompare(nombreArt(b)); }).slice(0,40);
-  dd.innerHTML=res.map(function(c){ return '<div data-c="'+c+'">#'+c+' · '+esc(nombreArt(c))+(fisico(c)?' <span class="sub">stock '+fisico(c)+'</span>':'')+'</div>'; }).join('')||'<div>Sin resultados</div>';
+  dd.innerHTML=res.map(function(c){ return '<div data-c="'+esc(c)+'">#'+esc(c)+' · '+esc(nombreArt(c))+(fisico(c)?' <span class="sub">stock '+fisico(c)+'</span>':'')+'</div>'; }).join('')||'<div>Sin resultados</div>';
   dd.classList.add('open');
   dd.querySelectorAll('div[data-c]').forEach(function(el){ el.addEventListener('mousedown',function(e){ e.preventDefault(); _rev.lineas[i].codigo=el.getAttribute('data-c'); _rev.lineas[i].duda=''; pintarRevision(); }); });
   inp.onblur=function(){ setTimeout(function(){dd.classList.remove('open');},150); };
@@ -1197,7 +1197,7 @@ function buscarArticulo(inp, i){
 function buscarCliente(q){
   q=(q||'').toLowerCase().trim(); var dd=document.getElementById('ddCliente');
   var res=Object.keys(_clientes).filter(function(c){ var x=_clientes[c]; return !q || (c+' '+x.nombre+' '+(x.denominacion||'')+' '+(x.poblacion||'')).toLowerCase().indexOf(q)>=0; }).slice(0,30);
-  dd.innerHTML=res.map(function(c){ var x=_clientes[c]; return '<div data-c="'+c+'">#'+c+' · '+esc(x.nombre)+(x.poblacion?' <span class="sub">'+esc(x.poblacion)+'</span>':'')+'</div>'; }).join('');
+  dd.innerHTML=res.map(function(c){ var x=_clientes[c]; return '<div data-c="'+esc(c)+'">#'+esc(c)+' · '+esc(x.nombre)+(x.poblacion?' <span class="sub">'+esc(x.poblacion)+'</span>':'')+'</div>'; }).join('');
   dd.classList.add('open');
   dd.querySelectorAll('div[data-c]').forEach(function(el){ el.addEventListener('mousedown',function(e){ e.preventDefault(); elegirCliente(el.getAttribute('data-c')); }); });
   _rev.cliente = {codigo:null, nombre:document.getElementById('revCliente').value.trim()};
@@ -1713,7 +1713,7 @@ function pintarVuelos(){
       '<table><tr><th>Finca</th><th>Factura</th><th>USD</th><th>AmbarX</th></tr>'+rows+
       '<tr><td colspan="2" class="sub">Facturas'+(v.fobMaster?' · Master '+usd(v.fobMaster):'')+'</td><td><b>'+(fac.some(function(f){return f.usd!=null;})?usd(tot):'—')+'</b></td><td></td></tr></table>'+
       (lineasArray(v.avisos).length?'<div class="sub" style="margin-top:6px;">'+lineasArray(v.avisos).map(function(x){return '• '+esc(x.texto);}).join('<br>')+'</div>':'')+
-      (inv.url?'<div style="margin-top:6px;"><a href="'+esc(inv.url)+'" target="_blank" rel="noopener">Abrir inventario</a></div>':'')+'</div>';
+      (/^https:\/\//.test(inv.url||'')?'<div style="margin-top:6px;"><a href="'+esc(inv.url)+'" target="_blank" rel="noopener">Abrir inventario</a></div>':'')+'</div>';
   }).join('');
 }
 
@@ -1792,7 +1792,13 @@ function pintarExtras(){
 }
 
 /* ══ DATOS EN VIVO ══ */
-function escuchar(ref, nombre, setter){ ref.on('value', function(s){ setter(s.val()||{}); _listos[nombre]=true; pintar(); }); }
+// Estas claves van dentro de botones: las que llevan comillas o signos < > no son de AmbarX y se descartan
+function limpiarClaves(nombre, v){
+  if(['pedidos','articulos','clientes','contactos'].indexOf(nombre)<0) return v;
+  Object.keys(v).forEach(function(k){ if(/["'<>\\`&]/.test(k)) delete v[k]; });
+  return v;
+}
+function escuchar(ref, nombre, setter){ ref.on('value', function(s){ setter(limpiarClaves(nombre, s.val()||{})); _listos[nombre]=true; pintar(); }); }
 escuchar(refPedidos,'pedidos',function(v){_pedidos=v;});
 escuchar(refArticulos,'articulos',function(v){_articulos=v;});
 escuchar(refClientes,'clientes',function(v){_clientes=v;});

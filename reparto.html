@@ -216,7 +216,8 @@ function entrega(d){
 }
 // Los pedidos que llevan una línea de TIPSA o de AUTOBÚS no los entrega ningún repartidor: van a su grupo en la oficina
 function envioDe(d){ var t=(d.lineas||[]).map(function(l){ return String(l.d||l.c||''); }).join(' ').toUpperCase(); return /TIPSA/.test(t) ? 'T' : /AUTOB[UÚ]S/.test(t) ? 'B' : ''; }
-function comDe(d){ return S.asig[d.k] != null ? String(S.asig[d.k]) : (envioDe(d) || String(d.comercial||'')); }
+function codCom(c){ c=String(c==null?'':c); return /^[\w-]{0,20}$/.test(c) ? c : ''; }   // código de repartidor: solo letras, números y guiones
+function comDe(d){ return codCom(S.asig[d.k]) || envioDe(d) || codCom(d.comercial||''); }
 // «Se deja en» (Javier, 21-12-2026): un pedido que ese día se deja en la tienda de otro cliente de la misma ruta.
 // Va en la misma parada que el otro cliente (una entrega menos) y se firma aparte. reparto/<fecha>/dejarEn/<doc> = <doc del otro cliente>
 function anfitrion(d){ var h=(S.dejar||{})[d.k]; return (h && h!==d.k && S.docs[h] && !(S.dejar||{})[h]) ? Object.assign(S.docs[h],{k:h}) : null; }

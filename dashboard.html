@@ -606,7 +606,7 @@ function pintarResumen(){
   }
   if(av.some(function(a){return a[0]==='bad';})) tx.push('<span class="down">Hay avisos urgentes abajo.</span>');
   document.getElementById('rTexto').innerHTML = tx.map(function(t){return '<li>'+t+'</li>';}).join('');
-  document.getElementById('rNota').innerHTML = 'Ventas, clientes y productos salen del informe de ventas de AmbarX (facturas y albaranes, sin IVA) hasta el '+(((D.ventasAmbarx||{}).hasta)||'—').split('-').reverse().join('/')+'; los días posteriores, de los albaranes que sube la oficina. Hay datos desde el '+(primero?primero.split('-').reverse().join('/'):'—')+'. El margen viene del control semanal de los lunes y del cierre mensual.';
+  document.getElementById('rNota').innerHTML = 'Ventas, clientes y productos salen del informe de ventas de AmbarX (facturas y albaranes, sin IVA) hasta el '+esc(String(((D.ventasAmbarx||{}).hasta)||'—').split('-').reverse().join('/'))+'; los días posteriores, de los albaranes que sube la oficina. Hay datos desde el '+(primero?primero.split('-').reverse().join('/'):'—')+'. El margen viene del control semanal de los lunes y del cierre mensual.';
 }
 
 
@@ -807,7 +807,7 @@ function pintar(){
   document.getElementById('anioTit').textContent='Margen '+hAcu.slice(0,4);
   document.getElementById('acuEtq').textContent = (acu.etiqueta||'')+' · Margen bruto = venta − coste de la flor puesta en el cliente (incluye palet y transporte a Sevilla y Chipiona).'+aprox;
   document.getElementById('tAcu').innerHTML =
-    tile('Venta AmbarX', eur(vA), acu.etiqueta||'') +
+    tile('Venta AmbarX', eur(vA), esc(acu.etiqueta||'')) +
     tile('Margen bruto', pct(pAx), eur(mAx)+' · coste flor '+eur(acu.costeFlor)+(exA?' · incluye '+eur(exA)+' de venta de campaña sin factura (su flor ya está en el coste)':''), objMB==null?'':(pAx>=objMB?chip('ok','sobre objetivo '+pct(objMB,0)):chip('warn','bajo objetivo '+pct(objMB,0)))) +
     tile('Estructura (% de la venta)', vA?pct(ESTRUCTURA_MES*mesesAcu/(vA+exA)*100):'—', eur(ESTRUCTURA_MES*mesesAcu)+' en el año ('+eur(ESTRUCTURA_MES)+' al mes)', chip('warn','estimado')) +
     tile('EBITDA del año (prudente)', pct(EBITDA_EST,0), eur((vA+exA)*EBITDA_EST/100)+' · beneficio antes de impuestos, intereses y amortizaciones (sobre la venta'+(exA?', con +10 % de venta de San Valentín, Madre y Santos ('+eur(exA)+')':'')+')', chip('warn','estimado'));
