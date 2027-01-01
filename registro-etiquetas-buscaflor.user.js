@@ -1,13 +1,13 @@
 // ==UserScript==
 // @name         Buscaflor - Registro de cajas (etiquetas Querry -> Firebase)
 // @namespace    buscaflor
-// @version      0.5.0
+// @version      0.5.1
 // @description  Registra en Firebase cada caja impresa en la app de etiquetas (cliente, nº de caja, artículos y cantidades) y añade el botón «Borrar caja».
 // @match        *://*/ImpresionEtiquetasRosasBuscaflor/*
 // @run-at       document-start
 // @grant        none
-// @updateURL    https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/registro-etiquetas-buscaflor.user.js
-// @downloadURL  https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/registro-etiquetas-buscaflor.user.js
+// @updateURL    https://diazjavierme-art.github.io/buscaflor-agente/registro-etiquetas-buscaflor.user.js
+// @downloadURL  https://diazjavierme-art.github.io/buscaflor-agente/registro-etiquetas-buscaflor.user.js
 // ==/UserScript==
 
 (function () {

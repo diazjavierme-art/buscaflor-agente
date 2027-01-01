@@ -11,7 +11,7 @@ const DIR = __dirname;
 const CFG = JSON.parse(fs.readFileSync(path.join(DIR, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
 const VISIBLE = process.argv.includes('--visible') || CFG.visible === true;
 const URL_AMBARX = (CFG.ambarxUrl || 'http://localhost:9070/AmbarX/').replace(/\/?$/, '/');
-const URL_SCRIPT = 'https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/stock-ambarx-buscaflor.user.js';
+const URL_SCRIPT = 'https://diazjavierme-art.github.io/buscaflor-agente/stock-ambarx-buscaflor.user.js';
 const URL_PDFLIB = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
 const PERFIL = CFG.perfil || path.join(DIR, 'perfil');
 const LOG = path.join(DIR, 'robot.log');
@@ -1461,7 +1461,7 @@ async function vigilarLatido(page, browser) {
 // si es distinto, pasa `node --check`, trae las funciones clave y no es mucho más corto, guarda el actual como
 // robot.js.anterior y lo sustituye. El vigilante de mtime (abajo) reinicia el robot con la versión nueva.
 // Para volver atrás: copiar robot.js.anterior encima de robot.js (y revertir el cambio en GitHub, o volvería a bajarlo).
-const URL_ROBOT = 'https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/robot/robot.js';
+const URL_ROBOT = 'https://diazjavierme-art.github.io/buscaflor-agente/robot/robot.js';
 async function actualizarRobot() {
   try {
     const r = await fetch(URL_ROBOT + '?t=' + Date.now());

@@ -1,0 +1,4 @@
+# Lo que no hace falta servir en la web (el repositorio se publica entero)
+exclude:
+  - apps-script
+  - CLAUDE.md
