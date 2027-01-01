@@ -804,7 +804,7 @@
   // Cobro en AmbarX (botón € del documento › Gestión de cobros): efectivo = EF, tarjeta = TPV (Javier, 24-11-2026)
   const FORMA_AMBARX = { efectivo: 'EF', tarjeta: 'TP' };   // forma de pago en «Gestión de cobros»
   const BANCO_AMBARX = { tarjeta: '51' };                   // tarjeta: banco 51 CAIXA TPV (efectivo deja el banco por defecto)
-  async function cobrarEnAmbarx(doc, codigo, importe, banco) {
+  async function cobrarEnAmbarx(doc, codigo, importe, banco, alPulsar) {
     const W = doc.defaultView;
     const eur = await hastaQue(() => hondo(doc, 'vaadin-button').find(b => { const i = b.querySelector('vaadin-icon'); return i && i.getAttribute('icon') === 'vaadin:euro'; }), 40000);
     if (!eur) throw new Error('No encuentro «Cobrar» en el documento');
@@ -855,9 +855,10 @@
     if (!e1 || Math.abs(e1[0] - importe) > 0.01) { cancelar(); throw new Error('El importe no ha entrado bien en AmbarX'); }
     const cobrar = [...(dlg || doc).querySelectorAll('vaadin-button')].find(x => /^Cobrar$/.test(x.textContent.trim()));
     if (!cobrar) { cancelar(); throw new Error('No encuentro el botón «Cobrar»'); }
+    if (alPulsar) alPulsar();   // desde aquí el cobro puede haber quedado apuntado
     cobrar.click();
     const fin = await hastaQue(() => !hondo(doc, 'vaadin-date-picker').some(e => e.label === 'Fecha cobro'), 20000);
-    if (!fin) throw Object.assign(new Error('AmbarX no ha cerrado la ventana de cobro: mira si el cobro está apuntado'), { dudoso: true });
+    if (!fin) throw new Error('AmbarX no ha cerrado la ventana de cobro: mira si el cobro está apuntado');
     await espera(1500);
     return 'cobrado';
   }
@@ -990,12 +991,14 @@
           if (previo && previo.estado === 'hecho' && previo.forma === co.forma && Math.abs(+previo.importe - +co.importe) < 0.01) { a.cobro = 'cobrado'; a.cobroHora = previo.hora; return; }   // ya lo apuntó él mismo
           if (previo) throw new Error(previo.estado === 'hecho' ? 'El robot ya apuntó un cobro de ' + previo.importe + ' en este documento: revísalo a mano' : 'Un cobro de ' + previo.importe + ' pudo quedarse a medias: mira en AmbarX si está apuntado');
           const marca = { estado: 'empezado', quien: Math.random().toString(36).slice(2), importe: +co.importe, forma: co.forma, hora: ahoraISO() };
-          await fb('PUT', rutaCobro, marca);
-          await espera(1500);
-          if (((await fb('GET', rutaCobro)) || {}).quien !== marca.quien) throw new Error('Otro ordenador está apuntando este cobro');
-          fase = 'Cobro de ' + num + ' en AmbarX…'; pintar();
-          try { a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma]), ruta); }
-          catch (err) { if (!err.dudoso) await fb('PUT', rutaCobro, null).catch(() => {}); throw err; }   // falló antes de pulsar «Cobrar»: se puede reintentar
+          let pulsado = false, ajeno = false;
+          try {
+            await fb('PUT', rutaCobro, marca);
+            await espera(4000);
+            if (((await fb('GET', rutaCobro)) || {}).quien !== marca.quien) { ajeno = true; throw new Error('Otro ordenador está apuntando este cobro'); }
+            fase = 'Cobro de ' + num + ' en AmbarX…'; pintar();
+            a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma], () => { pulsado = true; }), ruta);
+          } catch (err) { if (!pulsado && !ajeno) await fb('PUT', rutaCobro, null).catch(() => {}); throw err; }   // falló antes de pulsar «Cobrar»: se puede reintentar
           a.cobroHora = ahoraISO();
           await fb('PUT', rutaCobro, a.cobro === 'yaCobrado' ? null : Object.assign(marca, { estado: 'hecho', hora: a.cobroHora })).catch(() => {});
         });
