@@ -209,8 +209,8 @@ function nombreRep(c){ if(c===''||c==null) return '⚠ Sin repartidor: asígnalo
 function entrega(d){
   var c=String(d.cliCod||''), nom=String(d.cliente||'').toUpperCase(), hit=null;
   Object.keys(S.dirs||{}).forEach(function(k){ var x=S.dirs[k]; if(hit||!x) return;
-    if(c && (x.codigos||[]).map(String).indexOf(c)>=0) hit=x;
-    else if((x.alias||[]).some(function(a){ return a && nom.indexOf(String(a).toUpperCase())>=0; })) hit=x; });
+    if(c && (Array.isArray(x.codigos)?x.codigos:[]).map(String).indexOf(c)>=0) hit=x;
+    else if((Array.isArray(x.alias)?x.alias:[]).some(function(a){ return a && nom.indexOf(String(a).toUpperCase())>=0; })) hit=x; });
   if(hit) return { direccion: hit.direccion||'', poblacion: hit.poblacion||'', tel: hit.tel || d.tel || '', nombre: hit.nombre||'', reparto: true };
   return { direccion: d.direccion||'', poblacion: (d.poblacion||'').split(',')[0], tel: d.tel||'', nombre:'', reparto: false };
 }
@@ -556,7 +556,7 @@ function editarDir(k){
 }
 function guardarDir(k){
   var d=S.docs[k], c=String(d.cliCod||'');
-  var id=null; Object.keys(S.dirs||{}).forEach(function(x){ if(!id && c && (S.dirs[x].codigos||[]).map(String).indexOf(c)>=0) id=x; });
+  var id=null; Object.keys(S.dirs||{}).forEach(function(x){ if(!id && c && (Array.isArray(S.dirs[x].codigos)?S.dirs[x].codigos:[]).map(String).indexOf(c)>=0) id=x; });
   if(!id) id = c ? 'c'+c : 'n'+String(d.cliente||'').toUpperCase().replace(/[^A-Z0-9]+/g,'-').slice(0,40);
   var v={ nombre:document.getElementById('dNom').value.trim(), direccion:document.getElementById('dDir').value.trim(), poblacion:document.getElementById('dPob').value.trim(), tel:document.getElementById('dTel').value.trim() };
   if(!S.dirs[id]) { if(c) v.codigos=[c]; else v.alias=[String(d.cliente||'').trim()]; }

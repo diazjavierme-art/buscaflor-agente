@@ -943,7 +943,7 @@ function pintarDudas(){
    buscaflor/pagosExterior lo publica el buzón (PagosDuplicados.gs) cada 4 horas y al entrar un justificante.
    Solo sabe de los pagos cuyo justificante se ha subido. */
 function usd(n,m){ return num(n,2)+' '+(m||'USD'); }
-function pagDia(f){ f=String(f||''); return f.slice(8,10)+'-'+f.slice(5,7)+(f.slice(0,4)!==String(new Date().getFullYear())?'-'+f.slice(0,4):''); }
+function pagDia(f){ f=String(f||''); return esc(f.slice(8,10)+'-'+f.slice(5,7))+(f.slice(0,4)!==String(new Date().getFullYear())?'-'+f.slice(0,4):''); }
 function pagNom(x){ return x.a+(x.n?' · '+x.n:''); }
 function pagosRepetidos(){ if(!D.pagosVistos) return []; var R=(D.pagos||{}).repetidos||{}, V=D.pagosVistos; return Object.keys(R).filter(function(k){ return !V[k]; }).map(function(k){ return R[k]; }).sort(function(a,b){ return String(b.ahora.f).localeCompare(String(a.ahora.f)); }); }
 function pintarPagosRep(){

@@ -92,7 +92,7 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){retu
 function p2(n){ return String(n).padStart(2,'0'); }
 function ahora(){ var d=new Date(); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds()); }
 function hoyISO(atras){ var d=new Date(); d.setDate(d.getDate()-(atras||0)); return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate()); }
-function dia(f){ return f ? String(f).slice(8,10)+'-'+String(f).slice(5,7) : ''; }
+function dia(f){ return f ? esc(String(f).slice(8,10)+'-'+String(f).slice(5,7)) : ''; }
 function hace(f){ var n=Math.round((new Date(hoyISO()+'T12:00:00')-new Date(String(f).slice(0,10)+'T12:00:00'))/864e5); return n<=0?'hoy':n===1?'ayer':'hace '+n+' días'; }
 function num(n){ return (+n||0).toLocaleString('es-ES',{maximumFractionDigits:3}); }
 function din(n,m){ return (+n||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'})+' '+(m==='EUR'?'€':'USD'); }
