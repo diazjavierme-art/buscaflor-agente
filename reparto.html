@@ -332,7 +332,7 @@ function tarjeta(d){
   var q=encodeURIComponent([en.direccion,en.poblacion].filter(Boolean).join(', '));
   var tel=(String(en.tel||'').replace(/\s/g,'').match(/(?:\+34)?[6789]\d{8}/)||[''])[0];
   var estado = !e ? '' : e.estado==='incidencia' ? '<span class="tag mal">No entregado · '+esc(e.motivo||'')+'</span>'
-    : '<span class="tag ok">Entregado '+esc((e.hora||'').slice(11,16))+'</span>'+(e.sinFirma?'<span class="tag">Marcado sin firma</span>':'<span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+(e.firma?'':'<span class="tag mal">Sin firma</span>'))+estadoAmbarx(e);
+    : '<span class="tag ok">Entregado '+esc(String(e.hora||'').slice(11,16))+'</span>'+(e.sinFirma?'<span class="tag">Marcado sin firma</span>':'<span class="tag">'+esc(textoCobro(e.cobro))+'</span>'+(e.firma?'':'<span class="tag mal">Sin firma</span>'))+estadoAmbarx(e);
   return '<div class="'+cls+'"><div class="top" onclick="abrir(\''+d.k+'\')"><div><div class="cli">'+esc(d.cliente)+'</div>'+
     '<div class="dir">'+(anfitrion(d)?'<b>Se deja en '+esc(anfitrion(d).cliente)+'</b>':esc(dir||'(sin dirección en AmbarX)'))+'</div>'+
     '<div style="margin-top:5px">'+(!e&&horaLlegada(d)?'<span class="tag" style="font-weight:600">~'+horaLlegada(d)+'</span>':'')+'<span class="tag'+(d.tipo==='factura'?' fac':'')+'">'+(d.tipo==='factura'?'Factura ':'Albarán ')+esc(d.num)+'</span>'+(!e?tagSalida(d):'')+(!e&&(leerLocal(LS_BORR)[claveEnt(S.fecha,d.k)]||{}).firma?'<span class="tag mal">Firma sin guardar: ábrelo y pulsa «Guardar entrega»</span>':'')+(leerLocal(LS_PEND)[claveEnt(S.fecha,d.k)]?'<span class="tag mal">Enviando… (guardado en este móvil)</span>':'')+estado+'</div></div>'+
@@ -488,10 +488,10 @@ function abrir(k){
     (anfitrion(d)?'<div class="alerta ok">Hoy se deja en <b>'+esc(anfitrion(d).cliente)+'</b> (misma parada de la ruta).</div>':'')+(function(){ var en=entrega(d); return '<div class="nota"><b>Entrega:</b> '+esc([en.nombre,en.direccion,en.poblacion].filter(Boolean).join(' · ')||'sin dirección')+(en.tel?' · Tel. '+esc(en.tel):'')+(en.reparto?'':' <i>(dirección fiscal de AmbarX)</i>')+(d.otraDireccion?' <b style="color:var(--rojo)">(en AmbarX tiene otra dirección de entrega)</b>':'')+'</div>'; })()+
     tablaLineas(d);
   if (e) {
-    h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc((e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+(e.movil?' · '+esc(e.movil):'')+(esOficina()&&e.cuenta?' · '+esc(e.cuenta):'')+
+    h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc(String(e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+(e.movil?' · '+esc(e.movil):'')+(esOficina()&&e.cuenta?' · '+esc(e.cuenta):'')+
       (e.firmaHora?'<br>Firma añadida el '+esc(String(e.firmaHora).slice(8,10)+'/'+String(e.firmaHora).slice(5,7)+' a las '+String(e.firmaHora).slice(11,16))+' por '+esc(e.firmaPor||''):'')+'</div>'+
       (imgSegura(e.firma)?'<img class="firma-img" src="'+imgSegura(e.firma)+'">':'')+
-      '<div style="margin-top:6px">'+estadoAmbarx(e)+(e.reenviar?(e.reenviar.hecho?'<span class="tag ok">Reenviado '+esc(String(e.reenviar.hecho).slice(11,16))+'</span>':e.reenviar.error?'<span class="tag mal">Reenvío: '+esc(e.reenviar.error)+'</span>':'<span class="tag">Reenvío pedido…</span>'):'')+'</div>'+((e.ambarx||{}).para&&(e.ambarx.para.length)?'<div class="nota">Enviado a '+esc(e.ambarx.para.join(', '))+'</div>':'')+((e.ambarx||{}).error?'<div class="nota" style="color:var(--rojo)">'+esc(e.ambarx.error)+'</div>':'')+
+      '<div style="margin-top:6px">'+estadoAmbarx(e)+(e.reenviar?(e.reenviar.hecho?'<span class="tag ok">Reenviado '+esc(String(e.reenviar.hecho).slice(11,16))+'</span>':e.reenviar.error?'<span class="tag mal">Reenvío: '+esc(e.reenviar.error)+'</span>':'<span class="tag">Reenvío pedido…</span>'):'')+'</div>'+((e.ambarx||{}).para&&(e.ambarx.para.length)?'<div class="nota">Enviado a '+esc([].concat(e.ambarx.para).join(', '))+'</div>':'')+((e.ambarx||{}).error?'<div class="nota" style="color:var(--rojo)">'+esc(e.ambarx.error)+'</div>':'')+
       (esOficina() && e.ambarx && (e.ambarx.firma==='error'||e.ambarx.email==='error'||e.ambarx.cobro==='error'||e.ambarx.pdf==='error') ? '<div class="fila-btn"><button class="btn peq" onclick="reintentarAmbarx(\''+k+'\')">Reintentar en AmbarX</button></div>':'');
   }
   h+='<div class="fila-btn">'+(puedeFirmarDespues(e)?'<button class="btn primario" onclick="firmarDespues(\''+k+'\')">'+ico('firma')+' Añadir firma</button>':'')+(!e?'<button class="btn primario" onclick="entregar(\''+k+'\')">'+ico('firma')+' Entregar y firmar</button>':'')+
@@ -822,7 +822,7 @@ function pdfEntrega(k){
   y=doc.lastAutoTable.finalY+7;
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Total (IVA incluido): '+eur(d.total),196,y,{align:'right'}); y+=10;
   doc.setFont('helvetica','normal'); doc.setFontSize(9);
-  doc.text('Entregado el '+(e.hora||'').slice(0,10).split('-').reverse().join('/')+' a las '+(e.hora||'').slice(11,16)+(e.recibe?' · Recibe: '+e.recibe:''),14,y); y+=5;
+  doc.text('Entregado el '+String(e.hora||'').slice(0,10).split('-').reverse().join('/')+' a las '+String(e.hora||'').slice(11,16)+(e.recibe?' · Recibe: '+e.recibe:''),14,y); y+=5;
   doc.text('Cobro: '+textoCobro(e.cobro),14,y); y+=4;
   if (e.firma){ try{ doc.text('Firma del cliente:',14,y+4); doc.addImage(e.firma,/png/.test(e.firma.slice(0,30))?'PNG':'JPEG',14,y+6,70,22); }catch(err){} }
   compartirPdf(doc, d.num+'_firmado.pdf', (d.tipo==='factura'?'Factura ':'Albarán ')+d.num);
