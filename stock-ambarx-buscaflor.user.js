@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.55
+// @version      0.9.56
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.55';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.56';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -1251,11 +1251,17 @@
 
 
   // ---------------- Fin de mes: facturación automática de albaranes ----------------
-  // Último día del mes, de 20:00 a 23:50. Una factura por cliente, serie A, banco 20, forma de pago del cliente.
+  // Último día del mes, de 20:00 a 23:50. Una factura por cliente, banco 20, forma de pago del cliente.
+  // 02-01-2027 (Javier): los albaranes C (particulares) van a la serie D (factura simplificada); todos los demás, a la A.
+  // Son dos pasadas, y en cada una se marcan solo sus albaranes. Si falla la de la D, los C se quedan sin facturar y se avisa.
+  // Ensayo sin facturar: buscaflor/peticiones/facturacionPrueba {estado:'pedida', serie:'A'|'D', desde?:'AAAA-MM-DD'}.
+  const SERIES_FACT = ['A', 'D'];
+  const serieDeAlbaran = num => /^C-/.test(num) ? 'D' : 'A';
+  const RUTA_FACT_PRUEBA = 'buscaflor/peticiones/facturacionPrueba';
   // Si algo no está como se espera, NO factura y deja el aviso en peticiones/facturacionMes.
   const RUTA_FACT = 'buscaflor/peticiones/facturacionMes';
   const btnTxt = (doc, re) => hondo(doc, 'vaadin-button').filter(x => re.test((x.textContent || '').trim())).pop();
-  async function pendientesDelMes(doc) {
+  async function pendientesDelMes(doc, desdePrueba) {
     const rango = await hastaQue(() => hondo(doc, 'vaadin-select').find(x => x.label === 'Rangos frecuentes'), 30000);
     if (!rango) throw new Error('No encuentro el filtro de fechas');
     rango.value = '7'; rango.dispatchEvent(new CustomEvent('change', { bubbles: true })); // «Este mes»
@@ -1264,18 +1270,39 @@
     const desde = (dps.find(d => d.label === 'Desde') || {}).value || '', hasta = (dps.find(d => d.label === 'Hasta') || {}).value || '';
     const hoy = ahoraISO().slice(0, 10);
     if (desde !== hoy.slice(0, 8) + '01' || hasta !== hoy) throw new Error('El filtro de fechas no es este mes (' + desde + ' a ' + hasta + ')');
+    if (desdePrueba) { const d = dps.find(x => x.label === 'Desde'); d.value = desdePrueba; d.dispatchEvent(new CustomEvent('change', { bubbles: true })); await espera(1500); }
     const sig = btnTxt(doc, /^Siguiente$/); if (!sig) throw new Error('No encuentro «Siguiente»');
     sig.click();
     const g = await hastaQue(() => { const x = hondo(doc, 'vaadin-grid')[0]; return x && btnTxt(doc, /^Facturar$/) && (x.size === 0 || itemsDe(x).length >= x.size) ? x : null; }, 90000, 1000);
     if (!g) throw new Error('No sale la lista de albaranes a facturar');
     await espera(1500);
-    const filas = itemsDe(g).map(it => { const v = Object.entries(it);
+    return { g, filas: filasFact(g) };
+  }
+  function filasFact(g) {
+    return itemsDe(g).map(it => { const v = Object.entries(it);
       const lab = re => v.filter(([k, y]) => /_label$/.test(k) && re.test(String(y))).map(z => String(z[1]));
       const cli = (v.find(([k, y]) => /_representacion$/.test(k) && / - /.test(String(y))) || [])[1] || '';
       const e = lab(/€/); return { doc: lab(/^[A-Z]-\d+$/)[0] || '', cli: String(cli), total: numEs(e[2]) }; });
-    return { g, filas };
   }
-  async function facturarMes(doc) {
+  const textoSerie = sel => { const i = sel.querySelector('vaadin-select-item[selected]'), b = sel.querySelector('vaadin-select-value-button');
+    return limpio((i && i.textContent) || (b && b.textContent) || (sel.value === '2' ? 'A' : sel.value)); };
+  // Pone la serie de la factura eligiéndola en el desplegable y devuelve las opciones que ofrece AmbarX
+  async function ponerSerie(doc, serie) {
+    const sel = () => hondo(doc, 'vaadin-select').find(x => x.label === 'Serie');
+    if (!sel()) throw new Error('No encuentro la serie de la factura');
+    sel().opened = true;
+    const ops = () => hondo(doc, 'vaadin-select-item').filter(i => i.getBoundingClientRect().width > 0).map(i => ({ i, t: limpio(i.textContent) })).filter(o => o.t);
+    await hastaQue(() => ops().length > 0, 8000, 300); await espera(500);
+    const series = ops().map(o => o.t);
+    const op = ops().filter(o => o.t === serie || o.t.indexOf(serie + ' ') === 0);
+    if (textoSerie(sel()) !== serie && op.length === 1) op[0].i.click();
+    await espera(1500);
+    if (sel().opened) { sel().opened = false; await espera(500); }
+    const t = textoSerie(sel());
+    if (t !== serie && t.indexOf(serie + ' ') !== 0) throw new Error('No se ha podido poner la serie ' + serie + ' (está «' + t + '»; AmbarX ofrece: ' + series.join(', ') + ')');
+    return series;
+  }
+  async function facturarMes(doc, letra, prueba) {
     const ahora = ahoraISO(), hoy = ahora.slice(0, 10);
     // Ajustes: una factura por cliente y forma de pago del cliente
     const aj = btnTxt(doc, /^Ajustes$/); if (!aj) throw new Error('No encuentro «Ajustes»');
@@ -1287,25 +1314,39 @@
     if (!fp.checked) { fp.click(); await espera(600); }
     if (!radio.checked || !fp.checked) throw new Error('No se han podido poner los ajustes');
     const ac = btnTxt(doc, /^Aceptar$/); if (ac) ac.click(); await espera(1200);
-    const { g, filas } = await pendientesDelMes(doc);
+    await pendientesDelMes(doc, prueba && prueba.desde);
+    const series = await ponerSerie(doc, letra);
+    // Al cambiar la serie AmbarX puede volver a pintar la lista: se lee otra vez
+    const g = hondo(doc, 'vaadin-grid')[0], todas = filasFact(g);
+    const filas = todas.filter(f => serieDeAlbaran(f.doc) === letra);
+    if (todas.some(f => !f.doc)) throw new Error('Hay albaranes cuyo número no se lee; no se factura la serie ' + letra);
     const total = Math.round(filas.reduce((a, f) => a + f.total, 0) * 100) / 100;
     const clientes = new Set(filas.map(f => f.cli)).size;
-    if (!filas.length) return { estado: 'nadaQueFacturar', mes: hoy.slice(0, 7), hecho: ahora, albaranes: 0 };
-    // Datos de la factura: serie A, fecha de hoy (último día del mes), banco 20
-    const serie = hondo(doc, 'vaadin-select').find(x => x.label === 'Serie');
+    if (!filas.length) return { estado: 'nadaQueFacturar', mes: hoy.slice(0, 7), hecho: ahora, albaranes: 0, clientes: 0, total: 0, series, enLista: todas.length };
+    // Datos de la factura: fecha de hoy (último día del mes), banco 20
     const fecha = hondo(doc, 'vaadin-date-picker').find(x => x.label === 'Fecha');
     const banco = hondo(doc, 'vaadin-text-field').map(t => t.value || '').find(v => /^\d+ - /.test(v)) || '';
-    const serieTxt = serie ? ((serie.querySelector('vaadin-select-item[selected]') || {}).textContent || (serie.value === '2' ? 'A' : serie.value)) : '';
-    if (!serie || String(serieTxt).trim() !== 'A') throw new Error('La serie de factura no es A');
     if (!fecha || fecha.value !== hoy) throw new Error('La fecha de factura no es hoy (' + (fecha && fecha.value) + ')');
     if (!/^20 - /.test(banco)) throw new Error('El banco para efectos no es el 20 (' + banco + ')');
-    // Marcar todos
+    // Marcar solo los albaranes de esta serie, uno a uno, y comprobar que han quedado marcados esos y ninguno más
     const sc = g.querySelector('vaadin-grid-flow-selection-column');
-    const cab = sc && sc._headerCell && sc._headerCell._content && sc._headerCell._content.querySelector('vaadin-checkbox');
-    if (!cab) throw new Error('No encuentro la casilla de marcar todos');
-    if (!sc.selectAll) { cab.click(); await espera(2500); }
-    const marcados = hondo(g, 'vaadin-checkbox').filter(c => c.checked).length - 1;
-    if (marcados < filas.length) throw new Error('Solo se han marcado ' + marcados + ' de ' + filas.length + ' albaranes');
+    if (!sc) throw new Error('No encuentro las casillas de los albaranes');
+    const casillas = () => { const it = itemsDe(g), m = {};
+      [...g.shadowRoot.querySelectorAll('tbody tr')].forEach(tr => { if (!it[tr.index] || tr.hidden) return;
+        const td = [...tr.querySelectorAll('td')].find(d => d._column === sc), sl = td && td.querySelector('slot');
+        const c = sl && sl.assignedNodes()[0] && sl.assignedNodes()[0].querySelector('vaadin-checkbox'); if (c) m[tr.index] = c; });
+      return m; };
+    const quiere = todas.map(f => serieDeAlbaran(f.doc) === letra);
+    for (let i = 0; i < todas.length; i++) { let c = casillas()[i];
+      if (!c && g.scrollToIndex) { g.scrollToIndex(i); await espera(400); c = casillas()[i]; }
+      if (!c) throw new Error('No encuentro la casilla del albarán ' + todas[i].doc);
+      if (!!c.checked !== quiere[i]) { c.click(); await espera(150); } }
+    await espera(2500);
+    const sel = new Set((g.selectedItems || []).map(x => x.key));
+    const mal = itemsDe(g).map((it, i) => sel.has(it.key) !== quiere[i] ? todas[i].doc : '').filter(Boolean);
+    if (sel.size !== filas.length || mal.length) throw new Error('No cuadran los albaranes marcados para la serie ' + letra + ' (' + sel.size + ' de ' + filas.length + '; revisar ' + mal.slice(0, 10).join(', ') + ')');
+    if (textoSerie(hondo(doc, 'vaadin-select').find(x => x.label === 'Serie')).split(' ')[0] !== letra) throw new Error('La serie ha cambiado sola; no se factura la ' + letra);
+    if (prueba) return { estado: 'ensayado', serie: letra, hecho: ahoraISO(), series, enLista: todas.length, albaranes: filas.length, clientes, total, marcados: filas.map(f => f.doc).join(', ') };
     // Facturar (y confirmar si AmbarX lo pregunta)
     btnTxt(doc, /^Facturar$/).click();
     const t0 = Date.now(); let confirmado = false;
@@ -1315,9 +1356,25 @@
       if (dlg && !confirmado) { const b = hondo(doc, 'vaadin-button').filter(x => /^(Aceptar|Sí|Si|Confirmar|Facturar)$/.test((x.textContent || '').trim()) && x.closest && !x.closest('vaadin-grid')).pop(); if (b) { b.click(); confirmado = true; continue; } }
       const gg = hondo(doc, 'vaadin-grid')[0];
       if (!dlg && (!gg || gg.size === 0 || !btnTxt(doc, /^Facturar$/))) break;
+      // Los de la otra serie siguen en la lista: se acaba cuando ya no está ninguno de los que se han facturado
+      if (!dlg) { const quedan = new Set(filasFact(gg).map(f => f.doc)); if (!filas.some(f => quedan.has(f.doc))) break; }
+      if (!dlg && Date.now() - t0 > 30000 && hondo(doc, 'vaadin-notification-card').length) break;
     }
     const aviso = hondo(doc, 'vaadin-notification-card').map(c => limpio(c.innerText || c.textContent)).filter(Boolean).join(' | ');
     return { estado: 'facturado', mes: hoy.slice(0, 7), hecho: ahoraISO(), albaranes: filas.length, clientes, total, aviso: aviso.slice(0, 500) };
+  }
+  // Ensayo: hace todo menos pulsar «Facturar». Como el marco se cierra después, en AmbarX no queda nada.
+  async function ensayarFacturacion(p) {
+    if (ocupado || !cogerCerrojo()) return;
+    if (!(await cerrojoComun())) { soltarCerrojo(); return; }
+    ocupado = true; fase = 'Ensayando la facturación (sin facturar)…'; pintar();
+    try {
+      await fb('PATCH', RUTA_FACT_PRUEBA, { estado: 'enCurso' });
+      const letra = p.serie === 'D' ? 'D' : 'A';
+      const r = await conMarco(doc => facturarMes(doc, letra, { desde: p.desde || null }), 'ventas/facturacion/albaranes-automatica');
+      await fb('PUT', RUTA_FACT_PRUEBA, Object.assign({ pet: p }, r, { estado: 'hecha', resultado: r.estado }));
+    } catch (e) { await fb('PATCH', RUTA_FACT_PRUEBA, { estado: 'error', error: String(e.message || e), hecho: ahoraISO() }).catch(() => {}); }
+    finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
   }
   // ---------------- Revisión de la facturación de fin de mes (antes la hacía una tarea de Claude el día 1) ----------------
   // Sobre las facturas copiadas en buscaflor/revisionFacturas/<mes>: duplicados, precios raros, líneas sin cobrar e IVA raro.
@@ -1337,7 +1394,7 @@
     for (const f of facts) {
       if (f.error) add('lectura', f, 'No se pudo leer la factura: ' + f.error, f.total);
       if (+f.total <= 0) add('sin cobrar', f, 'Factura con total ' + f.total + ' €', f.total);
-      (porCliente[f.cliCod] = porCliente[f.cliCod] || []).push(f);
+      { const k = f.cliCod + '|' + String(f.num).split('-')[0]; (porCliente[k] = porCliente[k] || []).push(f); }   // A y D del mismo cliente no es un duplicado
       const ls = f.lineas || [];
       ls.forEach((l, i) => {
         if (!l.c) { const m = /Albar[aá]n n?º?\s*([A-Z]{1,2})\s*-?\s*(\d+)/i.exec(l.d || ''); if (m) { const k = m[1] + '-' + m[2]; if (albVisto[k] && albVisto[k] !== f.num) add('duplicado', f, 'El albarán ' + k + ' está también en la factura ' + albVisto[k], 0); else if (albVisto[k] === f.num) add('duplicado', f, 'El albarán ' + k + ' aparece dos veces en la factura', 0); albVisto[k] = f.num; } return; }
@@ -1395,7 +1452,23 @@
     const mes = ahoraISO().slice(0, 7);
     try {
       await fb('PATCH', RUTA_FACT, { mes, estado: 'enCurso', empezado: ahoraISO(), error: null });
-      const r = await conMarco(doc => facturarMes(doc), 'ventas/facturacion/albaranes-automatica');
+      const porSerie = {};
+      for (const letra of SERIES_FACT) {
+        fase = 'Facturando albaranes del mes, serie ' + letra + '…'; pintar();
+        try { porSerie[letra] = await conMarco(doc => facturarMes(doc, letra), 'ventas/facturacion/albaranes-automatica'); }
+        catch (e) { if (letra === 'A') throw e; porSerie[letra] = { estado: 'error', error: String(e.message || e), albaranes: 0, clientes: 0, total: 0 }; }
+        await espera(3000);
+        // Comprobación: que no quede sin facturar ningún albarán de esta serie
+        if (porSerie[letra].estado === 'facturado') { let n = null;
+          try { n = await conMarco(doc => pendientesDelMes(doc).then(x => x.filas.filter(f => serieDeAlbaran(f.doc) === letra).length), 'ventas/facturacion/albaranes-automatica'); } catch (e) { porSerie[letra].pendientes = 'sin comprobar: ' + (e.message || e); }
+          if (n != null) { porSerie[letra].pendientes = n; if (n > 0) { const m = 'Tras facturar la serie ' + letra + ' quedan ' + n + ' albaranes sin facturar. ' + (porSerie[letra].aviso || ''); if (letra === 'A') { await fb('PATCH', RUTA_FACT, { porSerie }).catch(() => {}); throw new Error(m); } porSerie[letra].estado = 'error'; porSerie[letra].error = m; } } }
+        await fb('PATCH', RUTA_FACT, { porSerie }).catch(() => {});
+      }
+      const pasadas = Object.values(porSerie), suma = k => Math.round(pasadas.reduce((a, x) => a + (+x[k] || 0), 0) * 100) / 100;
+      const r = { estado: pasadas.some(x => x.estado === 'facturado') ? 'facturado' : 'nadaQueFacturar', mes, hecho: ahoraISO(), albaranes: suma('albaranes'), clientes: suma('clientes'), total: suma('total'),
+        aviso: pasadas.map(x => x.aviso).filter(Boolean).join(' | '), porSerie };
+      const malD = porSerie.D && porSerie.D.estado === 'error' ? porSerie.D.error : null;
+      if (malD) { r.errorD = malD; await fb('POST', 'buscaflor/robotAvisos', { fecha: ahoraISO(), tipo: 'facturacion', mes, texto: 'Los albaranes C de ' + mes + ' no se han podido facturar en la serie D: ' + malD, nivel: 'bad', visto: false }).catch(() => {}); }
       // Comprobación: vuelve a mirar cuántos albaranes del mes quedan sin facturar
       if (r.estado === 'facturado') { fase = 'Comprobando…'; pintar(); await espera(3000);
         try { const c = await conMarco(doc => pendientesDelMes(doc).then(x => x.filas.length), 'ventas/facturacion/albaranes-automatica'); r.pendientesDespues = c; } catch (e) { r.pendientesDespues = 'sin comprobar: ' + (e.message || e); } }
@@ -1652,6 +1725,7 @@
           const pf = await fb('GET', RUTA_FACT); const mes = ahoraISO().slice(0, 7);
           if (!pf || pf.mes !== mes) { await hacerFacturacionMes(); return; }
         } }
+      { const fp = await fb('GET', RUTA_FACT_PRUEBA); if (fp && fp.estado === 'pedida') { await ensayarFacturacion(fp); return; } }
       const pc = await fb('GET', RUTA_CAT);
       const hoyC = ahoraISO().slice(0, 10), mC = new Date().getHours() * 60 + new Date().getMinutes();
       if (pc && pc.pedido && pc.estado === 'pedido' && (!pc.atendido || pc.pedido > pc.atendido)) { await subirCatalogo(pc.pedido); return; }
