@@ -261,6 +261,11 @@
           docs[k] = Object.assign({}, det, h, { tipo, fecha: f, leido: (prev && det === prev && prev.leido) || ahoraISO() });
         }
       }
+      // Un documento que ya no sale en la lista de AmbarX (facturado o cambiado después) se conserva si ya tiene entrega: su firma y su cobro lo necesitan
+      if (Object.keys(previos).some(k => !docs[k])) {
+        const conEntrega = await fbClaves(RUTA_REP + '/' + f + '/entregas');
+        conEntrega.forEach(k => { if (!docs[k] && previos[k] && previos[k].num) docs[k] = previos[k]; });
+      }
       fase = 'Reparto: subiendo…'; pintar();
       await fb('PUT', RUTA_REP + '/' + f + '/docs', docs);
       await fb('PUT', RUTA_REP + '/' + f + '/leido', ahoraISO());
