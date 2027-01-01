@@ -857,7 +857,7 @@
     if (!cobrar) { cancelar(); throw new Error('No encuentro el botón «Cobrar»'); }
     cobrar.click();
     const fin = await hastaQue(() => !hondo(doc, 'vaadin-date-picker').some(e => e.label === 'Fecha cobro'), 20000);
-    if (!fin) throw new Error('AmbarX no ha cerrado la ventana de cobro');
+    if (!fin) throw Object.assign(new Error('AmbarX no ha cerrado la ventana de cobro: mira si el cobro está apuntado'), { dudoso: true });
     await espera(1500);
     return 'cobrado';
   }
@@ -914,6 +914,9 @@
         a.n = Object.assign({}, a.n || {}); a.errores = Object.assign({}, a.errores || {});
         // Una entrega de un documento que no está en el reparto de ese día no se toca en AmbarX: queda como error para revisarla
         if (!d.num) {
+          // Puede ser que aún no se haya leído de AmbarX: se vuelve a mirar cada 10 minutos, y a la hora se deja como error
+          a.sinDoc = (a.sinDoc || 0) + 1;
+          if (a.sinDoc < 6) { a.reintentoDesde = ahoraISO(); a.error = 'El documento no está en el reparto de ese día: se volverá a mirar'; await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a); continue; }
           const q = pasos(Object.assign({}, e, { ambarx: a }));
           ['firma', 'cobro', 'email', 'pdf', 'obs', 'recibi'].forEach(x => { if (q[x]) a[x] = 'error'; });
           a.obsReint = 1; a.error = 'El documento no está en el reparto de ese día: revísalo a mano';
@@ -982,13 +985,19 @@
           const co = e.cobro || {};
           if (!d.num) throw new Error('El documento no está en el reparto de ese día: apunta el cobro a mano');
           if (+d.total > 0 && +co.importe > +d.total + 0.01) throw new Error('El cobro (' + co.importe + ') es mayor que el documento (' + d.total + '): apúntalo a mano');
-          // Marca aparte, que los repartidores no pueden borrar: un mismo documento no se cobra dos veces solo
-          const rutaCobro = 'buscaflor/cobrosRobot/' + String(num).replace(/[.#$\[\]\/]/g, '-'), yaCobrado = await fb('GET', rutaCobro);
-          if (yaCobrado) throw new Error('El robot ya apuntó un cobro de ' + yaCobrado.importe + ' en este documento el ' + String(yaCobrado.hora || '').slice(0, 16).replace('T', ' ') + ': revísalo a mano');
+          // Marca aparte, que los repartidores no pueden borrar. Se escribe ANTES de cobrar: si algo se corta, no se repite el cobro solo
+          const rutaCobro = 'buscaflor/cobrosRobot/' + f + '/' + k, previo = await fb('GET', rutaCobro);
+          if (previo && previo.estado === 'hecho' && previo.forma === co.forma && Math.abs(+previo.importe - +co.importe) < 0.01) { a.cobro = 'cobrado'; a.cobroHora = previo.hora; return; }   // ya lo apuntó él mismo
+          if (previo) throw new Error(previo.estado === 'hecho' ? 'El robot ya apuntó un cobro de ' + previo.importe + ' en este documento: revísalo a mano' : 'Un cobro de ' + previo.importe + ' pudo quedarse a medias: mira en AmbarX si está apuntado');
+          const marca = { estado: 'empezado', quien: Math.random().toString(36).slice(2), importe: +co.importe, forma: co.forma, hora: ahoraISO() };
+          await fb('PUT', rutaCobro, marca);
+          await espera(1500);
+          if (((await fb('GET', rutaCobro)) || {}).quien !== marca.quien) throw new Error('Otro ordenador está apuntando este cobro');
           fase = 'Cobro de ' + num + ' en AmbarX…'; pintar();
-          a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma]), ruta);
+          try { a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma]), ruta); }
+          catch (err) { if (!err.dudoso) await fb('PUT', rutaCobro, null).catch(() => {}); throw err; }   // falló antes de pulsar «Cobrar»: se puede reintentar
           a.cobroHora = ahoraISO();
-          await fb('PUT', rutaCobro, { importe: +co.importe, forma: co.forma || '', hora: a.cobroHora, fecha: f }).catch(() => {});
+          await fb('PUT', rutaCobro, a.cobro === 'yaCobrado' ? null : Object.assign(marca, { estado: 'hecho', hora: a.cobroHora })).catch(() => {});
         });
         p = pasos(Object.assign({}, e, { ambarx: a }));
         if (p.email && a.email === 'sinConfirmar') {
@@ -1046,7 +1055,9 @@
           await conMarco(doc => adjuntarEnAmbarx(doc, b64aBytes(rec), 'Recibi_' + String(num).replace('-', '') + '.pdf'), ruta);
           a.recibi = 'adjunto'; a.recibiHora = ahoraISO();
         });
-        a.error = Object.values(a.errores).join(' · ') || null;
+        a.error = Object.values(a.errores).join(' · ') || null; delete a.sinDoc;
+        // Si mientras tanto la entrega se ha deshecho o se ha hecho otra, esto ya no es suyo
+        if ((await fb('GET', RUTA_REP + '/' + f + '/entregas/' + k + '/hora')) !== (e.hora === undefined ? null : e.hora)) continue;
         await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);
       }
       ultimo = { hora: ahoraISO(), n: pend.length, que: 'entregas a AmbarX' };

@@ -1378,7 +1378,7 @@ async function sesion() {
   // Teclado real para el script (p. ej. la CCO de «Enviar email», que no admite texto puesto por código)
   await page.exposeFunction('bfTeclear', async (texto, teclas) => { await page.keyboard.type(String(texto), { delay: 40 }); for (const t of (teclas || [])) { await espera(600); await page.keyboard.press(t); } await espera(600); return true; }).catch(e => log('bfTeclear:', e.message));
   // La clave de Firebase del robot se la pasa al script de su propio Chrome (solo en la página principal), para que no dependa de un inicio de sesión que caduca
-  { const kf = claveFb(); if (kf) await page.evaluateOnNewDocument(k => { if (window.top === window.self) window.__bfClave = k; }, kf); }
+  { const kf = claveFb(); if (kf) await page.evaluateOnNewDocument((k, o) => { if (window.top === window.self && location.origin === o) window.__bfClave = k; }, kf, new URL(URL_AMBARX).origin); }
   await page.evaluateOnNewDocument(c => { if (window.top === window.self) { try { (0, eval)(c); } catch (e) { console.error('[bf-robot] script', e); } } }, codigo);
   page.on('console', m => { const t = m.text(); if (/\[bf-|Error/i.test(t)) log('página:', t.slice(0, 300)); });
   page.on('dialog', d => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return; } log('Diálogo (' + d.type() + '):', d.message().slice(0, 200)); d.dismiss().catch(() => {}); });

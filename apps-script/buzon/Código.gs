@@ -1811,6 +1811,7 @@ const KN_DOCS = { AWB: 'AWB', CR: 'CR', WH: 'Recibo bodega' };
 const KN_UTIL = /^(AWB|CR)[ _-].*\.pdf$/i;                 // adjuntos de K+N que sí se guardan en la carpeta del vuelo
 // Recibo de bodega (peso real de cada finca): K+N lo adjunta SIN prefijo, solo "<guía>_<número>.pdf"
 const KN_RECIBO = /^\d{3}-?\d{8}_\d{6,}\.pdf$|recibo.*bodega|warehouse|^WH[ _-]/i;
+const KN_DOMINIO = /^https:\/\/(?:[a-z0-9-]+\.)*kuehne-nagel\.com\//i;   // solo se descarga de su web
 const KN_FACTURA = /factura|invoice|credit note|nota de cr[eé]dito/i;
 
 // Formato nuevo de K+N (oct-2026, "Faster downloads"): enlaces de descarga directa con el nombre del documento
@@ -1849,6 +1850,7 @@ function descargarEnlacesKN_(msg, awb, from, proveedor, fecha, ctx, guardados) {
   let fallos = 0;
   Object.keys(KN_DOCS).forEach(cod => {
     if (!enlaces[cod]) return;
+    if (!KN_DOMINIO.test(enlaces[cod])) { fallos++; Logger.log('KN ' + cod + ': el enlace no es de Kuehne+Nagel'); return; }
     try {
       const r = bajarPdfKN_(enlaces[cod]);
       if (!r.ok) { fallos++; Logger.log('KN ' + cod + ': ' + r.codigo); return; }
@@ -2855,7 +2857,7 @@ function cargarContexto_() {
 
 /** Filas para una hoja: los textos que llegan de fuera (asuntos, proveedores, nombres de archivo…) se guardan siempre como texto. */
 function hojaTexto_(filas) {
-  return filas.map(f => f.map(v => typeof v === 'string' && /^(?:[=+]|[-@][A-Za-z(])/.test(v) ? "'" + v : v));
+  return filas.map(f => f.map(v => typeof v === 'string' && /^\s*[=+\-@]/.test(v) && !/^\s*-[\d.,]+\s*$/.test(v) ? "'" + v : v));
 }
 
 function guardarContexto_(ctx) {

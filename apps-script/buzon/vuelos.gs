@@ -1084,7 +1084,7 @@ function urlsMasterSaftec_(awb, texto) {
   const t = String(texto || '');
   (t.match(/https?:\/\/tracking\.saftec\.com\.ec\/attachs\/[^"'<>]*?inv\.pdf/gi) || []).forEach(add);
   (t.match(/url=(https?%3A%2F%2Ftracking\.saftec\.com\.ec[^&"'<>]*)/gi) || []).forEach(x => {
-    try { const u = decodeURIComponent(x.replace(/^url=/i, '')); if (/inv\.pdf/i.test(u)) add(u); } catch (e) {}
+    try { const u = decodeURIComponent(x.replace(/^url=/i, '')); if (/^https?:\/\/tracking\.saftec\.com\.ec\//i.test(u) && /inv\.pdf/i.test(u)) add(u); } catch (e) {}
   });
   const d = String(awb || '').replace(/\D/g, '');
   if (d.length === 11) add('https://tracking.saftec.com.ec/attachs/' + d.slice(0, 3) + '-' + d.slice(3, 7) + '%20' + d.slice(7) + '/inv.pdf');
