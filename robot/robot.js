@@ -783,46 +783,6 @@ async function probarFormatoEmail(browser) {
   finally { if (page) await page.close().catch(() => {}); }
 }
 
-// UNA VEZ (02-12-2026): alta de cliente M PILAR RODRIGUEZ TOAJAS, fase 1 SOLO LECTURA. Busca el NIF en la lista de clientes
-// y mira la ficha de cliente nuevo (campos de cada sección + capturas). No pulsa Guardar. Marca: alta-cliente.txt
-async function altaClienteMirar(browser) {
-  const marca = path.join(DIR, 'alta-cliente.txt');
-  if (fs.existsSync(marca)) return;
-  fs.writeFileSync(marca, 'en curso ' + ahoraLocal() + '\r\n');
-  const NIF = '28741578L';
-  const volcar = new Function(HONDO + `const sel='vaadin-text-field,vaadin-text-area,vaadin-email-field,vaadin-integer-field,vaadin-number-field,vaadin-combo-box,vaadin-select,vaadin-checkbox,vaadin-date-picker';
-    return hondo(document,sel).filter(vis).map(c=>c.localName.replace('vaadin-','')+' | '+(c.label||c.getAttribute('aria-label')||c.getAttribute('placeholder')||'')+' | '+(typeof c.value==='object'?'':String(c.value==null?'':c.value).slice(0,60))+(c.required?' | OBLIGATORIO':''));`);
-  let page = null, out = [];
-  try {
-    page = await browser.newPage();
-    await abrirAmbarx(page);
-    // 1) lista de clientes: buscar el NIF
-    await irAmbarx(page, 'clientes'); await espera(4000);
-    const hay = await page.evaluate(new Function(HONDO + "const f=hondo(document,'vaadin-text-field').filter(vis)[0]; if(!f) return false; f.inputElement.focus(); f.inputElement.select(); return true;"));
-    if (hay) { await page.keyboard.type(NIF); await page.keyboard.press('Enter'); await espera(5000); }
-    const lista = await page.evaluate(() => (document.body.innerText || '').slice(0, 3000)).catch(() => '');
-    const grid = await page.evaluate(new Function(HONDO + "return hondo(document,'vaadin-grid-cell-content').map(c=>(c.textContent||'').trim()).filter(Boolean).slice(0,200).join(' · ');")).catch(() => '');
-    await page.screenshot({ path: path.join(DIR, 'alta-cliente-lista.png') }).catch(() => {});
-    out.push('BUSQUEDA (campo encontrado: ' + hay + ')', 'GRID: ' + grid, 'TEXTO: ' + lista.replace(/\s+/g, ' ').slice(0, 1500));
-    // 2) ficha de cliente nuevo (sin guardar)
-    await irAmbarx(page, 'clientes/nuevo'); await espera(5000);
-    out.push('', 'NUEVO - inicial:', ...(await page.evaluate(volcar)));
-    await page.screenshot({ path: path.join(DIR, 'alta-cliente-nuevo-0.png') }).catch(() => {});
-    const SECC = ['Información general', 'Datos comerciales', 'Datos fiscales', 'Configuración'];
-    for (let i = 0; i < SECC.length; i++) {
-      const ok = await page.evaluate(new Function('nom', HONDO + "const el=hondo(document,'*').filter(e=>vis(e)&&(e.textContent||'').trim()===nom&&![...e.children].some(c=>(c.textContent||'').trim()===nom)).pop(); if(!el) return false; (el.closest('vaadin-tab, vaadin-button, vaadin-details-summary, vaadin-side-nav-item, a, [role=tab], [role=button]')||el).click(); return true;"), SECC[i]);
-      await espera(2000);
-      out.push('', 'NUEVO - ' + SECC[i] + (ok ? '' : ' (no la encuentro)') + ':', ...(await page.evaluate(volcar)));
-      await page.screenshot({ path: path.join(DIR, 'alta-cliente-nuevo-' + (i + 1) + '.png') }).catch(() => {});
-    }
-    const botones = await page.evaluate(new Function(HONDO + "return hondo(document,'vaadin-button').filter(vis).map(b=>(b.textContent||'').trim()||((b.querySelector('vaadin-icon')||{}).icon||'')).filter(Boolean).join(' · ');"));
-    out.push('', 'BOTONES: ' + botones);
-    fs.writeFileSync(marca, 'hecho ' + ahoraLocal() + '\r\n' + out.join('\r\n') + '\r\n');
-    log('Alta cliente (mirar): hecho, sin guardar');
-  } catch (e) { log('Alta cliente (mirar): error', e.message); fs.appendFileSync(marca, out.join('\r\n') + '\r\nerror ' + e.message + '\r\n'); }
-  finally { if (page) await page.close().catch(() => {}); }
-}
-
 // Alta de artículos pedida desde Claude (09-12-2026): buscaflor/peticiones/altaArticulos =
 // { estado: 'pedida', items: { <clave>: { codigo, descripcion } } }. Da de alta UN artículo por vuelta (AmbarX va lento)
 // y marca cada uno: estado 'creado' | 'yaExiste' | 'error'. Al acabar, estado 'hecha'.
@@ -1460,7 +1420,6 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await renombrarArticulosPedidos(browser).catch(e => log('Renombrar artículos:', e.message));
       if (!VISIBLE && !cobOcupado) await cambiarPvpPedidos(browser).catch(e => log('Cambiar P.V.P.:', e.message));
       if (!VISIBLE && !cobOcupado) await altaProveedoresPedidos(browser).catch(e => log('Alta de proveedores:', e.message));
-      if (!VISIBLE && !cobOcupado) await altaClienteMirar(browser).catch(e => log('Alta cliente:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
       if (!VISIBLE && !cobOcupado) await probarCcoEmail(browser).catch(e => log('Prueba CCO:', e.message));
       if (!VISIBLE && !cobOcupado) await probarFormatoEmail(browser).catch(e => log('Prueba formato:', e.message));
