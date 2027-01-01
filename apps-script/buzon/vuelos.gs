@@ -1542,7 +1542,7 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
       return [t, titulo_(g.variedad), g.medida, porTallo ? g.st : Math.round(g.st / tp * 100) / 100, g.prov.map(titulo_).join(', '), fob, fl, vaT, paT, coste]
         .concat(VUELOS.MARGENES.map(x => coste / (1 - x)));   // precio de venta para ganar ese margen sobre la venta
     });
-    sh.getRange(r, 1, vals.length, NC).setValues(vals).setFontSize(9).setFontFamily('Arial').setBorder(true, true, true, true, true, true);
+    sh.getRange(r, 1, vals.length, NC).setValues(hojaTexto_(vals)).setFontSize(9).setFontFamily('Arial').setBorder(true, true, true, true, true, true);
     // Vallinoto, palet, coste y precio con FÓRMULAS que dependen de la fila 2 (palets definitivos editables)
     sh.getRange(r, 8, vals.length, NC - 7).setFormulas(vals.map((_, i) => {
       const f = r + i;
@@ -1586,7 +1586,7 @@ function crearInventario_(awb, carpeta, semana, m, fincas, fleteUsd, origenFlete
   ]).concat(notaTope ? [notaTope] : []).concat(m.sin_master ? ['Sin Master Invoice: las facturas de fincas suman las ' + piezas + ' cajas de la guía; cuando llegue la Master se rehace.'] : [])
     .concat(avisos.map(a => 'REVISAR: ' + a));
   r++;
-  notas.forEach(n => { sh.getRange(r, 1).setValue(n).setFontSize(8).setFontFamily('Arial'); r++; });
+  notas.forEach(n => { sh.getRange(r, 1).setValue(hojaTexto_([[n]])[0][0]).setFontSize(8).setFontFamily('Arial'); r++; });
   [16, 20, 9, 9, 26, 9, 9, 11, 9, 13].concat(VUELOS.MARGENES.map(() => 14)).forEach((w, i) => sh.setColumnWidth(i + 1, w * 7));
   SpreadsheetApp.flush();
   const xlsx = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx', {
@@ -2352,7 +2352,7 @@ function guardarPrecios_(p) {
   const sh = hojaPrecios_();
   const vals = Object.keys(p).sort().map(k => [k, p[k].usd, p[k].awb]);
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
-  if (vals.length) sh.getRange(2, 1, vals.length, 3).setValues(vals);
+  if (vals.length) sh.getRange(2, 1, vals.length, 3).setValues(hojaTexto_(vals));
 }
 const MAX_ERRORES_LECTURA = 6;   // 11-12-2026: un documento que falla 6 veces (p. ej. PDF vacío) deja de reintentarse cada hora
 // Facturas de rosas ya leídas con las líneas mal, corregidas a mano con el PDF: id de Drive → [variedad, medida, ramos de 25, USD/tallo]
@@ -2392,7 +2392,7 @@ function cargarDocs_() {
 function guardarDoc_(file, awb, d) {
   let json = JSON.stringify(d.data);
   if (json.length > 45000) json = json.slice(0, 45000);
-  hojaDocs_().appendRow([file.getId(), awb, d.tipo, file.getName(), json, new Date()]);
+  hojaDocs_().appendRow(hojaTexto_([[file.getId(), awb, d.tipo, file.getName(), json, new Date()]])[0]);
 }
 function filaVuelo_(sh, awb) {
   if (sh.getLastRow() < 2) return 0;
@@ -2403,7 +2403,7 @@ function filaVuelo_(sh, awb) {
 function actualizarVuelo_(sh, fila, awb, estado, url, firma, avisoMaster) {
   const vals = [[awb, new Date(), url || (fila ? sh.getRange(fila, 3).getValue() : ''), estado,
     avisoMaster || (fila ? sh.getRange(fila, 5).getValue() : ''), firma || (fila ? sh.getRange(fila, 6).getValue() : '')]];
-  if (fila) sh.getRange(fila, 1, 1, 6).setValues(vals); else sh.appendRow(vals[0]);
+  if (fila) sh.getRange(fila, 1, 1, 6).setValues(hojaTexto_(vals)); else sh.appendRow(hojaTexto_(vals)[0]);
 }
 
 /** Marca en la app de pedidos (Firebase buscaflor/vuelos/<guía>) el inventario del vuelo. Solo añade/cambia esos campos. */

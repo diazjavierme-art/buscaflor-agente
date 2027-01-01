@@ -239,7 +239,7 @@ function vInsertarMes_(sh, etiquetaMes, filas) {
     const modelo = filaSub - 1;
     sh.insertRowsBefore(filaSub, filas.length);
     sh.getRange(modelo, 1, 1, N).copyTo(sh.getRange(filaSub, 1, filas.length, N), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-    sh.getRange(filaSub, 1, filas.length, N).setValues(filas);
+    sh.getRange(filaSub, 1, filas.length, N).setValues(hojaTexto_(filas));
     filaIni = filaCab + 1;
     filaSub += filas.length;
   } else {
@@ -262,7 +262,7 @@ function vInsertarMes_(sh, etiquetaMes, filas) {
     sh.getRange(filaCab, 1).setValue(cab);
     filaIni = filaCab + 1;
     fmt(factModelo, filaIni, filas.length);
-    sh.getRange(filaIni, 1, filas.length, N).setValues(filas);
+    sh.getRange(filaIni, 1, filas.length, N).setValues(hojaTexto_(filas));
     filaSub = filaIni + filas.length;
     fmt(subModelo, filaSub);
   }

@@ -13,6 +13,7 @@ const VISIBLE = process.argv.includes('--visible') || CFG.visible === true;
 const URL_AMBARX = (CFG.ambarxUrl || 'http://localhost:9070/AmbarX/').replace(/\/?$/, '/');
 const URL_SCRIPT = 'https://raw.githubusercontent.com/diazjavierme-art/buscaflor-agente/main/stock-ambarx-buscaflor.user.js';
 const URL_PDFLIB = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+const SHA_PDFLIB = '0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f';   // la de pdf-lib 1.17.1 en npm
 const PERFIL = CFG.perfil || path.join(DIR, 'perfil');
 const LOG = path.join(DIR, 'robot.log');
 const espera = ms => new Promise(r => setTimeout(r, ms));
@@ -30,11 +31,14 @@ let codigo = '', version = '';
 async function bajarScript() {
   try {
     const [s, p] = await Promise.all([fetch(URL_SCRIPT + '?t=' + Date.now()).then(r => { if (!r.ok) throw new Error('script HTTP ' + r.status); return r.text(); }),
-                                      fetch(URL_PDFLIB).then(r => { if (!r.ok) throw new Error('pdf-lib HTTP ' + r.status); return r.text(); })]);
+                                      fetch(URL_PDFLIB).then(r => { if (!r.ok) throw new Error('pdf-lib HTTP ' + r.status); return r.arrayBuffer(); }).then(b => {
+                                        const buf = Buffer.from(b), sha = require('crypto').createHash('sha256').update(buf).digest('hex');
+                                        if (sha !== SHA_PDFLIB) throw new Error('pdf-lib no es la copia esperada: no la uso');
+                                        return buf.toString('utf8'); })]);
     const v = (s.match(/@version\s+([\d.]+)/) || [])[1] || '?';
     const envuelto = p + '\n;(function(){ var arrancar = function(){ if (window.__bfRobot) return; window.__bfRobot = 1;\n' + s +
       '\n}; if (document.readyState === "complete" || document.readyState === "interactive") setTimeout(arrancar, 1500); else document.addEventListener("DOMContentLoaded", function(){ setTimeout(arrancar, 1500); }); })();';
-    try { fs.writeFileSync(path.join(DIR, 'script-cache.js'), envuelto); } catch (e) {}
+    try { const fc = path.join(DIR, 'script-cache.js'); fs.writeFileSync(fc + '.tmp', envuelto); fs.renameSync(fc + '.tmp', fc); } catch (e) {}
     const cambio = v !== version; codigo = envuelto; version = v; return cambio;
   } catch (e) {
     log('No se pudo descargar el script:', e.message);
