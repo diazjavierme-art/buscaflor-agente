@@ -232,7 +232,7 @@ function lista(){
     .filter(function(d){ return !(d.tipo==='factura' && d.origen && !/directa/i.test(d.origen)); });
 }
 function ordenar(arr, com){
-  var o = (S.orden && S.orden[com]) || [];
+  var o = (S.orden && S.orden[com]) || []; if(!Array.isArray(o)) o = [];   // el orden es una lista: cualquier otra cosa se ignora
   if(!o.length && arr.length>1) o = rutaAuto(arr);
   arr.sort(function(a,b){ var ia=o.indexOf(a.k), ib=o.indexOf(b.k); if(ia<0) ia=999; if(ib<0) ib=999; return ia-ib; });
   calcEta(arr, com);
@@ -313,7 +313,7 @@ function pintar(){
   if (S.vista !== 'lista') return;
   var app=document.getElementById('app');
   var docs=lista();
-  if (S.bloqueado) { app.innerHTML='<div class="vacio">Este móvil no tiene acceso al reparto.<br>Pide en la oficina que te den acceso.<br><br><button class="btn" onclick="firebase.auth().signOut()">Salir</button></div>'; return; }
+  if (S.bloqueado) { app.innerHTML='<div class="vacio">Este móvil no tiene acceso al reparto.<br>Pide en la oficina que te den acceso.<br><br><button class="btn" onclick="salirSesion()">Salir</button></div>'; return; }
   if (!esOficina()) return pintarRepartidor(app, docs);
   pintarOficina(app, docs);
 }
@@ -564,7 +564,7 @@ function guardarDir(k){
 }
 function deshacer(k){
   if(!confirm('¿Quitar la entrega (firma y cobro) de este documento?')) return;
-  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k).remove().then(function(){ cerrarVelo(); toast('Entrega quitada'); });
+  db.ref('buscaflor/reparto/'+S.fecha+'/entregas/'+k).remove().then(function(){ cerrarVelo(); toast('Entrega quitada'); }, function(){ toast('No se ha podido quitar: pídelo en la oficina'); });
 }
 function reasignar(k){
   var r=reps(), d=S.docs[k];
@@ -620,6 +620,14 @@ function entregar(k){
 // Borrador: lo que se va rellenando (firma incluida) queda en el móvil hasta «Guardar entrega».
 // Pendiente: lo ya guardado queda en el móvil hasta que Firebase confirma; si se cierra la app sin cobertura, se envía al abrirla.
 var LS_BORR='bf_rep_borrador', LS_PEND='bf_rep_pendiente';
+// Al cerrar sesión no se quedan firmas ni nombres en el móvil. Lo que está sin enviar se avisa antes.
+function salirSesion(){
+  var pend={}; try{ pend=JSON.parse(localStorage.getItem(LS_PEND)||'{}')||{}; }catch(e){}
+  var n=Object.keys(pend).length;
+  if(n && !confirm('Quedan '+n+' entregas sin enviar en este móvil. Si cierras sesión se pierden. ¿Cerrar de todas formas?')) return;
+  try{ localStorage.removeItem(LS_BORR); localStorage.removeItem(LS_PEND); localStorage.removeItem('bfCliEnt'); }catch(e){}
+  firebase.auth().signOut();
+}
 function claveEnt(fecha,k){ return fecha+'|'+k; }
 function leerLocal(n){ try{ return JSON.parse(localStorage.getItem(n)||'{}')||{}; }catch(e){ return {}; } }
 function ponerLocal(n,c,v){ try{ var o=leerLocal(n); if(v==null) delete o[c]; else o[c]=v; localStorage.setItem(n,JSON.stringify(o)); return true; }catch(e){ return false; } }
@@ -934,7 +942,7 @@ function menu(){
     (S.esRep && !(S.perm&&S.perm.oficina)?'':'<button class="btn primario" onclick="elegirQuien()">'+(S.esRep?'Ver como Oficina o como otro':'Ver como repartidor')+'</button>')+
     (esOficina()?'<button class="btn" onclick="caja()">Caja del día por repartidor</button>'+(soloReparto()?'':'<button class="btn" onclick="verRepartidores()">Repartidores y accesos</button><a class="btn" style="text-align:center;text-decoration:none" href="pedidos.html" onclick="bfIr(\'pedidos\');return false">Ir a la app de pedidos</a>'):'<button class="btn" onclick="pedirLectura();cerrarVelo()">'+ico('lect')+' Pedir lectura de AmbarX</button>')+
     (esApp()?'':'<button class="btn" onclick="try{localStorage.removeItem(\'bf_rep_noinst\')}catch(e){};cerrarVelo();pintarInstalar()">Instalar como app</button>')+
-    '<button class="btn peligro" onclick="firebase.auth().signOut()">Cerrar sesión</button><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
+    '<button class="btn peligro" onclick="salirSesion()">Cerrar sesión</button><button class="btn" onclick="cerrarVelo()">Cerrar</button></div>';
   velo(h);
 }
 function caja(){

@@ -93,9 +93,9 @@ nav .marca{display:none;align-items:center;justify-content:center;width:44px;hei
   }
   var previo=null; try{ previo=JSON.parse(localStorage.getItem('bf_permisos')||'null'); }catch(e){}
   // 19-12-2026: número rojo en la pestaña cuando la página avisa de algo (Resumen: etiquetas sin albarán ni factura)
-  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='aviso') return; var b=todos.filter(function(x){return x.dataset.t===d.tab;})[0]; if(!b) return;
+  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='aviso' || ev.origin!==location.origin) return; var b=todos.filter(function(x){return x.dataset.t===d.tab;})[0]; if(!b) return;
     var s=b.querySelector('.avisoN'); if(!d.n){ if(s) s.remove(); return; } if(!s){ s=document.createElement('span'); s.className='avisoN'; b.appendChild(s); } s.textContent=d.n>99?'99+':String(d.n); });
-  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='usuario') return;
+  window.addEventListener('message', function(ev){ var d=ev.data||{}; if(d.bf!=='usuario' || ev.origin!==location.origin) return;
     if(d.permisos){ var antes=JSON.stringify(previo); previo=d.permisos; if(d.permisos.javier && antes!==JSON.stringify(d.permisos) && todos.some(function(b){return b.style.display==='none';})) { location.reload(); return; } aplicar(d.permisos); }
     else if(d.sinResumen) aplicar({resumen:false}); });
   // 30-12-2026: una página pide pasar a otra pestaña (volver.js), en vez de abrirse dentro de la suya

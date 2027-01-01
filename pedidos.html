@@ -1851,7 +1851,7 @@ verTab(window.innerWidth>=900 ? 'pantalla' : 'abiertos');
     else if (arrancada) { location.reload(); }
     else { caja.style.display = 'flex'; salir.style.display = 'none'; document.getElementById('bfEmail').focus(); }
   });
-  salir.onclick = function(){ if (confirm('¿Cerrar sesión en este navegador?')) firebase.auth().signOut(); };
+  salir.onclick = function(){ if (confirm('¿Cerrar sesión en este navegador?')) { try{ localStorage.removeItem('bfCliEnt'); }catch(e){} firebase.auth().signOut(); } };
   document.getElementById('bfLoginForm').onsubmit = function(e){
     e.preventDefault();
     var m = document.getElementById('bfLoginMsg'); m.textContent = 'Entrando…';
