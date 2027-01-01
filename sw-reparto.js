@@ -1,6 +1,6 @@
 // Service worker de la app de reparto: la app se abre aunque haya poca cobertura.
 // La página va siempre primero a la red (para tener la versión nueva); si no hay red, usa la copia guardada.
-const CACHE = 'reparto-v1';
+const CACHE = 'reparto-v2';
 const BASE = ['reparto.html', 'reparto.webmanifest', 'icons/reparto-192.png', 'icons/reparto-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -12,8 +12,11 @@ self.addEventListener('fetch', e => {
   const esPagina = e.request.mode === 'navigate' || /reparto\.html$/.test(u.pathname);
   const esLib = /gstatic\.com|cdnjs\.cloudflare\.com|fonts\.(googleapis|gstatic)\.com/.test(u.host);
   if (esPagina) {
-    e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(k => k.put('reparto.html', c)); return r; })
+    e.respondWith(fetch(e.request).then(r => { const c = r.clone(); if (r.ok) caches.open(CACHE).then(k => k.put('reparto.html', c)); return r; })
       .catch(() => caches.match('reparto.html')));
+  } else if (u.origin === location.origin && /\.js$/.test(u.pathname)) {
+    // El código propio, también primero de la red: así las correcciones llegan a los móviles ya instalados
+    e.respondWith(fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(k => k.put(e.request, c)); } return r; }).catch(() => caches.match(e.request).then(m => m || Response.error())));
   } else if (esLib || u.origin === location.origin) {
     e.respondWith(caches.match(e.request).then(m => m || fetch(e.request).then(r => { if (r.ok || r.type === 'opaque') { const c = r.clone(); caches.open(CACHE).then(k => k.put(e.request, c)); } return r; })));
   }

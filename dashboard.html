@@ -846,7 +846,7 @@ function pintar(){
       tile('EBITDA / ventas '+ul, pct(R[ul].ebitda), eur(R[ul].ebitdaE), cmp('ebitda',1)) +
       tile('ROE '+ul, pct(R[ul].roe), 'Resultado sobre fondos propios', cmp('roe',1)) + tile('ROA '+ul, pct(R[ul].roa), 'Resultado de explotación sobre el activo', cmp('roa',1)) +
       tile('Días de cobro '+ul, num(R[ul].dias)+' d', 'Clientes ÷ ventas con IVA', cmp('dias',-1));
-    document.getElementById('tablaRatios').innerHTML='<table><tr><th>Ratio</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+DEF_R.map(function(d){
+    document.getElementById('tablaRatios').innerHTML='<table><tr><th>Ratio</th>'+ys.map(function(y){return '<th>'+esc(y)+'</th>';}).join('')+'</tr>'+DEF_R.map(function(d){
       return '<tr><td>'+d[1]+'</td>'+ys.map(function(y,i){ var v=R[y][d[0]], p=i?R[ys[i-1]][d[0]]:null, cl=d[0]==='crec'?(v==null?'':v>=0?'pos':'neg'):((p==null||v==null)?'':((v-p)*d[3]>0?'pos':(v-p)*d[3]<0?'neg':'')); return '<td class="'+cl+'">'+fmtR(v,d[2])+'</td>'; }).join('')+'</tr>';
     }).join('')+'</table>';
   }
@@ -858,13 +858,13 @@ function pintar(){
   barras('cMBAnio', ys.map(function(y){return {l:y, v:Math.round(R[y].mb*10)/10};}), {fmt:pct, fmtEje:function(v){return num(v)+'%';}, ref:obj.margenBrutoPct, titulo:'Margen bruto'});
   barras('cDias', ys.map(function(y){return {l:y, v:Math.round(R[y].dias)};}), {fmt:function(v){return num(v)+' días';}, ref:obj.diasCobro, titulo:'Días de cobro'});
   var CIF=[['ventas','Cifra de negocios'],['aprovisionamientos','Aprovisionamientos',-1],['otrosIngresos','Otros ingresos'],['personal','Personal',-1],['otrosGastos','Otros gastos explotación',-1],['amortizacion','Amortización',-1],['resultadoExplotacion','Resultado de explotación'],['resultadoAntesImpuestos','Resultado antes de impuestos'],['resultadoEjercicio','Resultado del ejercicio'],['totalActivo','Total activo'],['activoCorriente','Activo corriente'],['clientes','Clientes'],['efectivo','Efectivo'],['patrimonioNeto','Patrimonio neto'],['pasivoCorriente','Pasivo corriente']];
-  document.getElementById('tablaCifras').innerHTML='<h3>Cifras principales (€)</h3><table><tr><th>Concepto</th>'+ys.map(function(y){return '<th>'+y+'</th>';}).join('')+'</tr>'+CIF.map(function(c){ return '<tr><td>'+c[1]+'</td>'+ys.map(function(y){ var v=an[y][c[0]]*(c[2]||1); return '<td class="'+(v<0?'neg':'')+'">'+num(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</table>';
+  document.getElementById('tablaCifras').innerHTML='<h3>Cifras principales (€)</h3><table><tr><th>Concepto</th>'+ys.map(function(y){return '<th>'+esc(y)+'</th>';}).join('')+'</tr>'+CIF.map(function(c){ return '<tr><td>'+c[1]+'</td>'+ys.map(function(y){ var v=an[y][c[0]]*(c[2]||1); return '<td class="'+(v<0?'neg':'')+'">'+num(v)+'</td>'; }).join('')+'</tr>'; }).join('')+'</table>';
 
   /* CLIENTES VIGILADOS */
   var fd=function(f){ return f? f.slice(8)+'/'+f.slice(5,7) : ''; };
   var vig=arr(dash.vigilados).sort(function(a,b){return a.anual-b.anual;});
   var semD=sem.desde? Math.round((Date.now()-new Date(sem.hasta))/864e5) : null;
-  document.getElementById('vigEtq').innerHTML = 'Año: margen de 2026 calculado en octubre con el método anterior (sin transporte a clientes). Semana: '+(sem.desde?'del '+fd(sem.desde)+' al '+fd(sem.hasta)+(sem.parcial?' (parcial)':''):'—')+(semD>10?' · <b>de hace '+semD+' días: el control semanal la actualiza cada lunes.</b>':'');
+  document.getElementById('vigEtq').innerHTML = 'Año: margen de 2026 calculado en octubre con el método anterior (sin transporte a clientes). Semana: '+(sem.desde?'del '+esc(fd(sem.desde))+' al '+esc(fd(sem.hasta))+(sem.parcial?' (parcial)':''):'—')+(semD>10?' · <b>de hace '+semD+' días: el control semanal la actualiza cada lunes.</b>':'');
   document.getElementById('tVig').innerHTML = vig.length? '<table><tr><th>Cliente</th><th>Año</th><th>Semana</th>'+(vig.some(function(c){return c.mes!=null;})?'<th>Mes</th>':'')+'</tr>'+vig.map(function(c){ return '<tr><td>'+esc(c.cliente)+'</td><td class="'+(c.anual<0?'neg':'')+'">'+pct(c.anual)+'</td><td>'+(c.semana==null?'—':pct(c.semana))+'</td>'+(vig.some(function(x){return x.mes!=null;})?'<td>'+(c.mes==null?'—':pct(c.mes))+'</td>':'')+'</tr>'; }).join('')+'</table>' : '<div class="vacio">Sin datos.</div>';
 }
 

@@ -889,7 +889,7 @@ function pintarFuturos(fu){
         var disp=stockDisponible(c);
         return '<tr><td>'+esc(nombreArt(c))+' <span class="cod">#'+esc(c)+'</span></td><td>'+tot[c]+' <span class="sub">'+unidadDe(c)+'</span></td><td>'+nf(disp)+'</td><td>'+(cam[c]?nf(cam[c]):'—')+'</td><td class="'+(ped[c]?'exceso':'')+'">'+(ped[c]?nf(ped[c]):'—')+'</td></tr>';
       }).join('')+'</table><div class="nota">Stock libre = stock actual menos todo lo reservado por pedidos abiertos (hoy y próximos). En camino = lo que viene para estos pedidos en vuelos con inventario. En rojo, lo que hay que comprar.</div></details>';
-    return '<div class="dia-cab"><b>'+fmtFecha(f)+'</b><span class="sub">'+ids.length+' pedido'+(ids.length!==1?'s':'')+' · <a href="#" onclick="pdfPreparacion(\''+f+'\');return false;">PDF de preparación</a></span></div>'+tabla+ids.map(tarjeta).join('');
+    return '<div class="dia-cab"><b>'+fmtFecha(f)+'</b><span class="sub">'+ids.length+' pedido'+(ids.length!==1?'s':'')+' · <a href="#" onclick="pdfPreparacion(\''+String(f).replace(/[^\d-]/g,'')+'\');return false;">PDF de preparación</a></span></div>'+tabla+ids.map(tarjeta).join('');
   }).join('');
 }
 
@@ -1764,7 +1764,7 @@ function guardarPrecios(){
 function pintarAjustes(){
   var fi=document.getElementById('ajFirma'); if(document.activeElement!==fi) fi.value=firma();
   var G=(_config&&_config.gastoIA)||{}, meses=Object.keys(G).sort().reverse().slice(0,3);
-  document.getElementById('ajGasto').innerHTML = meses.length ? meses.map(function(m){ return '<div>'+m+': <b>'+(G[m].usd||0).toFixed(2).replace('.',',')+' $</b> en '+G[m].llamadas+' lecturas (unos '+((G[m].usd||0)/(G[m].llamadas||1)*100).toFixed(1).replace('.',',')+' céntimos de media)</div>'; }).join('') : 'Todavía no hay lecturas apuntadas.';
+  document.getElementById('ajGasto').innerHTML = meses.length ? meses.map(function(m){ return '<div>'+esc(m)+': <b>'+(+G[m].usd||0).toFixed(2).replace('.',',')+' $</b> en '+(+G[m].llamadas||0)+' lecturas (unos '+((G[m].usd||0)/(G[m].llamadas||1)*100).toFixed(1).replace('.',',')+' céntimos de media)</div>'; }).join('') : 'Todavía no hay lecturas apuntadas.';
   var rs=reglas();
   document.getElementById('ajReglas').innerHTML = rs.length ? rs.map(function(x,i){
     return '<div class="lin"><div class="lin-a">'+esc(x.texto)+'</div><button class="ico" style="width:34px;height:34px;font-size:15px;color:var(--rojo);" onclick="borrarRegla('+i+')" aria-label="Borrar regla">✕</button></div>';
