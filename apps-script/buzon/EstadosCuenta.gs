@@ -85,16 +85,17 @@ function atenderCobrosClientes() {
     var e = env[id] || {};
     if (e.estado !== 'pdfListo') return;
     try {
-      if (!e.para) throw new Error('El cliente no tiene email');
+      var para = ee_correos(String(e.para || '').split(/[,;\s]+/)), nombre = String(e.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!para.length) throw new Error('El cliente no tiene email');
       if (!e.pdf64) throw new Error('Falta el PDF');
       var hoy = Utilities.formatDate(new Date(), EC_ZONA, 'dd/MM/yyyy');
-      var pdf = Utilities.newBlob(Utilities.base64Decode(e.pdf64), 'application/pdf', 'Estado de cuenta ' + (e.nombre || e.cliente) + ' ' + hoy.replace(/\//g, '-') + '.pdf');
-      var cuerpo = 'Buenos días' + (e.nombre ? ', ' + e.nombre : '') + ':\n\n' +
+      var pdf = Utilities.newBlob(Utilities.base64Decode(e.pdf64), 'application/pdf', 'Estado de cuenta ' + (nombre || e.cliente) + ' ' + hoy.replace(/\//g, '-') + '.pdf');
+      var cuerpo = 'Buenos días' + (nombre ? ', ' + nombre : '') + ':\n\n' +
         'Le adjuntamos su estado de cuenta con Rosas de Buscaflor La Mejor S.L. a fecha ' + hoy + ', con el detalle de las facturas y albaranes pendientes de cobro' +
         (e.pendiente ? ' (total pendiente: ' + cc_eur(e.pendiente) + ')' : '') + '.\n\n' +
         'Si ya ha realizado algún pago que no aparezca, o ve cualquier diferencia, le agradeceríamos que nos lo indicara respondiendo a este correo.\n\n' +
         'Muchas gracias.\n\nUn saludo,\nAdministración · Rosas de Buscaflor La Mejor S.L.\nexpansion@rosasdebuscaflor.com';
-      GmailApp.sendEmail(e.para, 'Estado de cuenta · Rosas de Buscaflor · ' + hoy, cuerpo, { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, attachments: [pdf] });
+      GmailApp.sendEmail(para.join(','), 'Estado de cuenta · Rosas de Buscaflor · ' + hoy, cuerpo, { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, attachments: [pdf] });
       cc_fb('PATCH', 'envios/' + id, { estado: 'enviado', enviado: ec_ahora(), pdf64: null });
     } catch (err) { cc_fb('PATCH', 'envios/' + id, { estado: 'error', error: ee_err(err) }); }
   });

@@ -248,6 +248,7 @@ function ee_salidas(f, ent) {
       if (ent[k]) return;                                  // ya entregado (o intentado): lo lleva el paso de firma
       docs = docs || (ee_fb('GET', f + '/docs') || {});
       var d = docs[k] || {}, num = d.num || k, fact = d.tipo === 'factura';
+      if (prev && prev.estado === 'enviado' && Math.abs((+prev.total || 0) - (+d.total || 0)) < 0.005) return;   // ya lo tiene el cliente y no ha cambiado
       var reg = { salida: s.pedido || '', com: c, num: num, total: +d.total || 0, hora: ee_ahora() };
       var para = ee_correos(d.emails);
       try {

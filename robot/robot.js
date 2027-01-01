@@ -331,6 +331,7 @@ async function abrirAmbarx(page, motivo) {
   await esperarCarga(page, motivo);
 }
 async function irAmbarx(page, ruta) {
+  if (/[:\\]|^\/\//.test(String(ruta))) throw new Error('Ruta de AmbarX no válida');   // solo pantallas de AmbarX
   if (!/\/AmbarX\//.test(page.url())) await abrirAmbarx(page, ruta);
   // 01-12-2026: mientras AmbarX muestra «Cargando escritorio…» ignora la navegación (Verdnatura fallaba desde el 28-11).
   // Se espera a que termine de cargar (hasta ~60 s) y se comprueba que de verdad ha cambiado de pantalla; hasta 3 intentos.
@@ -446,7 +447,7 @@ async function grabarVerdnatura(browser) {
           filas.push(['VN-' + t.numero, 'AC', 'E', fecha, null, '149', String(t.numero), fecha, null, 'Verdnatura ' + (t.abono ? 'abono ' + t.numero + (t.abonoDe ? ' del ticket ' + t.abonoDe : '') : 'ticket ' + t.numero), String(e.codigo), ((e.desc ? e.desc + ' · ' : '') + l.nombre + ' · ' + (l.detalle || '')).slice(0, 100), cant, precio, null, null, null, 10, null, null]);
         }
         const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
-        const ruta = path.join(dirTmp, 'VN-' + t.numero + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
+        const ruta = path.join(dirTmp, 'VN-' + String(t.numero).replace(/[^\w-]/g, '_') + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
         const res = await importarPlantilla(page, ruta);
         const ac = ((/(AC\s+[A-Z]-\d+)/.exec(res) || [])[1]) || res;
         await fb('PATCH', 'buscaflor/verdnatura/tickets/' + t.numero, { estado: 'grabado', ambarx: ac, grabado: ahoraLocal(), por: 'robot', codigos, error: null });
@@ -476,7 +477,7 @@ async function grabarComprasNacionales(browser) {
         const [y, mo, d] = String(c.fecha).split('-').map(Number); const fecha = new Date(y, mo - 1, d);
         for (const l of c.lineas || []) filas.push(['CN-' + id, c.tipo || 'FC', 'E', fecha, null, String(c.proveedor), String(c.referencia), fecha, null, (c.nombre || '') + ' factura ' + c.referencia, String(l.codigo), String(l.descripcion || '').slice(0, 100), Number(l.cantidad), Number(l.precio), null, null, null, l.iva == null ? 10 : Number(l.iva), null, null]);
         const dirTmp = path.join(DIR, 'tmp'); fs.mkdirSync(dirTmp, { recursive: true });
-        const ruta = path.join(dirTmp, 'CN-' + id + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
+        const ruta = path.join(dirTmp, 'CN-' + String(id).replace(/[^\w-]/g, '_') + '.xlsx'); fs.writeFileSync(ruta, xlsx(filas));
         const res = await importarPlantilla(page, ruta);
         const ac = ((/((?:AC|FC)\s+[A-Z]-\d+)/.exec(res) || [])[1]) || res;
         await fb('PATCH', 'buscaflor/comprasNacionales/' + id, { estado: 'grabado', ambarx: ac, grabado: ahoraLocal(), por: 'robot', error: null });
