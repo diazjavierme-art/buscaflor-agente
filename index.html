@@ -1440,9 +1440,9 @@ function abrirListaPedidos(){
         ? ' · <span style="color:var(--oro);font-weight:600;">📅 entrega '+fmtFecha(p.fechaEntrega)+'</span>'
         : '';
       return '<div class="pedido-item">'+
-        '<div class="top"><span class="cliente">'+p.cliente+'</span><span class="cant">'+p.cantidad+'</span></div>'+
-        '<div class="variedad">'+p.nombre+'</div>'+
-        '<div class="meta">'+cuando+entrega+(p.nota?' · «'+p.nota+'»':'')+'</div>'+
+        '<div class="top"><span class="cliente">'+_escCat(p.cliente)+'</span><span class="cant">'+p.cantidad+'</span></div>'+
+        '<div class="variedad">'+_escCat(p.nombre)+'</div>'+
+        '<div class="meta">'+cuando+entrega+(p.nota?' · «'+_escCat(p.nota)+'»':'')+'</div>'+
         '<div class="acciones-pedido">'+
           '<button class="btn-entregar" onclick="marcarEntregado(\''+p.id+'\')">✓ Entregado</button>'+
           '<button class="btn-cancelar" onclick="cancelarPedido(\''+p.id+'\')">✕ Cancelar</button>'+
@@ -2123,7 +2123,7 @@ function leerCierreArchivo(e){
         procesarCierreTexto();
       }).catch(function(err){
         document.getElementById('cargandoCierre').classList.remove('activo');
-        document.getElementById('cierrePreview').innerHTML = '<div class="alerta"><b>Error leyendo el PDF:</b> '+err.message+'</div>';
+        document.getElementById('cierrePreview').innerHTML = '<div class="alerta"><b>Error leyendo el PDF:</b> '+_escCat(err.message)+'</div>';
       });
     };
     rd.readAsDataURL(file);
@@ -2646,15 +2646,15 @@ function abrirHistorico(){
       if(e.tipo==='cierre' && e.descuentos && e.descuentos.length){
         html += '<details><summary>Ver descuentos ('+e.descuentos.length+')</summary>';
         e.descuentos.forEach(function(d){
-          html += '<div class="det-linea">'+d.producto+': '+d.antes+' − '+d.cantidad+' = '+d.despues+'</div>';
+          html += '<div class="det-linea">'+_escCat(d.producto)+': '+d.antes+' − '+d.cantidad+' = '+d.despues+'</div>';
         });
         (e.sin_stock||[]).forEach(function(s){
-          html += '<div class="det-linea error">⚠ '+s.input+' ('+s.cantidad+') ignorada</div>';
+          html += '<div class="det-linea error">⚠ '+_escCat(s.input)+' ('+_escCat(s.cantidad)+') ignorada</div>';
         });
         html += '</details>';
       }
       if(e.tipo==='ajuste' && e.nota){
-        html += '<div class="det-linea" style="font-style:italic;">«'+e.nota+'»</div>';
+        html += '<div class="det-linea" style="font-style:italic;">«'+_escCat(e.nota)+'»</div>';
       }
       html += '</div>';
     });

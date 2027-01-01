@@ -139,8 +139,12 @@ function pintarFotos(){ var el=$('mFotos'); if(!el) return;
   el.innerHTML=S.f.fotos.map(function(x,i){ return '<div class="f"><img src="'+x.m+'" alt="Foto '+(i+1)+'"><button type="button" aria-label="Quitar foto '+(i+1)+'" onclick="S.f.fotos.splice('+i+',1);pintarFotos()"><span>×</span></button></div>'; }).join('')+
     (S.f.fotos.length<8?'<label class="masfoto">Hacer foto<input type="file" accept="image/*" capture="environment" onchange="ponerFotos(this)"></label><label class="masfoto">Elegir del móvil<input type="file" accept="image/*" multiple onchange="ponerFotos(this)"></label>':''); }
 function verFoto(src){ var v=document.createElement('div'); v.id='ver'; v.innerHTML='<img alt="Foto de la merma" src="'+src+'">'; v.onclick=function(){ v.remove(); }; document.body.appendChild(v); }
+// Partes y fotos los escribe cualquiera con «Equipo»: solo se admiten identificadores normales e imágenes incrustadas
+function imgSegura(s){ return typeof s==='string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(s) ? s : ''; }
+function fotosSeguras(o){ var r={}; Object.keys(o||{}).forEach(function(k){ if(/^f\d+$/.test(k) && imgSegura(o[k])) r[k]=o[k]; }); return r; }
+function clavesSeguras(o){ var r={}; Object.keys(o||{}).forEach(function(k){ if(/^[\w-]+$/.test(k) && o[k] && typeof o[k]==='object') r[k]=o[k]; }); return r; }
 function cargarMinis(){ [].forEach.call(document.querySelectorAll('[data-mini]'),function(el){ var id=el.dataset.mini; if(S.minis[id]) return; S.minis[id]={};
-  db.ref(RAIZ+'minis/'+id).once('value').then(function(s){ S.minis[id]=s.val()||{}; pintar(); },function(){ delete S.minis[id]; }); }); }
+  db.ref(RAIZ+'minis/'+id).once('value').then(function(s){ S.minis[id]=fotosSeguras(s.val()); pintar(); },function(){ delete S.minis[id]; }); }); }
 
 /* ---------- apuntar: proveedor → línea de su factura → «4 de 8» y fotos (Javier, 29-12) ---------- */
 function nueva(){ S.f={ tipo:'nave', fotos:[], unidad:'', motivo:'', flor:null, c:{} }; paso1(); }
@@ -266,7 +270,7 @@ function pintar(){
 }
 function wa(p){ return 'https://wa.me/?text='+encodeURIComponent('Buenos días. Les hemos enviado por correo una reclamación de calidad'+(p.factura?' de la factura '+p.factura:'')+': '+flor(p)+', '+cant(p)+'. '+(p.fotos?'Las fotos van en el correo. ':'')+'¿Nos pueden confirmar la nota de crédito? Gracias. Rosas de Buscaflor'); }
 function abrir(id){ var p=S.partes[id], m=S.minis[id]||{}, o=S.ofi[id]||{}; hoja(cab(esc(flor(p)),esc(cant(p)+' · '+p.motivo))+'<div class="fotos" style="margin-top:14px">'+Object.keys(m).sort().map(function(k){ return '<div class="f"><img src="'+m[k]+'" alt="Foto" style="cursor:zoom-in" onclick="grande(\''+id+'\',\''+k+'\',this.src)"></div>'; }).join('')+'</div>'+(S.perm.javier&&o.carpeta?'<a class="btn ancho" style="margin-top:14px" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/'+esc(o.carpeta)+'">Ver las fotos grandes en Drive</a>':'')); }
-function grande(id,k,mini){ db.ref(RAIZ+'fotos/'+id+'/'+k).once('value').then(function(s){ verFoto(s.val()||mini); },function(){ verFoto(mini); }); }
+function grande(id,k,mini){ db.ref(RAIZ+'fotos/'+id+'/'+k).once('value').then(function(s){ verFoto(imgSegura(s.val())||mini); },function(){ verFoto(mini); }); }
 function cerrarParte(id,estado,extra){ var up={}; up['mermas/partes/'+id+'/estado']=estado; up['mermas/cola/'+id]='parte'; Object.assign(up,extra||{}); return db.ref('buscaflor').update(up).then(null,function(e){ toast('No se ha guardado: '+e.message); }); }
 function descartar(id){ if(confirm('¿No reclamar esta merma al proveedor? Queda guardada igual.')) cerrarParte(id,'descartada'); }
 function abonada(id){ var im=(S.ofi[id]||{}).reclamado||importe(id); hoja(cab('Merma abonada',esc(flor(S.partes[id])))+'<label for="aImp">Importe que abonan ('+monedaDe(id)+')</label><input id="aImp" inputmode="decimal" value="'+(im?String(im).replace('.',','):'')+'"><button class="btn primario ancho" style="margin-top:16px" id="aOk">Guardar</button>');
@@ -307,7 +311,7 @@ function correo(f){
 function arrancar(p){
   S.perm=p; S.nombre=p.javier?'Javier':'';
   if(!p.javier&&!p.compartida&&p.com!=null) db.ref('buscaflor/configPedidos/repartidores/'+p.com+'/nombre').once('value').then(function(s){ S.nombre=s.val()||''; },function(){});
-  db.ref(RAIZ+'partes').orderByChild('fecha').limitToLast(200).on('value',function(s){ S.partes=s.val()||{}; S.listo=1; pintar(); avisar(); },function(e){ $('app').innerHTML='<div class="alerta mal">Sin acceso a las mermas: '+esc(e.message)+'</div>'; });
+  db.ref(RAIZ+'partes').orderByChild('fecha').limitToLast(200).on('value',function(s){ S.partes=clavesSeguras(s.val()); S.listo=1; pintar(); avisar(); },function(e){ $('app').innerHTML='<div class="alerta mal">Sin acceso a las mermas: '+esc(e.message)+'</div>'; });
   db.ref(RAIZ+'catalogo').once('value').then(function(s){ var c=s.val()||{}, lim=hoyISO(16); S.cat=Object.values(c.lineas||{}).filter(function(x){ return x.d>=lim; }); S.catProv=c.proveedores||{}; S.provs=null; if($('mRes')) buscar(); },function(){});
   if(p.javier){ db.ref(OFI+'partes').on('value',function(s){ S.ofi=s.val()||{}; pintar(); }); db.ref(OFI+'contactos').on('value',function(s){ S.contactos=s.val()||{}; });
     db.ref('buscaflor/fincas/contactos').once('value').then(function(s){ S.fincasCon=s.val()||{}; }); }

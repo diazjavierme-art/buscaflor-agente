@@ -420,6 +420,8 @@ function tagSalida(d){ var x=(S.envS||{})[d.k]; if(!x) return '';
   if(x.estado==='enviado') return '<span class="tag">Ha cambiado: se envía al firmar</span>';
   if(x.estado==='sinEmail') return '<span class="tag mal">Cliente sin email</span>';
   return ''; }
+// La firma la escribe el móvil del repartidor: solo se pinta si es de verdad una imagen incrustada
+function imgSegura(s){ return typeof s==='string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/.test(s) ? s : ''; }
 function textoSalida(c){
   var s=(S.salidas||{})[c]; if(!s) return '';
   var ks=Object.keys(s.docs||{}), env=0, sin=0, err=0;
@@ -487,7 +489,7 @@ function abrir(k){
   if (e) {
     h+='<label>Entrega</label><div class="nota">'+(e.estado==='incidencia'?'<b style="color:var(--rojo)">No entregado</b> · '+esc(e.motivo||''):'Entregado a las '+esc((e.hora||'').slice(11,16))+(e.recibe?' · recibe '+esc(e.recibe):'')+' · '+esc(textoCobro(e.cobro)))+(e.nota?'<br>Nota: '+esc(e.nota):'')+'<br>Por '+esc(e.por||'')+(e.movil?' · '+esc(e.movil):'')+(esOficina()&&e.cuenta?' · '+esc(e.cuenta):'')+
       (e.firmaHora?'<br>Firma añadida el '+esc(String(e.firmaHora).slice(8,10)+'/'+String(e.firmaHora).slice(5,7)+' a las '+String(e.firmaHora).slice(11,16))+' por '+esc(e.firmaPor||''):'')+'</div>'+
-      (e.firma?'<img class="firma-img" src="'+e.firma+'">':'')+
+      (imgSegura(e.firma)?'<img class="firma-img" src="'+imgSegura(e.firma)+'">':'')+
       '<div style="margin-top:6px">'+estadoAmbarx(e)+(e.reenviar?(e.reenviar.hecho?'<span class="tag ok">Reenviado '+esc(String(e.reenviar.hecho).slice(11,16))+'</span>':e.reenviar.error?'<span class="tag mal">Reenvío: '+esc(e.reenviar.error)+'</span>':'<span class="tag">Reenvío pedido…</span>'):'')+'</div>'+((e.ambarx||{}).para&&(e.ambarx.para.length)?'<div class="nota">Enviado a '+esc(e.ambarx.para.join(', '))+'</div>':'')+((e.ambarx||{}).error?'<div class="nota" style="color:var(--rojo)">'+esc(e.ambarx.error)+'</div>':'')+
       (esOficina() && e.ambarx && (e.ambarx.firma==='error'||e.ambarx.email==='error'||e.ambarx.cobro==='error'||e.ambarx.pdf==='error') ? '<div class="fila-btn"><button class="btn peq" onclick="reintentarAmbarx(\''+k+'\')">Reintentar en AmbarX</button></div>':'');
   }
