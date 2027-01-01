@@ -23,7 +23,7 @@ self.addEventListener('fetch', e => {
   if (esPagina) {
     e.respondWith(fetch(e.request).then(r => { const c = r.clone(); if (r.ok) caches.open(CACHE).then(k => k.put('reparto.html', c)); return r; })
       .catch(() => caches.match('reparto.html')));
-  } else if (u.origin === location.origin && /\.js$/.test(u.pathname)) {
+  } else if (u.origin === location.origin && /\.(js|css)$/.test(u.pathname)) {
     // El código propio, también primero de la red: así las correcciones llegan a los móviles ya instalados
     e.respondWith(fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(k => k.put(e.request, c)); } return r; }).catch(() => caches.match(e.request).then(m => m || Response.error())));
   } else if (esLib || u.origin === location.origin) {
