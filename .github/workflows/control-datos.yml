@@ -1,0 +1,27 @@
+# Red de seguridad: avisa (en rojo) si lo subido añade claves o datos personales.
+# Corre DESPUÉS de subir; el control que lo evita es .githooks/pre-commit.
+name: Control de datos
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Buscar claves y datos personales en lo añadido
+        env:
+          ANTES: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PRINCIPAL: origin/${{ github.event.repository.default_branch }}
+        run: |
+          # Rama nueva o historial reescrito: no hay «antes», se compara con la rama principal
+          if ! git cat-file -e "$ANTES^{commit}" 2>/dev/null; then ANTES=$(git merge-base "$PRINCIPAL" HEAD); fi
+          node .control/revisar.js "$ANTES"

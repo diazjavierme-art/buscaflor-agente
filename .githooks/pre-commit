@@ -1,0 +1,3 @@
+#!/bin/sh
+# Revisa claves y datos personales antes de guardar. Se activa una vez por copia: git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/.control/revisar.js"
