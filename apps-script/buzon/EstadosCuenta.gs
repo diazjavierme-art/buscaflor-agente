@@ -85,7 +85,7 @@ function atenderCobrosClientes() {
     var e = env[id] || {};
     if (e.estado !== 'pdfListo') return;
     try {
-      var para = ee_correos(String(e.para || '').split(/[,;\s]+/)), nombre = String(e.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      var para = ee_correos(String(e.para || '').split(/[,;]+/).map(function (x) { var m = x.match(/<([^<>]+)>\s*$/); return m ? m[1] : x; })), nombre = String(e.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!para.length) throw new Error('El cliente no tiene email');
       if (!e.pdf64) throw new Error('Falta el PDF');
       var hoy = Utilities.formatDate(new Date(), EC_ZONA, 'dd/MM/yyyy');
