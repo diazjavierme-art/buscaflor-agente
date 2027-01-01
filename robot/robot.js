@@ -38,6 +38,7 @@ async function bajarScript() {
     const v = (s.match(/@version\s+([\d.]+)/) || [])[1] || '?';
     const envuelto = p + '\n;(function(){ var arrancar = function(){ if (window.__bfRobot) return; window.__bfRobot = 1;\n' + s +
       '\n}; if (document.readyState === "complete" || document.readyState === "interactive") setTimeout(arrancar, 1500); else document.addEventListener("DOMContentLoaded", function(){ setTimeout(arrancar, 1500); }); })();';
+    new (require('vm').Script)(envuelto);   // si está cortado o mal escrito, salta aquí y se sigue con el que había
     try { const fc = path.join(DIR, 'script-cache.js'); fs.writeFileSync(fc + '.tmp', envuelto); fs.renameSync(fc + '.tmp', fc); } catch (e) {}
     const cambio = v !== version; codigo = envuelto; version = v; return cambio;
   } catch (e) {
@@ -1379,7 +1380,7 @@ async function sesion() {
   // Teclado real para el script (p. ej. la CCO de «Enviar email», que no admite texto puesto por código)
   await page.exposeFunction('bfTeclear', async (texto, teclas) => { await page.keyboard.type(String(texto), { delay: 40 }); for (const t of (teclas || [])) { await espera(600); await page.keyboard.press(t); } await espera(600); return true; }).catch(e => log('bfTeclear:', e.message));
   // La clave de Firebase del robot se la pasa al script de su propio Chrome (solo en la página principal), para que no dependa de un inicio de sesión que caduca
-  { const kf = claveFb(); if (kf) await page.evaluateOnNewDocument((k, o) => { if (window.top === window.self && location.origin === o) window.__bfClave = k; }, kf, new URL(URL_AMBARX).origin); }
+  { const kf = claveFb(); if (kf) await page.evaluateOnNewDocument((k, o) => { const u = new URL(o), local = h => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(h); if (window.top === window.self && (location.origin === o || (local(location.hostname) && local(u.hostname) && location.port === u.port))) window.__bfClave = k; }, kf, new URL(URL_AMBARX).origin); }
   await page.evaluateOnNewDocument(c => { if (window.top === window.self) { try { (0, eval)(c); } catch (e) { console.error('[bf-robot] script', e); } } }, codigo);
   page.on('console', m => { const t = m.text(); if (/\[bf-|Error/i.test(t)) log('página:', t.slice(0, 300)); });
   page.on('dialog', d => { if (d.type() === 'beforeunload') { d.accept().catch(() => {}); return; } log('Diálogo (' + d.type() + '):', d.message().slice(0, 200)); d.dismiss().catch(() => {}); });
@@ -1433,11 +1434,13 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await grabarVuelos(browser).catch(e => log('Vuelos:', e.message));
       if (!VISIBLE && !cobOcupado) await grabarComprasNacionales(browser).catch(e => log('Compras nacionales:', e.message));
       if (!VISIBLE && !cobOcupado) await revisarComprasMirar(browser).catch(e => log('Revisión compras:', e.message));
+      const cobAntes = cobOcupado;   // ¿venía algo a medias de la vuelta anterior?
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE && !cobOcupado) facturaVentaPedida(browser).catch(e => log('Factura de venta:', e.message));   // sin await: puede tardar más de 3 min
       if (!VISIBLE) leerHistoricoVentas(browser).catch(e => log('Histórico de ventas:', e.message));   // sin await: puede tardar más de 3 min
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
-      if (Date.now() - ultimaRevisionScript > 30 * 60000) {
+      const enFaena = cobAntes || await page.evaluate(() => !!(window.__bfOcupado && window.__bfOcupado())).catch(() => false);
+      if (Date.now() - ultimaRevisionScript > (enFaena ? 180 : 30) * 60000) {   // con algo a medias, se espera (como mucho 3 h)
         ultimaRevisionScript = Date.now();
         await actualizarRobot(); // si cambia, el vigilante de mtime reinicia el robot en ≤1 min
         if (await bajarScript()) { log('Hay versión nueva del script (' + version + '): reiniciando'); await browser.close().catch(() => {}); return; }
@@ -1480,6 +1483,9 @@ async function actualizarRobot() {
     const tmp = path.join(DIR, 'robot.nuevo.js');
     fs.writeFileSync(tmp, nuevo);
     require('child_process').execFileSync(process.execPath, ['--check', tmp], { timeout: 30000 });
+    // Además se carga entero de prueba (sin abrir nada): si está cortado o le falta una pieza, no llega al final y no se pone
+    const prueba = String(require('child_process').execFileSync(process.execPath, [tmp, '--comprobar'], { timeout: 60000, cwd: DIR }));
+    if (prueba.indexOf('robot-completo') < 0) throw new Error('la versión de GitHub no arranca entera: no la pongo');
     fs.copyFileSync(__filename, path.join(DIR, 'robot.js.anterior'));
     fs.renameSync(tmp, __filename);
     log('robot.js actualizado desde GitHub (' + actual.length + ' → ' + nuevo.length + ' bytes); copia en robot.js.anterior');
@@ -1487,6 +1493,7 @@ async function actualizarRobot() {
   } catch (e) { log('Autoactualización de robot.js:', e.message); return false; }
 }
 
+if (process.argv.includes('--comprobar')) { console.log('robot-completo'); process.exit(0); }   // ver actualizarRobot
 let reiniciarYa = false, NAVEGADOR = null, ultimaVuelta = Date.now();
 function salir(motivo) {
   log(motivo);

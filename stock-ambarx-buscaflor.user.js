@@ -236,6 +236,10 @@
   }
 
   async function subirReparto(fechaISO, pedidoISO, porPeticion) {
+    if (fechaISO && !/^\d{4}-\d\d-\d\d$/.test(fechaISO)) {   // la fecha acaba en la ruta de la base: solo AAAA-MM-DD
+      if (porPeticion) await fb('PATCH', RUTA_PET_REP, { estado: 'error', error: 'La fecha pedida no es válida', atendido: pedidoISO, hecho: ahoraISO() });
+      return;
+    }
     if (ocupado || !cogerCerrojo()) return;
     ocupado = true; ultimoErr = ''; fase = 'Reparto: empezando…'; pintar();
     const f = fechaISO || ahoraISO().slice(0, 10);
@@ -1060,7 +1064,7 @@
         });
         a.error = Object.values(a.errores).join(' · ') || null; delete a.sinDoc;
         // Si mientras tanto la entrega se ha deshecho o se ha hecho otra, esto ya no es suyo
-        if ((await fb('GET', RUTA_REP + '/' + f + '/entregas/' + k + '/hora')) !== (e.hora === undefined ? null : e.hora)) continue;
+        if (JSON.stringify(await fb('GET', RUTA_REP + '/' + f + '/entregas/' + k + '/hora')) !== JSON.stringify(e.hora === undefined ? null : e.hora)) continue;
         await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);
       }
       ultimo = { hora: ahoraISO(), n: pend.length, que: 'entregas a AmbarX' };
@@ -1665,6 +1669,7 @@
     finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
   }
 
+  window.__bfOcupado = () => !!ocupado;   // el robot no se reinicia para actualizarse mientras haya algo a medias
   async function vigilar() {
     if ((!sesion && !window.__bfClave) || ocupado) return;
     try {

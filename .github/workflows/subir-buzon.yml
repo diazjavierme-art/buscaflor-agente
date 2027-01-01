@@ -8,13 +8,19 @@ on:
     paths: ['apps-script/buzon/**']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency: subir-buzon
 
 jobs:
   subir:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Comprobar credencial
         env:
           CLASPRC: ${{ secrets.CLASPRC_JSON }}
