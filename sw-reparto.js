@@ -3,7 +3,16 @@
 const CACHE = 'reparto-v2';
 const BASE = ['reparto.html', 'reparto.webmanifest', 'icons/reparto-192.png', 'icons/reparto-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+// Al cambiar de versión se conserva lo ya guardado (librerías, estilo…): si no, la app no se abriría sin cobertura hasta otra carga completa
+async function heredar() {
+  const nueva = await caches.open(CACHE);
+  for (const k of (await caches.keys()).filter(x => x !== CACHE && /^reparto-/.test(x))) {
+    const vieja = await caches.open(k);
+    for (const r of await vieja.keys()) if (!(await nueva.match(r))) { const c = await vieja.match(r); if (c) await nueva.put(r, c).catch(() => {}); }
+    await caches.delete(k);
+  }
+}
+self.addEventListener('activate', e => { e.waitUntil(heredar().catch(() => {}).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
