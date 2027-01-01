@@ -926,6 +926,44 @@ async function peticionUna(browser, ruta, nombre, hacer) {
 }
 const renombrarArticulosPedidos = browser => peticionUna(browser, 'buscaflor/peticiones/renombrarArticulos', 'Renombrar artículos',
   (page, it) => renombrarArticulo(page, it.codigo, it.descripcion));
+// Cambiar el P.V.P. de la ficha de un artículo (01-01-2027, Javier: «Cámbialo en la ficha», Clavel Select blanco a 4 €/tallo).
+// buscaflor/peticiones/cambiarPvp = { estado: 'pedida', items: { <clave>: { codigo, antes, pvp, campo?, guardar } } }
+//   → sin guardar:true solo mira: deja en el item los campos de precio que ve. `campo` es la etiqueta exacta si hay varios.
+//   Si el precio de la ficha no es `antes`, no toca nada. Tras guardar, vuelve a abrir la ficha y lo comprueba.
+const CAMPOS_FICHA = HONDO + "const campos=()=>hondo(document,'vaadin-text-field,vaadin-number-field,vaadin-integer-field,vaadin-big-decimal-field').filter(vis).map(f=>({f,et:(f.label||f.getAttribute('aria-label')||'').replace(/\\s+/g,' ').trim(),v:String((f.inputElement&&f.inputElement.value)||(f.value==null?'':f.value))}));";
+const numeroEs = t => { const s = String(t == null ? '' : t).replace(/[^\d,.-]/g, ''); if (!/\d/.test(s)) return null; const n = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s); return isNaN(n) ? null : n; };
+async function cambiarPvp(page, it) {
+  const antes = Number(it.antes), pvp = Number(it.pvp);
+  if (!it.codigo || it.antes == null || !isFinite(antes) || !(pvp > 0)) throw new Error('faltan codigo, antes o pvp');
+  const abrir = async () => {
+    await irAmbarx(page, 'articulos/editar/' + encodeURIComponent(it.codigo));
+    await espera(2500);
+    const c = await leerCampo(page, /^c[oó]digo$/);
+    if (String(c || '').trim() !== String(it.codigo)) throw new Error('no se abre la ficha del artículo ' + it.codigo);
+  };
+  const leer = () => page.evaluate(new Function(CAMPOS_FICHA + 'return campos().map(c=>({et:c.et,v:c.v}));'));
+  const elegir = cs => {
+    const c = cs.filter(x => it.campo ? x.et === it.campo : /p\.?\s?v\.?\s?p/i.test(x.et));
+    if (c.length !== 1) throw new Error((c.length ? 'hay varios campos de P.V.P.' : 'no encuentro el P.V.P.') + ' en la ficha: ' + cs.map(x => x.et + '=' + x.v).join(' | ').slice(0, 300));
+    return c[0];
+  };
+  await abrir();
+  const cs = await leer();
+  if (it.guardar !== true) return { soloMirar: true, campos: cs.map(x => x.et + '=' + x.v).join(' | ').slice(0, 1500) };
+  const c = elegir(cs), ahora = numeroEs(c.v);
+  if (ahora === pvp) return { visto: c.v, yaEstaba: true };
+  if (ahora !== antes) throw new Error('la ficha no tiene el precio esperado (' + it.antes + '): tiene «' + c.v + '». No se toca');
+  await page.evaluate(new Function('et', CAMPOS_FICHA + 'const f=campos().find(c=>c.et===et).f; f.inputElement.focus(); f.inputElement.select();'), c.et);
+  await page.keyboard.press('Delete'); await page.keyboard.type(String(pvp).replace('.', ',')); await page.keyboard.press('Tab'); await espera(1000);
+  const puesto = elegir(await leer());
+  if (numeroEs(puesto.v) !== pvp) throw new Error('al escribir, el campo queda en «' + puesto.v + '». No se guarda');
+  await guardarFicha(page);
+  await abrir();
+  const fin = elegir(await leer());
+  if (numeroEs(fin.v) !== pvp) throw new Error('tras guardar, el P.V.P. del ' + it.codigo + ' es «' + fin.v + '»');
+  return { visto: fin.v, campo: c.et };
+}
+const cambiarPvpPedidos = browser => peticionUna(browser, 'buscaflor/peticiones/cambiarPvp', 'Cambiar P.V.P.', cambiarPvp);
 const altaProveedoresPedidos = browser => peticionUna(browser, 'buscaflor/peticiones/altaProveedores', 'Alta de proveedores',
   (page, it) => crearProveedor(page, it));
 
@@ -1420,6 +1458,7 @@ async function sesion() {
       if (!VISIBLE) await vigilarVerdnatura(browser).catch(e => log('Verdnatura:', e.message));
       if (!VISIBLE && !cobOcupado) await altaArticulosPedidos(browser).catch(e => log('Alta de artículos:', e.message));
       if (!VISIBLE && !cobOcupado) await renombrarArticulosPedidos(browser).catch(e => log('Renombrar artículos:', e.message));
+      if (!VISIBLE && !cobOcupado) await cambiarPvpPedidos(browser).catch(e => log('Cambiar P.V.P.:', e.message));
       if (!VISIBLE && !cobOcupado) await altaProveedoresPedidos(browser).catch(e => log('Alta de proveedores:', e.message));
       if (!VISIBLE && !cobOcupado) await altaClienteMirar(browser).catch(e => log('Alta cliente:', e.message));
       if (!VISIBLE && !cobOcupado) await explorarVentanaEmail(browser).catch(e => log('Ventana email:', e.message));
