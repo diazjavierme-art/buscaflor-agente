@@ -54,6 +54,8 @@ function ee_fbRaiz(metodo, ruta, datos) {   // ruta bajo buscaflor/ (EE_DB apunt
   if (r.getResponseCode() >= 300) throw new Error('Firebase ' + r.getResponseCode() + ': ' + r.getContentText());
   return JSON.parse(r.getContentText() || 'null');
 }
+// Texto de un error sin la clave de Firebase, que va en la dirección y puede salir en los fallos de red
+function ee_err(err) { return String(err && err.message || err).replace(/auth=[^&\s"')]+/g, 'auth=***'); }
 function ee_ahora() { return Utilities.formatDate(new Date(), EE_ZONA, "yyyy-MM-dd'T'HH:mm:ss"); }
 function ee_ms(hora) { try { return Utilities.parseDate(String(hora).slice(0, 19), EE_ZONA, "yyyy-MM-dd'T'HH:mm:ss").getTime(); } catch (e) { return 0; } }
 function ee_esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -119,7 +121,7 @@ function enviarEntregasSinAmbarx() {
           if (!docs[k]) throw new Error('el documento no está en el reparto de ese día');
           ee_enviarDoc(docs[k], k, pr);
           ee_fb('PATCH', f + '/envios/' + k, { hecho: ee_ahora() });
-        } catch (err) { ee_fb('PATCH', f + '/envios/' + k, { error: String(err && err.message || err) }); }
+        } catch (err) { ee_fb('PATCH', f + '/envios/' + k, { error: ee_err(err) }); }
       });
       Object.keys(ent).forEach(function (k) {
         var e = ent[k] || {}, a = e.ambarx || {};
@@ -132,21 +134,22 @@ function enviarEntregasSinAmbarx() {
             if (!docs[k]) throw new Error('el documento no está en el reparto de ese día');
             ee_enviar(docs[k], e, k, pr);
             ee_fb('PATCH', f + '/entregas/' + k + '/reenviar', { hecho: ee_ahora() });
-          } catch (err) { ee_fb('PATCH', f + '/entregas/' + k + '/reenviar', { error: String(err && err.message || err) }); }
+          } catch (err) { ee_fb('PATCH', f + '/entregas/' + k + '/reenviar', { error: ee_err(err) }); }
         }
         // Email del PDF firmado: el robot deja el PDF en pdfs/<nº> y ambarx.email = 'buzon'; sale desde aquí con un único adjunto
         // (AmbarX siempre añade su propio PDF sin firmar y con dos copias, y no se puede quitar de su ventana de email)
         if (!EE_RECIBI && e.estado === 'entregado' && a.email === 'buzon' && !e.emailBuzon && (+e.emailBuzonN || 0) < 3) {
           docs = docs || (ee_fb('GET', f + '/docs') || {});
           try { ee_enviarFirmado(docs[k] || {}, e, k, f); }
-          catch (err) { ee_fb('PATCH', f + '/entregas/' + k, { emailBuzonN: (+e.emailBuzonN || 0) + 1, emailBuzonError: String(err && err.message || err) }); }
+          catch (err) { ee_fb('PATCH', f + '/entregas/' + k, { emailBuzonN: (+e.emailBuzonN || 0) + 1, emailBuzonError: ee_err(err) }); }
           return;
         }
         if (e.estado !== 'entregado' || !e.firma || e.emailDirecto) return;
         if (EE_RECIBI) {
           // Recibí al momento, sin esperar a AmbarX
           docs = docs || (ee_fb('GET', f + '/docs') || {});
-          var dr = docs[k] || {};
+          if (!docs[k]) { ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'error', hora: ee_ahora(), error: 'el documento no está en el reparto de ese día' }); return; }
+          var dr = docs[k];
           var pr2 = ee_correos(dr.emails);
           // 17-12-2026: el documento ya le llegó al salir el reparto y no ha cambiado → no se repite el email
           var es = envS[k], cambiado = es && Math.abs((+es.total || 0) - (+dr.total || 0)) >= 0.005;
@@ -155,7 +158,7 @@ function enviarEntregasSinAmbarx() {
             ee_guardarRecibi(f, k, rec);   // el robot lo adjunta al documento en AmbarX y el archivo lo guarda en Drive
             var marca = { estado: 'alSalir', hora: ee_ahora(), tipo: 'recibi', envio: es.hora || '', para: es.para || [] };
             if (EE_RECIBI_TRAS_SALIDA && pr2.length) {
-              try { ee_enviarSoloRecibi(dr, e, k, pr2, rec); marca.recibiEnviado = ee_ahora(); } catch (err) { marca.recibiError = String(err && err.message || err); }
+              try { ee_enviarSoloRecibi(dr, e, k, pr2, rec); marca.recibiEnviado = ee_ahora(); } catch (err) { marca.recibiError = ee_err(err); }
             }
             ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', marca);
             return;
@@ -177,7 +180,7 @@ function enviarEntregasSinAmbarx() {
             var via = ee_enviarRecibi(dr, e, k, pr2, pdfOf, f);
             ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: pr2, tipo: 'recibi', documento: via });
           } catch (err) {
-            ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: String(err && err.message || err) });
+            ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: ee_err(err) });
           }
           return;
         }
@@ -193,7 +196,7 @@ function enviarEntregasSinAmbarx() {
           ee_enviar(d, e, k, para);
           ee_fb('PUT', f + '/entregas/' + k + '/emailDirecto', { estado: 'enviado', hora: ee_ahora(), para: para, motivo: falla ? 'AmbarX falló' : 'Sin pasar a AmbarX en ' + EE_MINUTOS + ' min' });
         } catch (err) {
-          ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: String(err && err.message || err) });
+          ee_fb('PUT', f + '/entregas/' + k + '/emailDirectoError', { hora: ee_ahora(), error: ee_err(err) });
         }
       });
     }
@@ -259,7 +262,7 @@ function ee_salidas(f, ent) {
             { attachments: [blob], name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER });
           reg.estado = 'enviado'; reg.para = para;
         }
-      } catch (err) { reg.estado = 'error'; reg.error = String(err && err.message || err); }
+      } catch (err) { reg.estado = 'error'; reg.error = ee_err(err); }
       ee_fb('PUT', f + '/enviosSalida/' + k, reg);
       envS[k] = reg;
     });

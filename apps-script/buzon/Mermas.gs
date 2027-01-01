@@ -217,11 +217,11 @@ function me_envio_(id, sigue) {
       });
     });
     ee_fbRaiz('PATCH', 'mermasOficina/envios/' + id, { estado: 'enviando' });
-  } catch (err) { return falla(String(err && err.message || err)); }
+  } catch (err) { return falla(ee_err(err)); }
   try {
     GmailApp.sendEmail(e.para, e.asunto, e.texto + (fuera ? '\n\n(Tenemos ' + fuera + ' fotos más que no caben en este correo; se las enviamos si las necesitan.)' : ''),
       { name: 'Rosas de Buscaflor', replyTo: EE_RESPONDER, attachments: adj });
-  } catch (err) { return falla(String(err && err.message || err)); }
+  } catch (err) { return falla(ee_err(err)); }
   var hora = ee_ahora();
   ee_fbRaiz('PATCH', 'mermasOficina/envios/' + id, { estado: 'enviado', enviado: hora, fotos: adj.length });
   ids.forEach(function (x) {

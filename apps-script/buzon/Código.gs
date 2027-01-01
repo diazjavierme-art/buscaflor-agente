@@ -435,6 +435,9 @@ function comprobarEstadoCuentaExterior_(file, proveedor, tipo) {
   const nombreProv = tipo === 'TRANSITARIO' ? nombreTransitario_(d.proveedor || proveedor) : nombreProveedor_(d.proveedor || proveedor);
   const carpeta = carpetaProveedorPago_(nombreProv, proveedor);
   if (!carpeta) { Logger.log('Estado de cuenta: ' + proveedor + ' no tiene carpeta en Por proveedor'); return null; }
+  // Solo se mueven facturas a "Pagadas" si quien manda el estado de cuenta es ese mismo proveedor; si no, se avisa y no se toca nada
+  const delRemitente = carpetaProveedorPago_(proveedor, proveedor);
+  const fiable = !!delRemitente && delRemitente.getId() === carpeta.getId(), sinMover = [];
   const sub = (c, n) => { const it = c.getFoldersByName(n); return it.hasNext() ? it.next() : null; };
   const bases = [carpeta];
   if (typeof GRUPOS_EMPRESAS !== 'undefined' && GRUPOS_EMPRESAS[carpeta.getName()])
@@ -462,7 +465,8 @@ function comprobarEstadoCuentaExterior_(file, proveedor, tipo) {
     usadas.push(m);
     if (m.pagada && pendDe(fa) > 0.5) pagadasPendientes.push({ fa: fa, m: m });
     // el proveedor la da como PAGADA y la teníamos en "Pendientes de pago": pasa a "Pagadas"
-    if (!m.pagada && pagadaSegunProv(fa)) {
+    if (!m.pagada && pagadaSegunProv(fa) && !fiable) sinMover.push({ fa: fa, m: m });
+    if (!m.pagada && pagadaSegunProv(fa) && fiable) {
       try {
         const base = m.file.getParents().next().getParents().next();
         const it = base.getFoldersByName('Pagadas');
@@ -527,7 +531,7 @@ function comprobarEstadoCuentaExterior_(file, proveedor, tipo) {
         }
       }
       // si el proveedor ya la da como pagada, el acceso va directo a "Pagadas"
-      if (util(doc) && typeof crearAccesoPago_ === 'function') crearAccesoPago_(f, doc, pagadaSegunProv(fa) ? 'Pagadas' : '');
+      if (util(doc) && typeof crearAccesoPago_ === 'function') crearAccesoPago_(f, doc, fiable && pagadaSegunProv(fa) ? 'Pagadas' : '');
       if (tieneAcceso(num)) recuperadas.push({ fa: fa, f: f, pagada: pagadaSegunProv(fa) });   // solo si el acceso existe de verdad
       else sinAcceso.push({ fa: fa, f: f });
     } catch (e) { Logger.log('Acceso de ' + f.getName() + ': ' + e); sinAcceso.push({ fa: fa, f: f }); }
@@ -542,6 +546,8 @@ function comprobarEstadoCuentaExterior_(file, proveedor, tipo) {
     '\n  Total: ' + imp(faltan.reduce((a, f) => a + (Number(f.importe) || 0), 0)) + '\n\n';
   if (recuperadas.length) cuerpo += 'Estaban en Drive pero sin acceso en "Por proveedor" (ya lo he creado):\n' +
     recuperadas.map(x => linea(x.fa) + ' → ' + x.f.getName() + (x.pagada ? '  [en Pagadas: el proveedor la da como pagada]' : '  [en Pendientes de pago]')).join('\n') + '\n\n';
+  if (sinMover.length) cuerpo += 'OJO: este estado de cuenta es de ' + carpeta.getName() + ' pero llegó de otro remitente (' + proveedor + '). Da como PAGADAS estas facturas, que siguen en Pendientes de pago hasta que lo compruebes:\n' +
+    sinMover.map(x => linea(x.fa)).join('\n') + '\n\n';
   if (movidasPagadas.length) cuerpo += 'El proveedor las da como PAGADAS y las teníamos en Pendientes de pago (ya las he pasado a Pagadas):\n' +
     movidasPagadas.map(x => linea(x.fa)).join('\n') + '\n\n';
   if (sinAcceso.length) cuerpo += 'Están en Drive pero no he podido leer su guía para crearles el acceso (míralas tú):\n' +
@@ -554,10 +560,10 @@ function comprobarEstadoCuentaExterior_(file, proveedor, tipo) {
     difImporte.map(x => '  · ' + x.fa.numero + ': ' + imp(x.fa.importe) + ' → ' + imp(x.m.importe)).join('\n') + '\n\n';
   if (noLista.length) cuerpo += 'Las tenemos en PENDIENTES DE PAGO pero el proveedor no las lista (¿ya pagadas?):\n' +
     noLista.map(x => '  · ' + x.num + ' · ' + x.fecha + ' · ' + imp(x.importe)).join('\n') + '\n\n';
-  const todoBien = !faltan.length && !sinAcceso.length && !enPago.length && !pagadasPendientes.length && !difImporte.length && !noLista.length;
+  const todoBien = !faltan.length && !sinAcceso.length && !enPago.length && !pagadasPendientes.length && !difImporte.length && !noLista.length && !sinMover.length;
   if (todoBien) cuerpo += 'Todo cuadra: tenemos las ' + d.facturas.length + ' facturas que lista y con el mismo importe.\n';
   const asunto = '[Buzón Buscaflor] Estado de cuenta ' + carpeta.getName() + ': ' + (todoBien ? 'cuadra' + (recuperadas.length || movidasPagadas.length ? ' (' + (recuperadas.length + movidasPagadas.length) + ' accesos colocados)' : '') :
-    [faltan.length ? 'faltan ' + faltan.length : '', recuperadas.length ? recuperadas.length + ' accesos creados' : '', movidasPagadas.length ? movidasPagadas.length + ' pasadas a Pagadas' : '',
+    [sinMover.length ? 'OJO, otro remitente: ' + sinMover.length + ' dadas por pagadas' : '', faltan.length ? 'faltan ' + faltan.length : '', recuperadas.length ? recuperadas.length + ' accesos creados' : '', movidasPagadas.length ? movidasPagadas.length + ' pasadas a Pagadas' : '',
      sinAcceso.length ? sinAcceso.length + ' sin acceso' : '', enPago.length ? enPago.length + ' pagadas según nuestro justificante' : '', pagadasPendientes.length ? pagadasPendientes.length + ' pagadas que da pendientes' : '',
      difImporte.length ? difImporte.length + ' con otro importe' : '', noLista.length ? noLista.length + ' que no lista' : '']
       .filter(Boolean).join(' · '));
@@ -1295,7 +1301,7 @@ function recruzarPagos_(forzar) {
     try {
       const r = cruzarPago_({ finca: row[2], benef: row[3], importe: Number(row[4]), moneda: row[5] || 'USD' }, ref);
       if (r.estado !== estado || String(r.pagadas) !== String(row[COL_CRUCE + 1] || ''))
-        sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues([[r.pagadas, r.suma, r.estado]]);
+        sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues(hojaTexto_([[r.pagadas, r.suma, r.estado]]));
     } catch (e) { Logger.log('Recruce fila ' + (i + 2) + ': ' + e); }
   });
 }
@@ -1381,11 +1387,11 @@ function aplicarPagosPorImporte_(forzar, soloVer) {
       catch (e) { fallos++; Logger.log('No se pudo mover ' + it.file.getName() + ': ' + e); }
     }));
     const antes = String(row[COL_CRUCE + 1] || '');
-    sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues([[
+    sh.getRange(i + 2, COL_CRUCE + 2, 1, 3).setValues(hojaTexto_([[
       (antes ? antes + ', ' : '') + lista.join(', '),
       Math.round((ya + suma) * 100) / 100,
       modo + (Math.abs(sobra) > 1 ? ' · sin aplicar ' + sobra.toFixed(2) + ' ' + moneda : '') + (fallos ? ' · ' + fallos + ' sin mover' : '')
-    ]]);
+    ]]));
   });
   Logger.log((soloVer ? 'PREVISUALIZACIÓN (no se mueve nada)\n' : '') + (informe.join('\n') || 'Ningún pago por aplicar.'));
   return informe;
@@ -1469,7 +1475,7 @@ function rehacerCrucesPagos() {
       const pago = { finca: row[2], benef: row[3], importe: Number(row[4]), moneda: row[5] || 'USD', fecha: fecha };
       const ref = refsDePago_({ concepto: concepto }, fecha);
       const r = cruzarPago_(pago, ref);
-      sh.getRange(i + 2, COL_CRUCE + 1, 1, 4).setValues([[JSON.stringify(ref), r.pagadas, r.suma, r.estado]]);
+      sh.getRange(i + 2, COL_CRUCE + 1, 1, 4).setValues(hojaTexto_([[JSON.stringify(ref), r.pagadas, r.suma, r.estado]]));
       n++;
       Logger.log(row[2] + ' ' + row[4] + ' ' + row[5] + ' «' + concepto + '» → ' + r.estado + (r.pagadas ? ' [' + r.pagadas + ']' : ''));
     } catch (e) { Logger.log('Fila ' + (i + 2) + ': ' + e); }
@@ -2849,7 +2855,7 @@ function cargarContexto_() {
 
 /** Filas para una hoja: los textos que llegan de fuera (asuntos, proveedores, nombres de archivo…) se guardan siempre como texto. */
 function hojaTexto_(filas) {
-  return filas.map(f => f.map(v => typeof v === 'string' && /^[=+]/.test(v) ? "'" + v : v));
+  return filas.map(f => f.map(v => typeof v === 'string' && /^(?:[=+]|[-@][A-Za-z(])/.test(v) ? "'" + v : v));
 }
 
 function guardarContexto_(ctx) {
@@ -2917,7 +2923,7 @@ function reprocesarUnaVez_(id, thread) {
 }
 
 function extraerEmail_(from) {
-  const m = String(from).match(/<([^>]+)>/);
+  const m = String(from).match(/<([^<>]+)>\s*$/);   // la dirección va al final; lo de antes es el nombre, que lo elige quien escribe
   return (m ? m[1] : String(from)).trim().toLowerCase();
 }
 

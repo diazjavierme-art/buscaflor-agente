@@ -62,7 +62,7 @@ function atenderEstadosCuenta() {
         ec_email(c);
         ec_fb('PATCH', 'peticiones/' + id, { enviado: ec_ahora(), para: c.para });
         ec_fb('PATCH', 'contactos/' + p.finca, { ultimaPeticion: ec_ahora() });
-      } catch (e) { ec_fb('PATCH', 'peticiones/' + id, { error: String(e.message || e) }); }
+      } catch (e) { ec_fb('PATCH', 'peticiones/' + id, { error: ee_err(e) }); }
     });
     try { atenderCobrosClientes(); } catch (e) { Logger.log('Cobros: ' + e); }
     try { atenderMermas_(); } catch (e) { Logger.log('Mermas: ' + e); }   // Mermas.gs (29-12-2026)
@@ -96,7 +96,7 @@ function atenderCobrosClientes() {
         'Muchas gracias.\n\nUn saludo,\nAdministración · Rosas de Buscaflor La Mejor S.L.\nexpansion@rosasdebuscaflor.com';
       GmailApp.sendEmail(e.para, 'Estado de cuenta · Rosas de Buscaflor · ' + hoy, cuerpo, { name: 'Rosas de Buscaflor', replyTo: EC_RESPONDER, attachments: [pdf] });
       cc_fb('PATCH', 'envios/' + id, { estado: 'enviado', enviado: ec_ahora(), pdf64: null });
-    } catch (err) { cc_fb('PATCH', 'envios/' + id, { estado: 'error', error: String(err.message || err) }); }
+    } catch (err) { cc_fb('PATCH', 'envios/' + id, { estado: 'error', error: ee_err(err) }); }
   });
 }
 

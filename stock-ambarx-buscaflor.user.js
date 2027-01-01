@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.56
+// @version      0.9.57
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.56';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.57';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -907,6 +907,14 @@
       for (const k of pend) {
         const e = ent[k], d = docs[k] || {}, a = Object.assign({}, e.ambarx || {});
         a.n = Object.assign({}, a.n || {}); a.errores = Object.assign({}, a.errores || {});
+        // Una entrega de un documento que no está en el reparto de ese día no se toca en AmbarX: queda como error para revisarla
+        if (!d.num) {
+          const q = pasos(Object.assign({}, e, { ambarx: a }));
+          ['firma', 'cobro', 'email', 'pdf', 'obs', 'recibi'].forEach(x => { if (q[x]) a[x] = 'error'; });
+          a.obsReint = 1; a.error = 'El documento no está en el reparto de ese día: revísalo a mano';
+          await fb('PUT', RUTA_REP + '/' + f + '/entregas/' + k + '/ambarx', a);
+          continue;
+        }
         const tipo = d.tipo || e.tipo || 'albaran', num = d.num || e.num || k;   // manda el documento leído de AmbarX
         const ruta = (tipo === 'factura' ? 'ventas/facturas' : 'ventas/albaranes') + '/editar/' + encodeURIComponent(num);
         const paso = async (nombre, fn) => {
@@ -968,9 +976,14 @@
         if (p.cobro) await paso('cobro', async () => {
           const co = e.cobro || {};
           if (!d.num) throw new Error('El documento no está en el reparto de ese día: apunta el cobro a mano');
+          if (+d.total > 0 && +co.importe > +d.total + 0.01) throw new Error('El cobro (' + co.importe + ') es mayor que el documento (' + d.total + '): apúntalo a mano');
+          // Marca aparte, que los repartidores no pueden borrar: un mismo documento no se cobra dos veces solo
+          const rutaCobro = 'buscaflor/cobrosRobot/' + String(num).replace(/[.#$\[\]\/]/g, '-'), yaCobrado = await fb('GET', rutaCobro);
+          if (yaCobrado) throw new Error('El robot ya apuntó un cobro de ' + yaCobrado.importe + ' en este documento el ' + String(yaCobrado.hora || '').slice(0, 16).replace('T', ' ') + ': revísalo a mano');
           fase = 'Cobro de ' + num + ' en AmbarX…'; pintar();
           a.cobro = await conMarco(doc => cobrarEnAmbarx(doc, FORMA_AMBARX[co.forma], +co.importe, BANCO_AMBARX[co.forma]), ruta);
           a.cobroHora = ahoraISO();
+          await fb('PUT', rutaCobro, { importe: +co.importe, forma: co.forma || '', hora: a.cobroHora, fecha: f }).catch(() => {});
         });
         p = pasos(Object.assign({}, e, { ambarx: a }));
         if (p.email && a.email === 'sinConfirmar') {
