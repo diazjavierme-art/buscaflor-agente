@@ -86,7 +86,7 @@ function procesarPagosEspana_(t0, limiteMs) {
       Logger.log('Pago España: ' + file.getName() + '  →  ' + [FOLDERS.GASTOS_ES, PAGOS_ES, d.fecha.slice(0, 4), prov].join(' / '));
     } catch (e) { Logger.log('Pago España ' + file.getName() + ': ' + e); }
   }
-  if (filas.length) sh.getRange(sh.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(filas);
+  if (filas.length) sh.getRange(sh.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(hojaTexto_(filas));
 }
 
 function leerPagoEspana_(blob, mime) {

@@ -303,7 +303,7 @@ function gInsertar_(sh, filas) {
     sh.getRange(modelo, 1, 1, N).copyTo(sh.getRange(destino, 1, 1, N), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     sh.getRange(destino, 2).setNumberFormat('@');           // la fecha se guarda como texto dd/mm/aaaa, como las demás
   });
-  sh.getRange(filaTot, 1, filas.length, N).setValues(filas);
+  sh.getRange(filaTot, 1, filas.length, N).setValues(hojaTexto_(filas));
   filaTot += filas.length;
   const ult = filaTot - 1;
   sh.getRange(filaTot, 7).setFormula('=SUM(G4:G' + ult + ')');
@@ -320,7 +320,7 @@ function gActualizarFecha_(sh) {
 function gRevisar_(ss, filas) {
   let sh = ss.getSheetByName('Revisar');
   if (!sh) { sh = ss.insertSheet('Revisar'); sh.appendRow(['Archivo', 'Documento', 'Qué pasa']); sh.getRange(1, 1, 1, 3).setFontWeight('bold'); }
-  sh.getRange(sh.getLastRow() + 1, 1, filas.length, 3).setValues(filas).setFontFamily('Arial').setFontSize(9).setWrap(true);
+  sh.getRange(sh.getLastRow() + 1, 1, filas.length, 3).setValues(hojaTexto_(filas)).setFontFamily('Arial').setFontSize(9).setWrap(true);
 }
 
 function gGuardarXlsx_(sheetId, excel, base) {
@@ -356,7 +356,7 @@ function gCargarControl_() {
   return out;
 }
 function gMarcar_(file, estado, numero) {
-  gHojaControl_().appendRow([file.getId(), file.getName(), estado, numero || '', new Date()]);
+  gHojaControl_().appendRow(hojaTexto_([[file.getId(), file.getName(), estado, numero || '', new Date()]])[0]);
 }
 
 // ─────────────────────────── EMAIL ───────────────────────────

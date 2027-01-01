@@ -66,11 +66,11 @@ function archivarEntregasFirmadas(dias) {
         docs = docs || (ee_fb('GET', f + '/docs') || {});
         var d = docs[k] || {};
         try {
-          var num = e.num || d.num || k;
+          var num = d.num || e.num || k;
           var hora = String(e.hora || (f + 'T00:00:00'));
           var carpeta = af_sub(af_sub(base, af_limpio(d.cliente || d.nombreFiscal || 'Sin cliente') || 'Sin cliente'), hora.slice(0, 7));
           var nombre = hora.slice(0, 10) + '_' + af_limpio(d.cliente || d.nombreFiscal || 'cliente') + '_' + af_limpio(num);
-          var desc = (e.tipo || d.tipo) === 'factura' ? 'Factura ' : 'Albarán ';
+          var desc = (d.tipo || e.tipo) === 'factura' ? 'Factura ' : 'Albarán ';
           desc += num + ' · ' + (d.nombreFiscal || d.cliente || '') + ' · entregado ' + hora.slice(8, 10) + '/' + hora.slice(5, 7) + '/' + hora.slice(0, 4) + ' ' + hora.slice(11, 16) +
             (e.por ? ' · entrega: ' + e.por : '') + (e.recibe ? ' · recibe: ' + e.recibe : '') +
             ((e.cobro || {}).forma ? ' · cobro: ' + e.cobro.forma + ' ' + (+e.cobro.importe || 0).toFixed(2) + ' €' : '') + (e.nota ? ' · ' + e.nota : '');

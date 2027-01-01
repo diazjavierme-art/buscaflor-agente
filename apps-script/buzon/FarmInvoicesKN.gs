@@ -42,7 +42,7 @@ function farmInvoicesKN_(awb, carpeta) {
   if (intentos >= FARM_KN_MAX_INTENTOS) return null;
   props.setProperty(k, String(intentos + 1));
   const num = String(awb).replace(/\D/g, '').slice(3);                       // 68014166
-  const hilos = GmailApp.search('(' + num + ' OR "' + num.slice(0, 4) + ' ' + num.slice(4) + '") (kuehne OR knfresh OR knbog) in:anywhere newer_than:30d', 0, 20);
+  const hilos = GmailApp.search('(' + num + ' OR "' + num.slice(0, 4) + ' ' + num.slice(4) + '") (kuehne OR knfresh OR knbog) in:anywhere -in:spam newer_than:30d', 0, 20);
   for (const th of hilos) {
     const msgs = th.getMessages();
     for (let i = msgs.length - 1; i >= 0; i--) {                              // el correo más reciente primero

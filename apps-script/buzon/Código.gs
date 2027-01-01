@@ -382,7 +382,7 @@ function informeEstadoCuenta_(file, asunto, cuerpo) {
     const n = sh.getLastRow() - 1;
     const provs = n > 0 ? sh.getRange(2, 2, n, 1).getValues().map(r => String(r[0])) : [];
     const i = provs.indexOf(prov);
-    if (i >= 0) sh.getRange(i + 2, 1, 1, 5).setValues([fila]); else sh.appendRow(fila);
+    if (i >= 0) sh.getRange(i + 2, 1, 1, 5).setValues(hojaTexto_([fila])); else sh.appendRow(hojaTexto_([fila])[0]);
     sh.getRange(2, 5, Math.max(1, sh.getLastRow() - 1), 1).setWrap(true);
   } catch (e) { Logger.log('Informe estado de cuenta: ' + e); }
   if (EECC_EMAIL) { try { MailApp.sendEmail(CONFIG.ALERT_EMAIL, asunto, cuerpo); } catch (e) { Logger.log('Aviso estado de cuenta: ' + e); } }
@@ -822,7 +822,7 @@ function recolocarFacturasPorFecha() {
       const carpeta = getOrCreatePath_(ruta);
       file.moveTo(carpeta);
       file.setName(nombreUnico_(carpeta, fmt_(fd, 'yyyy-MM-dd') + '_' + limpiar_(prov) + '_' + original));
-      sh.getRange(i + 1, 3, 1, 5).setValues([[prov, 'ESPAÑA', row[4], file.getName(), ruta.join(' / ')]]);
+      sh.getRange(i + 1, 3, 1, 5).setValues(hojaTexto_([[prov, 'ESPAÑA', row[4], file.getName(), ruta.join(' / ')]]));
       Logger.log(file.getName() + '  →  ' + ruta.join(' / '));
       movidas++;
     } catch (e) { Logger.log('No se pudo recolocar ' + row[5] + ': ' + e); }
@@ -935,7 +935,7 @@ function procesarPagosExterior_(t0, limiteMs) {
     filas.push([d.fecha, tipo, finca, benef, importe, d.moneda || 'USD', file.getName(), file.getUrl(), md5, new Date()].concat(cruce));
     } catch (e) { Logger.log('Pago ' + file.getName() + ': ' + e); }
   }
-  if (filas.length) { cabeceraCruce_(sh); sh.getRange(sh.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(filas); }
+  if (filas.length) { cabeceraCruce_(sh); sh.getRange(sh.getLastRow() + 1, 1, filas.length, filas[0].length).setValues(hojaTexto_(filas)); }
 }
 
 function geminiLeerPago_(key, blob, mime) {
@@ -1508,7 +1508,7 @@ function cruzarPagosAnteriores() {
         celdas = filaCruce_(d, { finca: row[2], benef: row[3], importe: Number(row[4]), moneda: row[5] || 'USD', fecha: fecha });
       } catch (e) { Logger.log('Fila ' + (i + 2) + ': ' + e); continue; }
     }
-    sh.getRange(i + 2, COL_CRUCE, 1, PAGOS_COLS.length).setValues([celdas]);
+    sh.getRange(i + 2, COL_CRUCE, 1, PAGOS_COLS.length).setValues(hojaTexto_([celdas]));
     Logger.log(row[2] + ' ' + row[4] + ' ' + row[5] + ' → ' + celdas[4] + (celdas[2] ? ' [' + celdas[2] + ']' : ''));
   }
 }
@@ -1873,7 +1873,7 @@ const KN_AWB_MANUAL = ['729-95837276'];
 function bajarDocsKN() {
   KN_AWB_MANUAL.forEach(awb => {
     const num = awb.replace(/\D/g, '').slice(3);                       // 95837276
-    const hilos = GmailApp.search('(' + num + ' OR "' + num.slice(0, 4) + ' ' + num.slice(4) + '") (kuehne OR knfresh OR knbog) in:anywhere', 0, 20);
+    const hilos = GmailApp.search('(' + num + ' OR "' + num.slice(0, 4) + ' ' + num.slice(4) + '") (kuehne OR knfresh OR knbog) in:anywhere -in:spam', 0, 20);
     const enlaces = {};
     let fecha = null;
     hilos.forEach(th => th.getMessages().forEach(msg => {
@@ -2486,7 +2486,7 @@ function reprocesarPendientes_(ctx, t0) {
         const carpeta = getOrCreatePath_(ruta);
         file.moveTo(carpeta);
         file.setName(nombreUnico_(carpeta, fmt_(fecha, 'yyyy-MM-dd') + '_' + original));
-        sh.getRange(i + 2, 3, 1, 5).setValues([['VUELO', 'VUELO', row[4], file.getName(), ruta.join(' / ')]]);
+        sh.getRange(i + 2, 3, 1, 5).setValues(hojaTexto_([['VUELO', 'VUELO', row[4], file.getName(), ruta.join(' / ')]]));
       } catch (e) { Logger.log('No se pudo recolocar ' + row[5] + ': ' + e); }
       return;
     }
@@ -2506,7 +2506,7 @@ function reprocesarPendientes_(ctx, t0) {
       const nombreOrig = String(row[5]).replace(/^\d{4}-\d{2}-\d{2}_[^_]+_/, '');
       if (DESCARTAR_REGEX.test(nombreOrig) || DESCARTAR_REGEX.test(asuntoOrig)) {
         file.setTrashed(true);
-        sh.getRange(i + 2, 3, 1, 2).setValues([[rem.proveedor || row[2], rem.tipo + ' (descartado)']]);
+        sh.getRange(i + 2, 3, 1, 2).setValues(hojaTexto_([[rem.proveedor || row[2], rem.tipo + ' (descartado)']]));
         try {
           const msg = GmailApp.getMessageById(row[9]), th = msg.getThread();
           th.removeLabel(label_(LABELS.PENDIENTE)); th.removeLabel(label_(LABELS.REVISAR)); msg.markRead();
@@ -2539,7 +2539,7 @@ function reprocesarPendientes_(ctx, t0) {
         || fmt_(fechaDoc, 'yyyy-MM-dd') + '_' + limpiar_(rem.proveedor || row[2]) + '_' + original;
       file.moveTo(getOrCreatePath_(ruta));
       file.setName(nuevoNombre);
-      sh.getRange(i + 2, 3, 1, 5).setValues([[rem.proveedor || row[2], tipoArch, awbs[0] || '', nuevoNombre, ruta.join(' / ')]]);
+      sh.getRange(i + 2, 3, 1, 5).setValues(hojaTexto_([[rem.proveedor || row[2], tipoArch, awbs[0] || '', nuevoNombre, ruta.join(' / ')]]));
       try {
         const msg = GmailApp.getMessageById(row[9]);
         const th = msg.getThread();
@@ -2623,7 +2623,7 @@ function recolocarSinVuelo_(ctx, t0) {
         if (nombreFinal !== file.getName()) file.setName(nombreFinal);
         props.deleteProperty(clave);
         if (row) {
-          sh.getRange(i + 2, 5, 1, 3).setValues([[awb, file.getName(), ruta.join(' / ')]]);
+          sh.getRange(i + 2, 5, 1, 3).setValues(hojaTexto_([[awb, file.getName(), ruta.join(' / ')]]));
           try {
             const msg = GmailApp.getMessageById(row[9]);
             msg.markRead(); msg.getThread().removeLabel(label_(LABELS.REVISAR));
@@ -2847,11 +2847,16 @@ function cargarContexto_() {
   return ctx;
 }
 
+/** Filas para una hoja: los textos que llegan de fuera (asuntos, proveedores, nombres de archivo…) se guardan siempre como texto. */
+function hojaTexto_(filas) {
+  return filas.map(f => f.map(v => typeof v === 'string' && /^[=+]/.test(v) ? "'" + v : v));
+}
+
 function guardarContexto_(ctx) {
   const ap = (name, rows) => {
     if (!rows.length) return;
     const sh = ctx.ss.getSheetByName(name);
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(hojaTexto_(rows));
   };
   ap('Remitentes', ctx.nuevosRemitentes);
   ap('Archivos', ctx.nuevosArchivos);
