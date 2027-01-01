@@ -447,6 +447,8 @@ var MARGEN_BRUTO_EST=16.4;   // respaldo si no hay acumulado. El recuadro ganamo
 var EBITDA_EST=7;
 var MARGEN_EBITDA=20;   // % fijo de margen sobre la venta para la tarjeta Beneficio (EBITDA) del Resumen (Javier 21-12-2026)
 var ESTRUCTURA_DIA_MN=280;   // € por día trabajado (L-S) en «Margen neto»: estructura con renting, sin transporte, gasolina ni taller (≈7.300 €/mes = 87.500 €/año ÷ 313 días; Javier 21-12-2026)
+// 1-1-2027 (Javier): lo que se recoge en el almacén («Recogen en la nave», repartidor 0) cuesta 0 €. El repartidor lo apunta el buzón en repartoResumen/<fecha>/<doc>.com
+var esRecogida=function(e){ return String((e||{}).com)==='0'; };
 var COSTE_ENTREGA=12;   // € por entrega: reparto, renting, gasolina, etc. (Javier 21-12-2026, antes 10 €)
 var CAMPANA_SIN_FACTURA={'02':10,'05':10,'10':10};   // San Valentín, Día de la Madre y Santos: venta extra sin factura (% sobre AmbarX), según Javier 09-12-2026
 function extraCampana(dias){ var x=0; Object.keys(dias||{}).forEach(function(f){ var p=CAMPANA_SIN_FACTURA[f.slice(5,7)]; if(p) x+=(+dias[f]||0)*p/100; }); return x; }   // EBITDA prudente: % de las ventas del mes (estimación de Javier, 09-12-2026). Cambiar aquí si cambia.
@@ -507,7 +509,7 @@ function familiaDe(desc){ var d=String(desc||'').toUpperCase();
   if(/\d+\s*CM\s*\/?\s*\d+\s*T|\d+\s*CM\b.*25/.test(d)) return 'Rosas'; if(/HORTENS/.test(d)) return 'Hortensia'; if(/NARDO/.test(d)) return 'Nardos';
   if(/PORTE|TRANSPORTE|PALET|BOLSA|ALQUILER|COMUNIDAD|TIPSA|CAJA/.test(d)) return 'Otros'; return 'Otras flores'; }
 function datosPeriodo(r){
-  var o={venta:0, docs:0, cli:{}, art:{}, fam:{}, dias:{}, entregas:0, firmadas:0, sinFirma:0, cobrado:{}, rosaBajo:0, rosaBajoN:0, clavelBajo:0, ceros:0, diasCon:0};
+  var o={venta:0, docs:0, cli:{}, art:{}, fam:{}, dias:{}, entregas:0, recogidas:0, firmadas:0, sinFirma:0, cobrado:{}, rosaBajo:0, rosaBajoN:0, clavelBajo:0, ceros:0, diasCon:0};
   var VA=D.ventasAmbarx||{}, VD=VA.dias||{}, vHasta=VA.hasta||'';
   Object.keys(VD).forEach(function(f){ if(f<r.desde||f>r.hasta) return; var d=VD[f]||{};
     o.docs+=(+d.docs||0); o.venta+=(+d.v||0); o.dias[f]=(+d.v||0); o.diasCon++;
@@ -524,7 +526,7 @@ function datosPeriodo(r){
         if(fa==='Clavel' && +l.p>0 && +l.p<0.30) o.clavelBajo+=(+l.u||0);
         if(imp===0 && fa!=='Otros' && (+l.u||0)>0) o.ceros++; });
       vd+=t; var k=doc.cliente||doc.cliCod||'?'; o.cli[k]=(o.cli[k]||0)+t; });
-    Object.values(((D.repRes||{})[f])||{}).forEach(function(e){ e={estado:e.estado, firmado:e.firmado, cobro:{forma:e.forma, importe:e.importe}}; o.entregas++; if(e.estado==='entregado'){ if(e.firmado===0) o.sinFirma++; else o.firmadas++; } var c=e.cobro||{}; if(c.forma&&c.forma!=='pendiente'&&+c.importe) o.cobrado[c.forma]=(o.cobrado[c.forma]||0)+(+c.importe); });
+    Object.values(((D.repRes||{})[f])||{}).forEach(function(e){ if(esRecogida(e)) o.recogidas++; else o.entregas++; e={estado:e.estado, firmado:e.firmado, cobro:{forma:e.forma, importe:e.importe}}; if(e.estado==='entregado'){ if(e.firmado===0) o.sinFirma++; else o.firmadas++; } var c=e.cobro||{}; if(c.forma&&c.forma!=='pendiente'&&+c.importe) o.cobrado[c.forma]=(o.cobrado[c.forma]||0)+(+c.importe); });
     if(Object.keys(docs).length){ o.dias[f]=vd; o.diasCon++; } o.venta+=vd; });
   return o;
 }
@@ -570,7 +572,7 @@ function pintarResumen(){
       var per=(PER.tipo==='dia'?'este día':PER.tipo==='semana'?'esta semana':PER.tipo==='anio'?'este año':'este mes');
       // Javier 21-12-2026: «Beneficio (EBITDA)» (se llamó un rato «Margen neto») = 20 % fijo de la venta − 12 € por entrega (incluye renting, gasolina, etc.). − 280 € de estructura por día trabajado (sueldo de Juan, renting, nave, asesoría…).
       return tile('Beneficio (EBITDA)', '<span style="color:'+(emp?'inherit':res>0?'var(--color-up)':'var(--color-down)')+'">'+(res>0?'+':'')+eur(res)+'</span>',
-        pct(MARGEN_EBITDA,0)+' de la venta ('+eur(mgE)+') menos reparto ('+num(o.entregas)+' entregas × '+eur(COSTE_ENTREGA)+' = '+eur(rep)+', incluye renting y gasolina) menos estructura '+per+' ('+eur(est)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
+        pct(MARGEN_EBITDA,0)+' de la venta ('+eur(mgE)+') menos reparto ('+num(o.entregas)+' entregas × '+eur(COSTE_ENTREGA)+' = '+eur(rep)+', incluye renting y gasolina'+(o.recogidas?'; '+num(o.recogidas)+(o.recogidas===1?' recogida':' recogidas')+' en almacén a 0 €':'')+')'+' menos estructura '+per+' ('+eur(est)+(diasL<diasT?', '+diasL+' de '+diasT+' días':'')+')',
         emp?chip('warn','Empatamos'):res>0?chip('ok','Ganamos'):chip('bad','Perdemos'),'ancha'); })();
   var cl=Object.keys(o.cli).sort(function(a,b){return o.cli[b]-o.cli[a];});
   document.getElementById('rCli').innerHTML = cl.length? '<table><tr><th>Cliente</th><th>Venta</th><th>%</th></tr>'+cl.slice(0,8).map(function(k){ return '<tr><td>'+esc(k)+'</td><td>'+eur(o.cli[k])+'</td><td>'+pct(o.cli[k]/o.venta*100)+'</td></tr>'; }).join('')+'</table>' : '<div class="vacio">Sin ventas en este periodo.</div>';
@@ -589,7 +591,7 @@ function pintarResumen(){
   if(o.ceros) av.push(['warn',num(o.ceros)+' líneas de flor a 0 € (abonos o sin cobrar).']);
   var pend=arr(D.pedidos).filter(function(p){return p&&p.estado==='abierto';}); if(pend.length) av.push(['ok',num(pend.length)+' pedidos abiertos en la app.']);
   var fm=D.factMes||{}; if(fm.estado==='error') av.push(['bad','Facturación de fin de mes con error: '+(fm.error||'')]);
-  if(PER.tipo==='dia' && o.entregas && o.firmadas<o.docs) av.push(['ok',num(o.docs-o.firmadas)+' documentos sin firma del cliente (recogidas en nave, marcados sin firma o pendientes).']);
+  if(PER.tipo==='dia' && (o.entregas||o.recogidas) && o.firmadas<o.docs) av.push(['ok',num(o.docs-o.firmadas)+' documentos sin firma del cliente (recogidas en nave, marcados sin firma o pendientes).']);
   document.getElementById('rAvisos').innerHTML = av.length? av.map(function(a){ return '<div class="alerta">'+chip(a[0],a[0]==='bad'?'urgente':a[0]==='warn'?'atención':'info')+'<span>'+esc(a[1])+'</span></div>'; }).join('') : '<div class="vacio">Todo en orden.</div>';
   // texto ejecutivo
   var tx=[];
@@ -722,7 +724,7 @@ function pintarTransporte(){
     Object.values(docs).forEach(function(doc){ if(doc.tipo==='factura' && doc.origen && doc.origen!=='Directa') return; var t=0;
       arr(doc.lineas).forEach(function(l){ t+=l.t!=null?(+l.t||0):(+l.p||0)*(+l.u||0)*(1-(+l.dto||0)/100); }); fila(doc.cliente||doc.cliCod||'?').v+=t; }); });
   Object.keys(D.repRes||{}).forEach(function(f){ if(f<r.desde||f>r.hasta) return;
-    Object.keys(D.repRes[f]||{}).forEach(function(k){ var c=cliDeEntrega(f,k); if(c==null){ falta++; return; } fila(c).n++; }); });
+    Object.keys(D.repRes[f]||{}).forEach(function(k){ if(esRecogida(D.repRes[f][k])) return; var c=cliDeEntrega(f,k); if(c==null){ falta++; return; } fila(c).n++; }); });
   var filas=Object.keys(C).map(function(k){ var c=C[k], m=c.v*MARGEN_EBITDA/100, t=c.n*COSTE_ENTREGA; return {k:c.nom, v:c.v, n:c.n, m:m, t:t, r:m-t}; })
     .sort(function(a,b){ return a.r-b.r; });
   document.getElementById('trEtq').textContent=r.etq.charAt(0).toUpperCase()+r.etq.slice(1);

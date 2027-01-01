@@ -60,6 +60,27 @@ function ee_esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').re
 function ee_eur(n) { return (Math.round((+n || 0) * 100) / 100).toFixed(2).replace('.', ',') + ' €'; }
 function ee_num(n) { var x = +n || 0; return (Math.round(x * 100) / 100).toString().replace('.', ','); }
 
+/**
+ * 1-1-2027 (Javier): quién lleva cada entrega, para que lo recogido en el almacén (repartidor 0) no cuente los 12 € de reparto.
+ * Mismo criterio que comDe() en reparto.html: «Cambiar repartidor», si no Tipsa/Autobús, si no el comercial de AmbarX.
+ * El documento se lee una sola vez (queda en «com» del resumen; si venía de «Cambiar repartidor» se marca «asig» y se vuelve a leer al quitarlo) para no gastar descargas de Firebase.
+ */
+function ee_repartidores(f, ent) {
+  var out = {}, ks = Object.keys(ent);
+  if (!ks.length) return out;
+  var antes = ee_fbRaiz('GET', 'repartoResumen/' + f) || {}, asig = ee_fb('GET', f + '/asignar') || {};
+  ks.forEach(function (k) {
+    if (asig[k] != null) { out[k] = { com: String(asig[k]), asig: 1 }; return; }
+    var p = antes[k] || {};
+    if (p.com && !p.asig) { out[k] = { com: String(p.com) }; return; }
+    var d = ee_fb('GET', f + '/docs/' + k);
+    if (!d) return;
+    var t = (d.lineas || []).map(function (l) { return String((l || {}).d || (l || {}).c || ''); }).join(' ').toUpperCase();
+    out[k] = { com: /TIPSA/.test(t) ? 'T' : /AUTOB[UÚ]S/.test(t) ? 'B' : String(d.comercial || '') };
+  });
+  return out;
+}
+
 function enviarEntregasSinAmbarx() {
   try { ee_copiasAmbarx(); } catch (e) { Logger.log('Copias AmbarX: ' + e); }
   var lock = LockService.getScriptLock();
@@ -69,7 +90,7 @@ function enviarEntregasSinAmbarx() {
       var f = Utilities.formatDate(new Date(Date.now() - atras * 864e5), EE_ZONA, 'yyyy-MM-dd');
       var ent = ee_fb('GET', f + '/entregas') || {}, docs = null;
       // 10-12-2026: resumen ligero de las entregas para el cuadro de mando (sin firmas ni PDF), en buscaflor/repartoResumen/<fecha>
-      try { var rs = {}; Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', firmado: e.firma ? 1 : 0, forma: c.forma || '', importe: +c.importe || 0 }; });
+      try { var rs = {}, coms = ee_repartidores(f, ent); Object.keys(ent).forEach(function (k) { var e = ent[k] || {}, c = e.cobro || {}; rs[k] = { estado: e.estado || '', firmado: e.firma ? 1 : 0, forma: c.forma || '', importe: +c.importe || 0 }; Object.assign(rs[k], coms[k]); });
         if (Object.keys(rs).length) ee_fbRaiz('PUT', 'repartoResumen/' + f, rs); } catch (e) { Logger.log('resumen reparto ' + f + ': ' + e); }
       // «Sale el reparto»: el albarán o la factura oficial de AmbarX a cada cliente al salir la ruta
       var envS = {};
