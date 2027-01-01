@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.56
+// @version      0.9.57
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.56';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.57';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -1261,7 +1261,7 @@
   // Si algo no está como se espera, NO factura y deja el aviso en peticiones/facturacionMes.
   const RUTA_FACT = 'buscaflor/peticiones/facturacionMes';
   const btnTxt = (doc, re) => hondo(doc, 'vaadin-button').filter(x => re.test((x.textContent || '').trim())).pop();
-  async function pendientesDelMes(doc, desdePrueba) {
+  async function pendientesDelMes(doc, prueba) {
     const rango = await hastaQue(() => hondo(doc, 'vaadin-select').find(x => x.label === 'Rangos frecuentes'), 30000);
     if (!rango) throw new Error('No encuentro el filtro de fechas');
     rango.value = '7'; rango.dispatchEvent(new CustomEvent('change', { bubbles: true })); // «Este mes»
@@ -1269,8 +1269,9 @@
     const dps = hondo(doc, 'vaadin-date-picker');
     const desde = (dps.find(d => d.label === 'Desde') || {}).value || '', hasta = (dps.find(d => d.label === 'Hasta') || {}).value || '';
     const hoy = ahoraISO().slice(0, 10);
-    if (desde !== hoy.slice(0, 8) + '01' || hasta !== hoy) throw new Error('El filtro de fechas no es este mes (' + desde + ' a ' + hasta + ')');
-    if (desdePrueba) { const d = dps.find(x => x.label === 'Desde'); d.value = desdePrueba; d.dispatchEvent(new CustomEvent('change', { bubbles: true })); await espera(1500); }
+    if (desde !== hoy.slice(0, 8) + '01' || (hasta !== hoy && !prueba)) throw new Error('El filtro de fechas no es este mes (' + desde + ' a ' + hasta + ')');
+    // En un ensayo antes de fin de mes, «Este mes» llega hasta el último día; se puede empezar en otra fecha
+    if (prueba && prueba.desde) { const d = dps.find(x => x.label === 'Desde'); d.value = prueba.desde; d.dispatchEvent(new CustomEvent('change', { bubbles: true })); await espera(1500); }
     const sig = btnTxt(doc, /^Siguiente$/); if (!sig) throw new Error('No encuentro «Siguiente»');
     sig.click();
     const g = await hastaQue(() => { const x = hondo(doc, 'vaadin-grid')[0]; return x && btnTxt(doc, /^Facturar$/) && (x.size === 0 || itemsDe(x).length >= x.size) ? x : null; }, 90000, 1000);
@@ -1314,7 +1315,7 @@
     if (!fp.checked) { fp.click(); await espera(600); }
     if (!radio.checked || !fp.checked) throw new Error('No se han podido poner los ajustes');
     const ac = btnTxt(doc, /^Aceptar$/); if (ac) ac.click(); await espera(1200);
-    await pendientesDelMes(doc, prueba && prueba.desde);
+    await pendientesDelMes(doc, prueba);
     const series = await ponerSerie(doc, letra);
     // Al cambiar la serie AmbarX puede volver a pintar la lista: se lee otra vez
     const g = hondo(doc, 'vaadin-grid')[0], todas = filasFact(g);
