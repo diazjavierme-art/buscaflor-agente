@@ -641,6 +641,7 @@ function pintar(){
   var ids = Object.keys(_pedidos).filter(function(id){return _pedidos[id];});
   var hoy = fechaISO();
   calcularReparto();
+  escucharPrecios();
   var todos = ids.filter(function(id){return _pedidos[id].estado==='abierto';});
   var ab = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) <= hoy;}).sort(function(a,b){return (_pedidos[b].creado||'').localeCompare(_pedidos[a].creado||'');});
   var fu = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) > hoy;});
@@ -659,6 +660,16 @@ function porConf(p){ return !!(p && p.porConfirmar && p.estado==='abierto'); }
 // Lo que va de una línea sin completar: «16» sin etiquetas, «10 de 16» a medias. Sin «faltan», que sonaba a que
 // había que comprarlo (Javier, 2-1-2027); lo que hay que comprar lo dice la etiqueta PEDIR.
 function cuantoVa(l){ return l.servido>0 ? nf(l.servido)+' de '+nf(l.cantidad) : nf(l.cantidad); }
+// Los precios se leen solo de los clientes con pedido abierto, para no bajar la lista entera
+var _oyePrecios={};
+function escucharPrecios(){
+  Object.keys(_pedidos).forEach(function(id){
+    var p=_pedidos[id], c=p && p.estado==='abierto' && !esContado(p.cliente) && String(p.cliente.codigo);
+    if(!c || _oyePrecios[c] || !/^\d+$/.test(c)) return;
+    _oyePrecios[c]=true;
+    db.ref('buscaflor/ultimosPrecios/'+c).on('value', function(s){ _precios[c]=s.val()||{}; pintar(); }, function(){});
+  });
+}
 // Último precio cobrado a ese cliente por ese artículo (Javier, 2-1-2027): sin IVA, solo el precio, sin fecha. Solo en esta
 // pantalla: no va en etiquetas, PDF ni confirmaciones. «VENTA CONTADO» junta a muchos compradores: ahí no se enseña.
 function ultimoPrecio(p, codigo){

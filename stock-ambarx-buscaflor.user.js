@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.59
+// @version      0.9.60
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.59';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.60';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -284,7 +284,7 @@
   //    líneas «Albarán: …»; no se suman porque sus albaranes ya cuentan en su fecha) y los artículos de las directas.
   //    Se guarda en buscaflor/ventasAmbarx/facturas/<nº> para no repetirlo.
   // El primer día del mes rehace también el mes anterior, salvo que esté cerrado (buscaflor/ventasAmbarx/meses/<AAAA-MM>/cerrado).
-  const LECTURA_FAC = 2;   // versión de la lectura de facturas guardada en ventasAmbarx/facturas (2 = junta los documentos de varias páginas)
+  const LECTURA_FAC = 3;   // versión de la lectura de facturas guardada en ventasAmbarx/facturas (2 = junta los documentos de varias páginas; 3 = apunta también el último precio de cada cliente)
   const RUTA_VEN = 'buscaflor/ventasAmbarx';
   const RUTA_PET_VEN = 'buscaflor/peticiones/ventas';   // {pedido, desde, hasta, estado, hecho, error}
   const VENTAS_HORAS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(x => x * 60);   // 10-12-2026 (Javier): cada hora de 9:00 a 21:00 (antes solo 15:00 y 21:00); tarda unos 30 s
@@ -343,14 +343,14 @@
   // «Albarán nº…» de la página anterior (A-64275 contó como factura directa el 15-12). Ahora se sigue sumando al mismo documento.
   function leerDetallado(html) {
     const docs = {}; let cur = null, falta = null;
-    const abrir = n => docs[n] || (docs[n] = { fecha: '', lineas: [], albaranes: [] });
+    const abrir = n => docs[n] || (docs[n] = { fecha: '', cod: '', lineas: [], albaranes: [] });
     for (const r of filasInforme(html)) {
-      if (esDocV(r[0]) && esFechaV(r[1])) { cur = abrir(numDoc(r[0])); cur.fecha = isoV(r[1]); falta = null; continue; }
+      if (esDocV(r[0]) && esFechaV(r[1])) { cur = abrir(numDoc(r[0])); cur.fecha = isoV(r[1]); if (/^\d+$/.test(r[2] || '')) cur.cod = r[2]; falta = null; continue; }
       if (esDocV(r[0]) && r.length === 1) { cur = abrir(numDoc(r[0])); falta = cur.fecha ? null : 'fecha'; continue; }
       if (!cur) continue;
-      if (falta === 'fecha' && esFechaV(r[0])) { cur.fecha = isoV(r[0]); falta = null; continue; }
+      if (falta === 'fecha' && esFechaV(r[0])) { cur.fecha = isoV(r[0]); if (/^\d+$/.test(r[1] || '')) cur.cod = r[1]; falta = null; continue; }
       if (/^Albar[aá]n(?: n[ºo°]|:)/i.test(r[0])) { cur.albaranes.push(r[0]); continue; }
-      if (/^\d+$/.test(r[0]) && r.length >= 6 && /\d,\d\d$/.test(r[5])) cur.lineas.push({ d: r[1], u: numV(r[2]), p: numV(r[4]), t: numV(r[5]) });
+      if (/^\d+$/.test(r[0]) && r.length >= 6 && /\d,\d\d$/.test(r[5])) cur.lineas.push({ c: r[0], d: r[1], u: numV(r[2]), dto: numV(r[3]), p: numV(r[4]), t: numV(r[5]) });
     }
     return docs;
   }
@@ -363,6 +363,37 @@
       if (l.t === 0 && fa !== 'Otros' && l.u > 0) dest.z = (dest.z || 0) + 1;
     }
   }
+  // Último precio de cada cliente por artículo (Javier, 2-1-2027), sin IVA: buscaflor/ultimosPrecios/<cliente>/<artículo> = {p, f}.
+  // Lo enseña la app de pedidos. Sale de los mismos informes que las ventas (no hace ninguna lectura más en AmbarX) y solo se
+  // escribe lo que cambia. No cuentan: devoluciones, líneas a 0 €, ni líneas con el nombre cambiado a mano por otra flor u
+  // otra medida (p. ej. una rosa surtida de 40 vendida con el código de Freedom 60), ni la quincena de San Valentín.
+  const RUTA_PRE = 'buscaflor/ultimosPrecios';
+  const SIN_SAN_VALENTIN = true;
+  let preciosVistos = null, nombresArt = null;
+  const firmaArt = d => { const t = String(d || '').toUpperCase(), n = re => (t.match(re) || [])[1] || '';
+    return ((t.match(/[A-ZÁÉÍÓÚÑ]+/) || [''])[0]) + '|' + n(/(\d+)\s*CM/) + '|' + n(/(\d+)\s*T(?:ALLOS)?\b/); };
+  const enSanValentin = f => /-02-(0\d|1[0-4])$/.test(f);
+  function juntarPrecios(docs, vistos, nombres, cambios) {
+    for (const x of docs) {
+      if (!x.cod || !x.fecha || (SIN_SAN_VALENTIN && enSanValentin(x.fecha))) continue;
+      for (const l of x.lineas) {
+        if (!(l.u > 0 && l.p > 0) || l.dto >= 100) continue;
+        const nom = nombres[l.c]; if (nom && firmaArt(nom) !== firmaArt(l.d)) continue;
+        const de = vistos[x.cod] || (vistos[x.cod] = {}), ya = de[l.c], p = Math.round(l.p * (100 - (l.dto || 0)) * 100) / 10000;
+        if (ya && (ya.f > x.fecha || (ya.f === x.fecha && ya.p === p))) continue;
+        cambios[x.cod + '/' + l.c] = de[l.c] = { p, f: x.fecha };
+      }
+    }
+    return cambios;
+  }
+  async function apuntarPrecios(docs) {
+    try {
+      if (!nombresArt) { const a = (await fb('GET', 'buscaflor/articulos/items')) || {}; nombresArt = {}; for (const k of Object.keys(a)) nombresArt[k] = (a[k] && a[k].descripcion) || ''; }
+      if (!preciosVistos) { const v = (await fb('GET', RUTA_PRE)) || {}; preciosVistos = {}; for (const c of Object.keys(v)) preciosVistos[c] = Object.assign({}, v[c]); }
+      const cambios = juntarPrecios(docs, preciosVistos, nombresArt, {});
+      if (Object.keys(cambios).length) await fb('PATCH', RUTA_PRE, cambios);
+    } catch (e) { preciosVistos = null; console.error('[bf-precios]', e); }   // los precios nunca paran las ventas
+  }
   async function hacerVentas(desde, hasta) {
     const avisar = t => { fase = t; pintar(); };
     // 1. Albaranes: base por documento y artículos
@@ -371,7 +402,7 @@
       if (esDocV(r[0]) && esFechaV(r[1]) && r.length >= 8) albB[numDoc(r[0])] = { f: isoV(r[1]), cli: r[3], base: numV(r[r.length - 3]) };
     const albD = leerDetallado(await informeVentas('informe/albaranesventa', '2', desde, hasta, avisar));
     // 2. Facturas: base por documento
-    const facB = {};
+    const facB = {}, conPrecio = Object.values(albD);
     // 10-12-2026: AmbarX cambió los formatos del informe de facturas: 1 = «Facturas de ventas» (con bases), 5 = «Detallado (Líneas)»
     const filasF = filasInforme(await informeVentas('informe/facturasventa', '1', desde, hasta, avisar));
     for (const r of filasF) {
@@ -400,11 +431,13 @@
         const dd = det[k];
         if (!dd) continue;   // no ha salido en el detallado: se vuelve a intentar en la próxima pasada
         const c = { f: x.f, n: LECTURA_FAC, a: dd.albaranes.length > 0, art: {} };
-        if (!c.a) sumarLineas(c, dd.lineas);
+        if (!c.a) { sumarLineas(c, dd.lineas); conPrecio.push(dd); }
         nuevas[claveFb(k)] = cache[claveFb(k)] = c;
       }
       if (Object.keys(nuevas).length) await fb('PATCH', RUTA_VEN + '/facturas', nuevas);
     }
+    conPrecio.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    await apuntarPrecios(conPrecio);
     // 4. Suma por día
     const out = {};
     const dia = f => out[f] || (out[f] = { v: 0, docs: 0, cli: {}, art: {}, rb: 0, rbn: 0, cb: 0, z: 0, alb: 0, fac: 0, facAgrupan: 0 });
