@@ -164,6 +164,8 @@ input[type=checkbox]{width:20px;height:20px;}
 .lin-a{min-width:0;font-size:14.5px;}
 .lin-n{text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap;font-size:15px;}
 .lin-n small{display:block;font-weight:400;font-size:11px;color:var(--gris);font-family:'IBM Plex Sans',sans-serif;}
+.card .lin{align-items:baseline;} .card .lin-a{flex:1;} .card .lin-n{flex:none;} .card .lin-n small{display:inline;margin-left:4px;}
+.lin-p{flex:none;width:60px;text-align:right;font-family:'IBM Plex Mono',monospace;font-size:14px;white-space:nowrap;color:var(--tinta,#111);}
 .lin.hecha .lin-a{color:var(--gris);text-decoration:line-through;}
 .lin.parcial .pend{color:var(--navy);}
 .dia-cab{position:sticky;top:var(--arriba);background:var(--fondo);z-index:5;padding-top:8px;}
@@ -372,6 +374,7 @@ var refConfig    = db.ref('buscaflor/configPedidos'); // firma y campaña de San
 var refPet       = db.ref('buscaflor/peticiones'); // petición de actualizar el stock (la atiende el script del ordenador de AmbarX)
 var refProvArt   = db.ref('buscaflor/proveedoresArticulo'); // fincas/proveedores de cada artículo (última fecha de compra)
 
+var _precios={};   // último precio por cliente y artículo: {cliente:{artículo:{p,f}}}
 var _pedidos = {}, _articulos = {}, _clientes = {}, _stock = {}, _etiq = {};
 var _mapeo = {}; // TIPO|VARIEDAD|MEDIDA de las facturas → código de AmbarX
 var _stockAmb = null, _vuelos = {}, _contactos = {}, _config = {}, _provArt = {}, _pet = {};
@@ -640,6 +643,7 @@ function pintar(){
   var ids = Object.keys(_pedidos).filter(function(id){return _pedidos[id];});
   var hoy = fechaISO();
   calcularReparto();
+  escucharPrecios();
   var todos = ids.filter(function(id){return _pedidos[id].estado==='abierto';});
   var ab = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) <= hoy;}).sort(function(a,b){return (_pedidos[b].creado||'').localeCompare(_pedidos[a].creado||'');});
   var fu = todos.filter(function(id){return (_pedidos[id].fechaEntrega||hoy) > hoy;});
@@ -658,6 +662,24 @@ function porConf(p){ return !!(p && p.porConfirmar && p.estado==='abierto'); }
 // Lo que va de una línea sin completar: «16» sin etiquetas, «10 de 16» a medias. Sin «faltan», que sonaba a que
 // había que comprarlo (Javier, 2-1-2027); lo que hay que comprar lo dice la etiqueta PEDIR.
 function cuantoVa(l){ return l.servido>0 ? nf(l.servido)+' de '+nf(l.cantidad) : nf(l.cantidad); }
+// Los precios se leen solo de los clientes con pedido abierto, para no bajar la lista entera
+var _oyePrecios={};
+function escucharPrecios(){
+  Object.keys(_pedidos).forEach(function(id){
+    var p=_pedidos[id], c=p && p.estado==='abierto' && !esContado(p.cliente) && String(p.cliente.codigo);
+    if(!c || _oyePrecios[c] || !/^\d+$/.test(c)) return;
+    _oyePrecios[c]=true;
+    db.ref('buscaflor/ultimosPrecios/'+c).on('value', function(s){ if(!s.exists()) return; _precios[c]=s.val(); pintar(); }, function(){});
+  });
+}
+// Último precio cobrado a ese cliente por ese artículo (Javier, 2-1-2027): sin IVA, solo el precio, sin fecha. Solo en esta
+// pantalla: no va en etiquetas, PDF ni confirmaciones. «VENTA CONTADO» junta a muchos compradores: ahí no se enseña.
+function ultimoPrecio(p, codigo){
+  var c=p && p.cliente; if(esContado(c)) return '';
+  var t=_precios[c.codigo]; if(!t) return '';   // aún cargando, o cliente sin ninguna compra apuntada
+  var x=t[codigo], n=x && +x.p;
+  return '<div class="lin-p">'+(n>0 ? n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:3})+' €' : '<span title="Sin precio anterior">—</span>')+'</div>';
+}
 function tarjeta(id){
   var p=_pedidos[id], c=calcularPedido(p), abierto=p.estado==='abierto', pct=Math.round(c.avance*100);
   var chips=[];
@@ -679,7 +701,7 @@ function tarjeta(id){
       (l.alternativas.length?'<div class="sub">o '+l.alternativas.map(function(a){return esc(nombreArt(a));}).join(' o ')+'</div>':'')+
       (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
       '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">'+cuantoVa(l)+'</span>')+
-      '<small>'+unidadDe(l.codigo)+'</small></div></div>';
+      '<small>'+unidadDe(l.codigo)+'</small></div>'+(abierto?ultimoPrecio(p,l.codigo):'')+'</div>';
   });
   c.fuera.forEach(function(f){
     h+='<div class="lin"><div class="lin-a">'+esc(nombreArt(f.codigo))+' <span class="cod">#'+esc(f.codigo)+'</span><div class="sub exceso">Servido fuera del pedido</div></div><div class="lin-n exceso">'+nf(f.servido)+'</div></div>';
