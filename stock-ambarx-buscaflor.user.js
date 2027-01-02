@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Buscaflor - Stock y reparto de AmbarX a la app
 // @namespace    buscaflor
-// @version      0.9.57
+// @version      0.9.58
 // @description  Cuando en la app de pedidos se pulsa «Actualizar stock de AmbarX», genera en AmbarX el «Informe de stocks» (Formato base, solo stock > 0) y lo sube a Firebase (buscaflor/stockAmbarx). Además lee el stock solo de lunes a sábado: cada 5 minutos de 6:30 a 21:00. A las 15:00 y a las 21:00 rehace las ventas del mes con los informes de albaranes y facturas de venta (buscaflor/ventasAmbarx) para el cuadro de mando. Sube también los albaranes y facturas del día (buscaflor/reparto/<fecha>) para la app de reparto, y pasa a AmbarX las firmas de las entregas y envía el documento firmado al cliente por email desde AmbarX. Una vez al día (a partir de las 15:00) copia a la app los clientes y artículos de AmbarX (altas, nombres, PVP y familia de las rosas). El último día de cada mes, a partir de las 20:00, factura los albaranes del mes con la «Facturación automática de albaranes» (una factura por cliente).
 // @match        *://*/AmbarX/*
 // @run-at       document-idle
@@ -16,7 +16,7 @@
   if (window.top !== window.self) return; // no correr dentro del marco oculto que usa el propio script
 
   // ---------------- Configuración ----------------
-  const VERSION_SCRIPT = '0.9.57';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
+  const VERSION_SCRIPT = '0.9.58';                   // igual que @version: en el robot no hay GM_info y así se ve qué versión corre
   const DB = 'https://stock-buscaflor-default-rtdb.europe-west1.firebasedatabase.app';
   const API_KEY = 'AIzaSyD0UwaxdqoAgei-pqr1abceXVj5jTzYw2o'; // clave pública del proyecto Firebase (no es secreta)
   const RUTA_PET = 'buscaflor/peticiones/stock';     // {pedido, por, estado, hecho, registros, total, error}
@@ -1315,10 +1315,16 @@
     if (!fp.checked) { fp.click(); await espera(600); }
     if (!radio.checked || !fp.checked) throw new Error('No se han podido poner los ajustes');
     const ac = btnTxt(doc, /^Aceptar$/); if (ac) ac.click(); await espera(1200);
-    await pendientesDelMes(doc, prueba);
+    const antes = (await pendientesDelMes(doc, prueba)).filas.length;
+    const foto = m => { if (prueba) { const x = hondo(doc, 'vaadin-grid')[0]; (prueba.vistas = prueba.vistas || {})[m] = { size: x ? x.size : null, cabecera: x ? limpio(hondo(x, 'th').map(h => { const s = h.querySelector('slot'), c = s && s.assignedNodes()[0]; return c ? c.textContent : ''; }).join(' | ')).slice(0, 300) : '',
+      filas: itemsDe(x).slice(0, 4).map(i => JSON.stringify(i).slice(0, 1500)), campos: hondo(doc, 'vaadin-select,vaadin-date-picker,vaadin-text-field').map(f => (f.label || '') + '=' + (f.tagName === 'VAADIN-SELECT' ? textoSerie(f) : f.value || '')).join(' | ').slice(0, 600) }; } };
+    foto('antes');
     const series = await ponerSerie(doc, letra);
-    // Al cambiar la serie AmbarX puede volver a pintar la lista: se lee otra vez
+    // Al cambiar la serie AmbarX puede volver a pintar la lista: se espera a que esté entera y se lee otra vez
+    await hastaQue(() => { const x = hondo(doc, 'vaadin-grid')[0]; return x && x.size === antes && itemsDe(x).length >= antes; }, 20000, 500);
+    foto('despues');
     const g = hondo(doc, 'vaadin-grid')[0], todas = filasFact(g);
+    if (todas.length !== antes) throw new Error('Al poner la serie ' + letra + ' la lista pasa de ' + antes + ' a ' + todas.length + ' albaranes; no se factura');
     const filas = todas.filter(f => serieDeAlbaran(f.doc) === letra);
     if (todas.some(f => !f.doc)) throw new Error('Hay albaranes cuyo número no se lee; no se factura la serie ' + letra);
     const total = Math.round(filas.reduce((a, f) => a + f.total, 0) * 100) / 100;
@@ -1369,12 +1375,13 @@
     if (ocupado || !cogerCerrojo()) return;
     if (!(await cerrojoComun())) { soltarCerrojo(); return; }
     ocupado = true; fase = 'Ensayando la facturación (sin facturar)…'; pintar();
+    const prueba = { desde: p.desde || null };
     try {
       await fb('PATCH', RUTA_FACT_PRUEBA, { estado: 'enCurso' });
       const letra = p.serie === 'D' ? 'D' : 'A';
-      const r = await conMarco(doc => facturarMes(doc, letra, { desde: p.desde || null }), 'ventas/facturacion/albaranes-automatica');
-      await fb('PUT', RUTA_FACT_PRUEBA, Object.assign({ pet: p }, r, { estado: 'hecha', resultado: r.estado }));
-    } catch (e) { await fb('PATCH', RUTA_FACT_PRUEBA, { estado: 'error', error: String(e.message || e), hecho: ahoraISO() }).catch(() => {}); }
+      const r = await conMarco(doc => facturarMes(doc, letra, prueba), 'ventas/facturacion/albaranes-automatica');
+      await fb('PUT', RUTA_FACT_PRUEBA, Object.assign({ pet: p }, r, { estado: 'hecha', resultado: r.estado, vistas: prueba.vistas || null }));
+    } catch (e) { await fb('PATCH', RUTA_FACT_PRUEBA, { estado: 'error', error: String(e.message || e), hecho: ahoraISO(), vistas: prueba.vistas || null }).catch(() => {}); }
     finally { ocupado = false; fase = ''; soltarCerrojo(); pintar(); }
   }
   // ---------------- Revisión de la facturación de fin de mes (antes la hacía una tarea de Claude el día 1) ----------------
