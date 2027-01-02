@@ -667,14 +667,14 @@ function escucharPrecios(){
     var p=_pedidos[id], c=p && p.estado==='abierto' && !esContado(p.cliente) && String(p.cliente.codigo);
     if(!c || _oyePrecios[c] || !/^\d+$/.test(c)) return;
     _oyePrecios[c]=true;
-    db.ref('buscaflor/ultimosPrecios/'+c).on('value', function(s){ _precios[c]=s.val()||{}; pintar(); }, function(){});
+    db.ref('buscaflor/ultimosPrecios/'+c).on('value', function(s){ if(!s.exists()) return; _precios[c]=s.val(); pintar(); }, function(){});
   });
 }
 // Último precio cobrado a ese cliente por ese artículo (Javier, 2-1-2027): sin IVA, solo el precio, sin fecha. Solo en esta
 // pantalla: no va en etiquetas, PDF ni confirmaciones. «VENTA CONTADO» junta a muchos compradores: ahí no se enseña.
 function ultimoPrecio(p, codigo){
   var c=p && p.cliente; if(esContado(c)) return '';
-  var t=_precios[c.codigo]; if(!t) return '';   // aún cargando
+  var t=_precios[c.codigo]; if(!t) return '';   // aún cargando, o cliente sin ninguna compra apuntada
   var x=t[codigo], n=x && +x.p;
   return '<div class="sub">'+(n>0 ? 'Último precio: '+n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:3})+' €/'+(unidadDe(codigo)==='tallos'?'tallo':'paq.') : 'Sin precio anterior')+'</div>';
 }
