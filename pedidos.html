@@ -53,7 +53,7 @@ th:first-child,td:first-child{text-align:left;}
 td{padding:5px 4px;border-top:1px solid var(--filo);text-align:right;font-family:'IBM Plex Mono',monospace;}
 td:first-child{font-family:'IBM Plex Sans',sans-serif;}
 .cod{color:var(--gris);font-size:10.5px;font-family:'IBM Plex Mono',monospace;}
-.ok{color:var(--verde);} .pend{color:var(--oro);font-weight:600;} .exceso{color:var(--rojo);}
+.ok{color:var(--verde);} .pend{color:var(--navy);font-weight:600;} .exceso{color:var(--rojo);}
 .tag{display:inline-block;font-size:10px;font-weight:600;padding:1px 6px;border-radius:10px;margin-left:4px;vertical-align:middle;}
 .tag.pedir{background:var(--rojo);color:#fff;} .tag.camino{background:var(--navy);color:#fff;} .tag.llego{background:#f3e3b3;color:#5c4510;} .tag.cerr{background:var(--verde);color:#fff;} .tag.ab{background:var(--navy-suave);color:var(--navy);}
 .linea{border:1px solid var(--filo);border-radius:6px;padding:8px;margin:6px 0;background:var(--papel);}
@@ -90,7 +90,7 @@ body.pantalla{max-width:none;}
 .pa-lin.hecha{color:var(--gris);}
 .pa-lin.hecha > span:first-child{text-decoration:line-through;}
 .pa-lin.hecha .n{color:var(--verde);}
-.pa-lin.parcial .n{color:var(--oro);}
+.pa-lin.parcial .n{color:var(--navy);}
 .pa-lin.fuera{color:var(--rojo);font-size:14px;}
 .pa-lin .nt{display:block;font-size:12px;color:var(--gris);text-decoration:none;}
 @keyframes flash{0%{background:#fff3c4;}100%{background:transparent;}}
@@ -165,7 +165,7 @@ input[type=checkbox]{width:20px;height:20px;}
 .lin-n{text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:600;white-space:nowrap;font-size:15px;}
 .lin-n small{display:block;font-weight:400;font-size:11px;color:var(--gris);font-family:'IBM Plex Sans',sans-serif;}
 .lin.hecha .lin-a{color:var(--gris);text-decoration:line-through;}
-.lin.parcial .pend{color:var(--oro);}
+.lin.parcial .pend{color:var(--navy);}
 .dia-cab{position:sticky;top:var(--arriba);background:var(--fondo);z-index:5;padding-top:8px;}
 .linea{border-radius:10px;padding:10px;}
 .dd div{padding:11px 12px;font-size:14px;}
@@ -655,6 +655,9 @@ function pintar(){
 // Pedido que Claude ha subido solo desde WhatsApp y que Javier aún no ha dado por bueno.
 // Reserva stock como cualquier pedido abierto, pero se ve marcado y no sale en el Excel de AmbarX.
 function porConf(p){ return !!(p && p.porConfirmar && p.estado==='abierto'); }
+// Lo que va de una línea sin completar: «16» sin etiquetas, «10 de 16» a medias. Sin «faltan», que sonaba a que
+// había que comprarlo (Javier, 2-1-2027); lo que hay que comprar lo dice la etiqueta PEDIR.
+function cuantoVa(l){ return l.servido>0 ? nf(l.servido)+' de '+nf(l.cantidad) : nf(l.cantidad); }
 function tarjeta(id){
   var p=_pedidos[id], c=calcularPedido(p), abierto=p.estado==='abierto', pct=Math.round(c.avance*100);
   var chips=[];
@@ -675,8 +678,8 @@ function tarjeta(id){
     h+='<div class="lin '+cls+'"><div class="lin-a">'+esc(nombreArt(l.codigo))+' <span class="cod">#'+esc(l.codigo)+'</span>'+
       (l.alternativas.length?'<div class="sub">o '+l.alternativas.map(function(a){return esc(nombreArt(a));}).join(' o ')+'</div>':'')+
       (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
-      '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">faltan '+nf(l.pendiente)+'</span>')+
-      '<small>'+(l.pendiente===0?'':'de '+nf(l.cantidad)+(l.servido?' · '+(l.servido>l.cantidad?'<span class="exceso">':'')+'servido '+nf(l.servido)+(l.servido>l.cantidad?'</span>':''):''))+' '+unidadDe(l.codigo)+'</small></div></div>';
+      '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">'+cuantoVa(l)+'</span>')+
+      '<small>'+unidadDe(l.codigo)+'</small></div></div>';
   });
   c.fuera.forEach(function(f){
     h+='<div class="lin"><div class="lin-a">'+esc(nombreArt(f.codigo))+' <span class="cod">#'+esc(f.codigo)+'</span><div class="sub exceso">Servido fuera del pedido</div></div><div class="lin-n exceso">'+nf(f.servido)+'</div></div>';
@@ -914,7 +917,7 @@ function pintarPantalla(ids, fu){
       var flash = antes!=null && l.servido>antes; if(flash) cambio=true;
       var cls = l.pendiente===0 ? 'hecha' : (l.servido>0 ? 'parcial' : '');
       var nombre = nombreArt(l.codigo)+(l.alternativas.length?' / '+l.alternativas.map(nombreArt).join(' / '):'');
-      var num = l.pendiente===0 ? '✓ '+l.servido : 'faltan '+l.pendiente+(l.servido?' <span class="sub">de '+l.cantidad+'</span>':'');
+      var num = l.pendiente===0 ? '✓ '+l.servido : cuantoVa(l);
       return '<div class="pa-lin '+cls+(flash?' flash':'')+'"><span>'+esc(nombre)+' <span class="cod">#'+esc(l.codigo)+'</span>'+(l.nota?'<span class="nt">'+esc(l.nota)+'</span>':'')+'</span><span class="n">'+num+' <span class="sub">'+unidadDe(l.codigo)+'</span></span></div>';
     }).join('');
     filas+=x.c.fuera.map(function(f){ return '<div class="pa-lin fuera"><span>+ '+esc(nombreArt(f.codigo))+' (no estaba en el pedido)</span><span class="n">'+f.servido+'</span></div>'; }).join('');
@@ -945,7 +948,7 @@ function terminarPedido(id){
 function cerrarPedido(id){
   var p=_pedidos[id], c=calcularPedido(p);
   var falta = c.lineas.filter(function(l){return l.pendiente>0;});
-  if(falta.length && !confirm('Quedan '+falta.length+' línea(s) sin servir del todo:\n\n'+falta.map(function(l){return '· '+nombreArt(l.codigo)+': faltan '+l.pendiente;}).join('\n')+'\n\n¿Cerrar el pedido igualmente?')) return;
+  if(falta.length && !confirm('Quedan '+falta.length+' línea(s) sin servir del todo:\n\n'+falta.map(function(l){return '· '+nombreArt(l.codigo)+': '+(l.servido?'van '+cuantoVa(l):'sin servir ('+nf(l.cantidad)+')');}).join('\n')+'\n\n¿Cerrar el pedido igualmente?')) return;
   refPedidos.child(id).update({estado:'cerrado', cerrado:ahoraISO(), docsVinculados: objDocs(c.docs)});
   toast('Pedido cerrado');
 }
