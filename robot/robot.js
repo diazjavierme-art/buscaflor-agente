@@ -1325,25 +1325,6 @@ async function leerHistoricoVentas(browser) {
   } finally { if (page) await page.close().catch(() => {}); if (tarea) hvUltimo = Date.now(); hvOcupado = false; }
 }
 
-// Último precio de cada cliente (2-1-2027): la lista de partida, sacada del histórico de ventas hasta el 29-12-2026, se deja una sola
-// vez en precios-iniciales.json de este PC (son datos de clientes: no van en GitHub). Se sube a Firebase sin pisar lo más nuevo que ya
-// haya apuntado el script y se pide rehacer las ventas desde el 30-12, para que entren esos días. Luego lo mantiene el script.
-async function cargarPreciosIniciales() {
-  const f = path.join(DIR, 'precios-iniciales.json');
-  if (!fs.existsSync(f)) return;
-  const [a, b, c] = String(version || '').split('.').map(Number);
-  if (!(a > 0 || b > 9 || (b === 9 && c >= 60))) return;   // espera al script que apunta los precios
-  const ini = JSON.parse(fs.readFileSync(f, 'utf8')), ya = (await fb('GET', 'buscaflor/ultimosPrecios')) || {}, cambios = {};
-  for (const cli of Object.keys(ini)) for (const art of Object.keys(ini[cli])) {
-    const x = ini[cli][art], y = (ya[cli] || {})[art];
-    if (/^\d+$/.test(cli) && /^\d+$/.test(art) && x.p > 0 && !(y && y.f >= x.f)) cambios[cli + '/' + art] = { p: x.p, f: x.f };
-  }
-  if (Object.keys(cambios).length) await fb('PATCH', 'buscaflor/ultimosPrecios', cambios);
-  await fb('PATCH', 'buscaflor/peticiones/ventas', { pedido: ahoraLocal(), desde: '2026-12-30', hasta: ahoraLocal().slice(0, 10), estado: 'pedido', por: 'últimos precios' });
-  fs.renameSync(f, f + '.hecho');
-  log('Últimos precios: ' + Object.keys(cambios).length + ' cargados');
-}
-
 async function vigilarVerdnatura(browser) {
   const h = new Date(), hoy = ahoraLocal().slice(0, 10);
   for (const hv of [15, 21]) if (h.getDay() !== 0 && h.getHours() === hv && vnUltimoDia !== hoy + '_' + hv) { vnUltimoDia = hoy + '_' + hv; await leerVerdnatura(browser, hv + ':00'); await grabarVerdnatura(browser); return; }   // 15:00 y 21:00 (Javier, 01-12-2026)
@@ -1450,7 +1431,6 @@ async function sesion() {
       if (!VISIBLE && !cobOcupado) await explorarInformeVentas(browser).catch(e => log('Explorar informe:', e.message));
       if (!VISIBLE && !cobOcupado) facturaVentaPedida(browser).catch(e => log('Factura de venta:', e.message));   // sin await: puede tardar más de 3 min
       if (!VISIBLE) leerHistoricoVentas(browser).catch(e => log('Histórico de ventas:', e.message));   // sin await: puede tardar más de 3 min
-      if (!VISIBLE) await cargarPreciosIniciales().catch(e => log('Últimos precios:', e.message));
       if (!VISIBLE) vigilarCobros(browser).catch(e => log('Cobros:', e.message));
       if (Date.now() - ultimaRevisionScript > 30 * 60000) {
         ultimaRevisionScript = Date.now();
