@@ -464,7 +464,7 @@ function calcularPedido(p){
   // ("SWEETNESS 60 / MANDALA 60" vale con cualquiera de las dos).
   var resto = Object.assign({}, servido);
   var base = lineasArray(p.lineas);
-  var lineas = base.map(function(l,i){ return { i:i, codigo:l.codigo, alternativas:lineasArray(l.alternativas).map(String), cantidad:+l.cantidad||0, servido:0, pedir:!!l.pedir, nota:l.nota||'' }; });
+  var lineas = base.map(function(l,i){ return { i:i, codigo:l.codigo, alternativas:lineasArray(l.alternativas).map(String), cantidad:+l.cantidad||0, servido:0, pedir:!!l.pedir, nota:l.nota||'', precio:+l.precio||0 }; });
   lineas.forEach(function(l){ var t=Math.min(resto[l.codigo]||0, l.cantidad); l.servido+=t; resto[l.codigo]=(resto[l.codigo]||0)-t; });
   lineas.forEach(function(l){ l.alternativas.forEach(function(a){ var t=Math.min(resto[a]||0, l.cantidad-l.servido); if(t>0){ l.servido+=t; resto[a]-=t; } }); });
   // lo que sobra de un artículo del pedido cuenta como servido de más en su línea
@@ -674,11 +674,18 @@ function escucharPrecios(){
 }
 // Último precio cobrado a ese cliente por ese artículo (Javier, 2-1-2027): sin IVA, solo el precio, sin fecha. Solo en esta
 // pantalla: no va en etiquetas, PDF ni confirmaciones. «VENTA CONTADO» junta a muchos compradores: ahí no se enseña.
+// Si la línea lleva un precio acordado para ese pedido (campo `precio`, sin IVA), manda sobre el último cobrado (Javier, 2-1-2027).
+function precioLinea(p, l){
+  return l.precio>0 ? '<div class="lin-p" title="Precio acordado para este pedido, sin IVA">'+eurPrecio(l.precio)+'</div>' : ultimoPrecio(p, l.codigo);
+}
+function eurPrecio(n){ return n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:3})+' €'; }
+// Copia el precio acordado a otra línea solo si lo hay (Firebase no admite campos sin valor)
+function conPrecio(linea, precio){ if(+precio>0) linea.precio=+precio; return linea; }
 function ultimoPrecio(p, codigo){
   var c=p && p.cliente; if(esContado(c)) return '';
   var t=_precios[c.codigo]; if(!t) return '';   // aún cargando, o cliente sin ninguna compra apuntada
   var x=t[codigo], n=x && +x.p;
-  return '<div class="lin-p">'+(n>0 ? n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:3})+' €' : '<span title="Sin precio anterior">—</span>')+'</div>';
+  return '<div class="lin-p">'+(n>0 ? eurPrecio(n) : '<span title="Sin precio anterior">—</span>')+'</div>';
 }
 function tarjeta(id){
   var p=_pedidos[id], c=calcularPedido(p), abierto=p.estado==='abierto', pct=Math.round(c.avance*100);
@@ -701,7 +708,7 @@ function tarjeta(id){
       (l.alternativas.length?'<div class="sub">o '+l.alternativas.map(function(a){return esc(nombreArt(a));}).join(' o ')+'</div>':'')+
       (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
       '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">'+cuantoVa(l)+'</span>')+
-      '<small>'+unidadDe(l.codigo)+'</small></div>'+(abierto?ultimoPrecio(p,l.codigo):'')+'</div>';
+      '<small>'+unidadDe(l.codigo)+'</small></div>'+(abierto?precioLinea(p,l):'')+'</div>';
   });
   c.fuera.forEach(function(f){
     h+='<div class="lin"><div class="lin-a">'+esc(nombreArt(f.codigo))+' <span class="cod">#'+esc(f.codigo)+'</span><div class="sub exceso">Servido fuera del pedido</div></div><div class="lin-n exceso">'+nf(f.servido)+'</div></div>';
@@ -866,7 +873,7 @@ function procesarCierres(){
       upd[nuevoId]={ id:nuevoId, cliente:p.cliente, creado:cierre.t, actualizado:ahoraISO(), estado:'abierto',
         fechaEntrega:diaSiguiente(cierre.t), origen:'pendiente', vieneDe:id,
         nota: p.vieneDe ? (p.nota||'') : 'Pendiente '+(cierre.tipo==='factura'?'de la factura':'del albarán')+' del '+fmtFecha(cierre.t)+(p.nota?' · '+p.nota:''),
-        lineas: falta.map(function(l){ var o=porCod[l.codigo]||{}; return { codigo:l.codigo, descripcion:nombreArt(l.codigo), cantidad:l.pendiente, unidad:unidadDe(l.codigo), alternativas:l.alternativas, nota:o.nota||'', pedir:!!o.pedir }; }) };
+        lineas: falta.map(function(l){ var o=porCod[l.codigo]||{}; return conPrecio({ codigo:l.codigo, descripcion:nombreArt(l.codigo), cantidad:l.pendiente, unidad:unidadDe(l.codigo), alternativas:l.alternativas, nota:o.nota||'', pedir:!!o.pedir }, l.precio); }) };
     }
     refPedidos.update(upd);
     toast((p.cliente.nombre||'Pedido')+': cerrado con el '+cierre.tipo+(falta.length?' · '+falta.length+' línea(s) pasan a un pedido nuevo':''));
@@ -978,7 +985,7 @@ function cerrarPedido(id){
 function sumarLineas(actuales, nuevas){
   var ex={};
   lineasArray(actuales).forEach(function(l){ ex[l.codigo]=Object.assign({},l); });
-  lineasArray(nuevas).forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
+  lineasArray(nuevas).forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(!ex[l.codigo].precio) conPrecio(ex[l.codigo], l.precio); if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
   return Object.values(ex);
 }
 // Quita la marca «Por confirmar». Si el cliente ya tiene otro pedido confirmado para ese día, se juntan
@@ -1168,7 +1175,7 @@ function abrirRevision(j, textoOriginal){
 function editarPedido(id){
   var p=_pedidos[id];
   _rev = { id:id, cliente:Object.assign({},p.cliente), candidatos:[], fecha:p.fechaEntrega||fechaISO(), nota:p.nota||'', origen:p.origen, textoOriginal:p.textoOriginal||'', campana:p.campana||'',
-    lineas: lineasArray(p.lineas).map(function(l){ return {texto:'', codigo:l.codigo, cantidad:l.cantidad, alternativas:lineasArray(l.alternativas).map(String), opciones:[], duda:'', nota:l.nota||'', pedir:!!l.pedir}; }) };
+    lineas: lineasArray(p.lineas).map(function(l){ return {texto:'', codigo:l.codigo, cantidad:l.cantidad, alternativas:lineasArray(l.alternativas).map(String), opciones:[], duda:'', nota:l.nota||'', pedir:!!l.pedir, precio:+l.precio||0, precioDe:String(l.codigo)}; }) };
   verTab('nuevo'); pintarRevision();
 }
 function volverPaso1(){ document.getElementById('paso2').style.display='none'; document.getElementById('paso1').style.display=''; }
@@ -1247,6 +1254,7 @@ function guardarPedido(){
   var porCod={};
   lineas.forEach(function(l){
     if(!porCod[l.codigo]) porCod[l.codigo]={codigo:l.codigo, descripcion:nombreArt(l.codigo), cantidad:0, unidad:unidadDe(l.codigo), nota:'', alternativas:[]};
+    if(!porCod[l.codigo].precio && l.precioDe===String(l.codigo)) conPrecio(porCod[l.codigo], l.precio);   // si al editar se cambia el artículo, su precio acordado no vale
     (l.alternativas||[]).forEach(function(a){ if(porCod[l.codigo].alternativas.indexOf(a)<0) porCod[l.codigo].alternativas.push(a); });
     porCod[l.codigo].cantidad+=l.cantidad;
     if(l.nota) porCod[l.codigo].nota = porCod[l.codigo].nota ? porCod[l.codigo].nota+' · '+l.nota : l.nota;
@@ -1259,7 +1267,7 @@ function guardarPedido(){
     if(!confirm(r.cliente.nombre+' ya tiene un pedido abierto para el '+fmtFecha(r.fecha)+'.\n\n¿Añadir estas líneas a ese pedido?\n(Cancelar = no guardar)')) return;
     var p=_pedidos[otro], ex={};
     lineasArray(p.lineas).forEach(function(l){ ex[l.codigo]=Object.assign({},l); });
-    finales.forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
+    finales.forEach(function(l){ if(ex[l.codigo]){ ex[l.codigo].cantidad+=l.cantidad; ex[l.codigo].pedir=ex[l.codigo].pedir||l.pedir; if(!ex[l.codigo].precio) conPrecio(ex[l.codigo], l.precio); if(l.nota) ex[l.codigo].nota=(ex[l.codigo].nota?ex[l.codigo].nota+' · ':'')+l.nota; } else ex[l.codigo]=l; });
     refPedidos.child(otro).update({lineas:Object.values(ex), actualizado:ahoraISO(), nota:[p.nota,r.nota].filter(Boolean).join(' · ')}).then(fin);
     return;
   }
