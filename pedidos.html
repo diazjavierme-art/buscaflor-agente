@@ -372,6 +372,7 @@ var refConfig    = db.ref('buscaflor/configPedidos'); // firma y campaña de San
 var refPet       = db.ref('buscaflor/peticiones'); // petición de actualizar el stock (la atiende el script del ordenador de AmbarX)
 var refProvArt   = db.ref('buscaflor/proveedoresArticulo'); // fincas/proveedores de cada artículo (última fecha de compra)
 
+var _precios={};   // último precio por cliente y artículo: {cliente:{artículo:{p,f}}}
 var _pedidos = {}, _articulos = {}, _clientes = {}, _stock = {}, _etiq = {};
 var _mapeo = {}; // TIPO|VARIEDAD|MEDIDA de las facturas → código de AmbarX
 var _stockAmb = null, _vuelos = {}, _contactos = {}, _config = {}, _provArt = {}, _pet = {};
@@ -658,6 +659,14 @@ function porConf(p){ return !!(p && p.porConfirmar && p.estado==='abierto'); }
 // Lo que va de una línea sin completar: «16» sin etiquetas, «10 de 16» a medias. Sin «faltan», que sonaba a que
 // había que comprarlo (Javier, 2-1-2027); lo que hay que comprar lo dice la etiqueta PEDIR.
 function cuantoVa(l){ return l.servido>0 ? nf(l.servido)+' de '+nf(l.cantidad) : nf(l.cantidad); }
+// Último precio cobrado a ese cliente por ese artículo (Javier, 2-1-2027): sin IVA, solo el precio, sin fecha. Solo en esta
+// pantalla: no va en etiquetas, PDF ni confirmaciones. «VENTA CONTADO» junta a muchos compradores: ahí no se enseña.
+function ultimoPrecio(p, codigo){
+  var c=p && p.cliente; if(esContado(c)) return '';
+  var t=_precios[c.codigo]; if(!t) return '';   // aún cargando
+  var x=t[codigo], n=x && +x.p;
+  return '<div class="sub">'+(n>0 ? 'Último precio: '+n.toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:3})+' €/'+(unidadDe(codigo)==='tallos'?'tallo':'paq.') : 'Sin precio anterior')+'</div>';
+}
 function tarjeta(id){
   var p=_pedidos[id], c=calcularPedido(p), abierto=p.estado==='abierto', pct=Math.round(c.avance*100);
   var chips=[];
@@ -677,7 +686,7 @@ function tarjeta(id){
     var cls = l.pendiente===0 ? 'hecha' : (l.servido>0 ? 'parcial' : '');
     h+='<div class="lin '+cls+'"><div class="lin-a">'+esc(nombreArt(l.codigo))+' <span class="cod">#'+esc(l.codigo)+'</span>'+
       (l.alternativas.length?'<div class="sub">o '+l.alternativas.map(function(a){return esc(nombreArt(a));}).join(' o ')+'</div>':'')+
-      (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
+      (abierto?etiquetasLinea(id,l):'')+chipSV(p,l.codigo)+(abierto?ultimoPrecio(p,l.codigo):'')+(l.nota?'<div class="sub">'+esc(l.nota)+'</div>':'')+'</div>'+
       '<div class="lin-n">'+(l.pendiente===0?'<span class="ok">✓ '+nf(l.servido)+'</span>':'<span class="pend">'+cuantoVa(l)+'</span>')+
       '<small>'+unidadDe(l.codigo)+'</small></div></div>';
   });
